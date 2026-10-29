@@ -1,370 +1,308 @@
-﻿**NMCNPM - ExMa - 8**
+﻿**NMCNPM \- ExMa \- 8**
 
 **MỤC LỤC**
 
-**[Các nội dung chính](#các-nội-dung-chính)**
+**[Các nội dung chính 1](#các-nội-dung-chính)**
 
-1. **[Bảng đánh giá thành viên
-](#1-bảng-đánh-giá-thành-viên)**
+[**1**  **Bảng đánh giá thành viên  2**](#bảng-đánh-giá-thành-viên)
 
-**[2. Phát biểu bài toán sơ lược](#2-phát-biểu-bài-toán-sơ-lược)**
+[**2**  **Phát biểu bài toán sơ lược  3**](#phát-biểu-bài-toán-sơ-lược)
 
-**[3. Giải pháp đề xuất](#3-giải-pháp-đề-xuất)**
-- [3.1 Phần mềm](#31-phần-mềm)
-  * [3.1.1 Danh sách các nhóm chức năng cốt lõi](#311-danh-sách-các-nhóm-chức-năng-cốt-lõi)
-  * [3.1.2 Quy tắc nghiệp vụ chính](#312-quy-tắc-nghiệp-vụ-chính)
-  * [3.1.3 Kiến trúc tổng thể phần mềm](#313-kiến-trúc-tổng-thể-phần-mềm)
-- [3.2 Phần cứng và môi trường triển khai](#32-phần-cứng-và-môi-trường-triển-khai)
+[**3**  **Giải pháp đề xuất 5**](#giải-pháp-đề-xuất)
 
-**[4. Kế hoạch phát triển](#4-kế-hoạch-phát-triển)**
-- [4.1 Phân tích yêu cầu (Tuần 1)](#41-phân-tích-yêu-cầu)
-- [4.2 Thiết kế hệ thống (Tuần 1–2)](#42-thiết-kế-hệ-thống)
-- [4.3 Cài đặt phần mềm (Tuần 2–7)](#43-cài-đặt-phần-mềm)
-- [4.4 Kiểm thử phần mềm & CI/CD (Tuần 5–8)](#44-kiểm-thử-phần-mềm--cicd)
-- [4.5 Triển khai & Bảo trì (Tuần 7–8)](#45-triển-khai--bảo-trì)
+[**4**  **Kế hoạch phát triển 8**](#kế-hoạch-phát-triển)
 
-**[5. Kế hoạch nhân sự, SDLC & Chi phí](#5-kế-hoạch-nhân-sự-sdlc--chi-phí)**
-- [5.1 Nguyên tắc phân công theo SDLC](#51-nguyên-tắc-phân-công-theo-sdlc)
-- [5.2 Ma trận trách nhiệm SDLC của từng thành viên](#52-ma-trận-trách-nhiệm-sdlc-của-từng-thành-viên)
-- [5.3 Phân công chi tiết theo Module chức năng](#53-phân-công-chi-tiết-theo-module-chức-năng)
-- [5.4 Kế hoạch chi phí phát triển và vận hành](#54-kế-hoạch-chi-phí-phát-triển-và-vận-hành)
+[**5**  **Kế hoạch nhân sự & chi phí  11**](#kế-hoạch-nhân-sự-&-chi-phí)
 
-**[6. Quản trị dự án & Cam kết minh bạch AI](#6-quản-trị-dự-án--cam-kết-minh-bạch-ai)**
-
-**[7. Phiếu rà soát và đóng góp cá nhân - Nguyễn Lê Minh Quân](#7-phiếu-rà-soát-và-đóng-góp-cá-nhân---nguyễn-lê-minh-quân)**
-
----
-
-# **Project Proposal**
+**Project Proposal**
 
 # **Các nội dung chính** {#các-nội-dung-chính}
 
-Tài liệu này trình bày kế hoạch triển khai dự án ExMa (Expenditure Management) với các nội dung chính:
-- Đề xuất phương án xây dựng ứng dụng quản lý chi tiêu cá nhân và nhóm ExMa.
-- Xác định bài toán và gói gọn phạm vi trong 4 nhóm chức năng chính để tập trung giải quyết sâu phần nghiệp vụ và kỹ thuật.
-- Phân công công việc cho từng thành viên xuyên suốt quy trình phát triển phần mềm (SDLC).
-- Trình bày kiến trúc kỹ thuật, kế hoạch kiểm thử tự động, thiết lập CI/CD và ước tính chi phí thực hiện.
+Mục tiêu tài liệu tập trung vào các chủ đề:
 
----
+- Tạo ra tài liệu Project Proposal.
+- Hoàn chỉnh tài liệu Project Proposal với các nội dung:
+  * Phát biểu bài toán sơ lược
+  * Giải pháp đề xuất
+  * Kế hoạch phát triển
+  * Kế hoạch nhân sự & chi phí
+- Đọc hiểu tài liệu Project Proposal.
 
-# 1. **Bảng đánh giá thành viên** {#1-bảng-đánh-giá-thành-viên}
+1. # **Bảng đánh giá thành viên** {#bảng-đánh-giá-thành-viên}
 
-| MSSV | Họ Tên | Vai trò chính & Module phụ trách SDLC | % đóng góp | Chữ ký |
-| :--- | :--- | :--- | :--- | :--- |
-| 24120063 | Nguyễn Quốc Huy | Module 2: Hóa đơn & OCR On-device; Phụ trách giao diện Flutter | 100% | |
-| 24120189 | Nguyễn Phước Khang | Module 1: Xác thực & Hồ sơ người dùng; Phụ trách Backend & DB | 100% | |
-| 24120219 | Nguyễn Lê Minh Quân | Module 4: Quyết toán nợ & Tối ưu chuyển khoản; Phụ trách CI/CD & Test tự động | 100% | |
-| 24120234 | Võ Đình Trường | Module 3: Chi tiêu nhóm & Phân bổ thụ hưởng; Phụ trách quản lý Jira & Tài liệu | 100% | |
+| MSSV | Họ Tên | % đóng góp (tối đa 100%) | Chữ ký |
+| :---- | :---- | :---- | :---- |
+| 24120063 | Nguyễn Quốc Huy | 100% |  |
+| 24120189 | Nguyễn Phước Khang | 100% |  |
+| 24120219 | Nguyễn Lê Minh Quân | 100% |  |
+| 24120234 | Võ Đình Trường | 100% |  |
 
----
+2. # **Phát biểu bài toán sơ lược** {#phát-biểu-bài-toán-sơ-lược}
 
-# 2. **Phát biểu bài toán sơ lược** {#2-phát-biểu-bài-toán-sơ-lược}
+**Bối cảnh.** Trong mua sắm cá nhân hằng ngày, người dùng thường ít khi giữ lại hóa đơn giấy nên rất khó kiểm tra lại giá cũ hoặc tìm một món hàng đã mua trước đó. Bất cập này càng rõ hơn khi đi chơi theo nhóm, ở trọ chung hoặc ăn uống tập thể, khi một người đứng ra ứng tiền trước nhưng mỗi thành viên lại sử dụng các món khác nhau. Nếu chỉ ghi chép tạm qua tin nhắn hay bảng tính thủ công, việc tính toán số tiền mỗi người cần đóng góp rất dễ bị nhầm lẫn hoặc bỏ sót. Hơn nữa, khi có nhiều khoản ứng trước đan xen nhau, các thành viên sẽ phải chuyển khoản qua lại nhiều lần rất rắc rối.
 
-**Bối cảnh thực tế.** Trong chi tiêu hàng ngày, người dùng cá nhân thường khó nhớ chính xác mình đã mua những món gì, giá từng món bao nhiêu hay mua ở đâu nếu không giữ lại hóa đơn giấy. Vấn đề càng rối hơn khi sinh hoạt theo nhóm (như đi du lịch chung, ở trọ ghép, đi ăn nhóm): thường một người sẽ đứng ra trả tiền trước cho cả hóa đơn, nhưng trong đó mỗi người lại dùng các món khác nhau. Cách làm quen thuộc là nhắn tin vào nhóm chat hoặc nhập tay vào bảng Excel, nhưng cách này tốn thời gian, dễ tính nhầm hoặc sót khoản thu chi. Hơn nữa, khi trong nhóm có nhiều hóa đơn do nhiều người khác nhau ứng tiền trước, việc từng cặp tự trả nợ qua lại sẽ đẻ ra rất nhiều giao dịch chuyển khoản lẻ tẻ.
+**Mục tiêu.** ExMa là ứng dụng quản lý chi tiêu trên thiết bị di động (phát triển bằng Flutter), tập trung giải quyết bốn mục tiêu chính:
 
-**Mục tiêu của ExMa.** ExMa là ứng dụng di động viết bằng Flutter, kết nối với Backend REST API (dùng FastAPI và PostgreSQL), tập trung giải quyết 4 vấn đề chính:
-1. **Quản lý chi tiêu cá nhân:** Lưu hóa đơn chi tiết đến từng mặt hàng, hỗ trợ tìm lại lịch sử mua sắm và tra cứu giá cũ của sản phẩm.
-2. **Chia tiền nhóm theo từng món:** Cho phép đưa hóa đơn vào nhóm, tích chọn chính xác ai dùng món nào và có bước xác nhận rõ ràng giữa các thành viên.
-3. **Tự động đọc hóa đơn & Rút gọn số lần chuyển khoản:** Dùng OCR chạy trực tiếp trên điện thoại để quét thông tin từ ảnh chụp hóa đơn; đồng thời áp dụng thuật toán rút gọn nợ (Debt Simplification) để bù trừ các khoản nợ chéo, giúp cả nhóm chuyển khoản ít lần nhất có thể.
-4. **Đảm bảo quyền riêng tư:** Việc nhận diện chữ trên hóa đơn được xử lý ngay trên thiết bị (On-device AI) thay vì gửi ảnh gốc lên server bên thứ ba, giúp hạn chế lộ thông tin chi tiêu cá nhân.
+- **Quản lý chi tiêu cá nhân:** Theo dõi các khoản chi riêng, lưu trữ hóa đơn và tra cứu lại mặt hàng, cửa hàng hoặc mức giá đã mua trước đó.
 
-*Lưu ý về phạm vi:* ExMa chỉ đóng vai trò ghi nhận, tính toán và rút gọn công nợ, **không phải là ví điện tử hay cổng thanh toán trung gian**. Ứng dụng không giữ tiền và không liên kết trực tiếp với tài khoản ngân hàng của người dùng, mà chỉ tạo mã VietQR chứa sẵn số tiền và nội dung để người dùng tự mở app ngân hàng quét mã chuyển khoản.
+- **Quản lý tập thể:** Chia sẻ hóa đơn trong nhóm, ghi nhận rõ người ứng tiền và người sử dụng thực tế, đồng thời hỗ trợ gộp các khoản nợ cần thanh toán lại với nhau.
 
-**Môi trường hoạt động và ràng buộc triển khai.**
-- **Ứng dụng di động:** Viết bằng Flutter/Dart cho hệ điều hành Android (có hỗ trợ chế độ dùng thử không cần đăng nhập, lưu dữ liệu cục bộ bằng SQLite/SharedPreferences).
-- **Xử lý AI trên thiết bị:** Dùng thư viện Google ML Kit Text Recognition chạy offline trên điện thoại để đọc chữ từ ảnh hóa đơn.
-- **Hệ thống Backend:** RESTful API viết bằng Python (FastAPI), dùng cơ sở dữ liệu PostgreSQL, đóng gói bằng Docker.
-- **Thời gian thực hiện:** 8 tuần theo mô hình Agile/Scrum, mục tiêu hoàn thiện bản MVP chạy ổn định các luồng chính.
+- **Hỗ trợ thao tác lặp lại như đọc chữ từ hóa đơn, gợi ý phân loại và tính số tiền cần thanh toán.**
 
----
+- **Bảo mật dữ liệu:** Hạn chế việc đưa dữ liệu nhạy cảm lên mạng bằng cách ưu tiên xử lý hình ảnh và tìm kiếm trực tiếp ngay trên điện thoại.
 
-# 3. **Giải pháp đề xuất** {#3-giải-pháp-đề-xuất}
+ExMa không đóng vai trò là ví điện tử hay ứng dụng ngân hàng. Sản phẩm chỉ tập trung vào việc ghi nhận hóa đơn, tra cứu lịch sử mua sắm, chia tiền sinh hoạt chung và đối chiếu công nợ. Trong phạm vi môn học, nhóm dự kiến xây dựng ứng dụng Flutter trên nền tảng Android kết hợp với REST API viết bằng FastAPI và cơ sở dữ liệu PostgreSQL. Các chức năng sẽ được sắp xếp độ ưu tiên theo hướng MVP để đảm bảo hoàn thiện trong 8 tuần.
 
-### 3.1 Phần mềm
+**Nghiệp vụ chính.**
 
-#### 3.1.1 Danh sách các nhóm chức năng cốt lõi
-Theo yêu cầu của môn học là giới hạn phạm vi dưới 5 nhóm chức năng để tập trung làm kỹ phần nghiệp vụ và thuật toán, nhóm chia ExMa thành **4 nhóm chức năng chính**:
+- **Quản lý hóa đơn:** Người dùng có thể tự nhập tay hoặc chụp ảnh hóa đơn để lấy danh sách mặt hàng, đơn giá, số lượng, ngày giờ và địa điểm mua. Sau đó, người tạo chọn người đã trả tiền và đánh dấu những ai cùng sử dụng từng món (một món có thể chia cho nhiều người). Trước khi lưu chính thức, chủ hóa đơn sẽ kiểm tra lại tổng số tiền và phần chia của từng thành viên.
 
-```mermaid
-flowchart TD
-    subgraph ExMa ["HỆ THỐNG QUẢN LÝ CHI TIÊU EXMA"]
-        G1["Nhóm 1: Xác thực & Quản lý tài khoản\n(Authentication & Account)"]
-        G2["Nhóm 2: Hóa đơn & Xử lý OCR thông minh\n(Expense & Smart Receipt Processing)"]
-        G3["Nhóm 3: Chi tiêu nhóm & Phân bổ thụ hưởng\n(Group Expenses & Item Allocation)"]
-        G4["Nhóm 4: Quyết toán nợ & Tối ưu chuyển khoản\n(Debt Settlement & Optimization Engine)"]
-    end
-    G1 --> G2
-    G1 --> G3
-    G2 --> G3
-    G3 --> G4
-```
+- **Lịch sử mua hàng:** Hỗ trợ tìm kiếm theo tên mặt hàng ngay cả khi người dùng gõ không dấu hoặc sai chính tả nhẹ, kèm theo bộ lọc theo ngày, cửa hàng, danh mục và khoảng giá. Mỗi kết quả tìm được đều liên kết về hóa đơn gốc để người dùng tiện so sánh giá giữa các lần mua. Ngoài ra, màn hình thống kê sẽ tổng hợp tổng chi tiêu theo từng tháng và theo các nhóm danh mục phổ biến.
 
-| Mã nhóm | Tên nhóm chức năng | Mô tả chi tiết & User Stories đáp ứng | Độ phức tạp kỹ thuật |
-| :--- | :--- | :--- | :--- |
-| **G1** | **Xác thực & Quản lý tài khoản (Authentication & Profile)** | • Chế độ khách (Guest Mode): Cho phép dùng thử tính năng ghi chép cá nhân không cần tạo tài khoản, dữ liệu lưu trên máy.<br>• Đăng ký, đăng nhập bằng JWT; đăng xuất tài khoản.<br>• Quản lý hồ sơ cá nhân: Lưu số tài khoản, tên ngân hàng và tạo mã VietQR cá nhân để nhận tiền.<br>• Quên mật khẩu và kiểm tra quyền truy cập dữ liệu. | Trung bình (Xác thực JWT, băm mật khẩu bằng bcrypt, quản lý phiên đăng nhập và phân quyền cơ bản). |
-| **G2** | **Quản lý Hóa đơn & OCR thông minh (Expense & OCR)** | • Thêm, sửa, xóa hóa đơn thủ công (tên quán/cửa hàng, ngày mua, danh sách món, số lượng, đơn giá).<br>• Chụp ảnh hóa đơn và đọc chữ trực tiếp trên máy bằng Google ML Kit.<br>• Dùng bộ lọc Rule-based/Regex để tách văn bản thô từ OCR thành từng dòng hàng (Tên món - Số lượng - Thành tiền).<br>• Tự động gợi ý danh mục chi tiêu dựa trên tên món/cửa hàng.<br>• Tìm kiếm lịch sử mua hàng: Hỗ trợ tìm gần đúng (fuzzy search), lọc theo khoảng giá, ngày tháng và xem lại giá cũ. | Rất cao (Xử lý ảnh trên thiết bị, viết regex tách dữ liệu từ hóa đơn có bố cục không đồng nhất, xử lý tìm kiếm tiếng Việt). |
-| **G3** | **Chi tiêu nhóm & Phân bổ thụ hưởng (Group Expenses)** | • Tạo và quản lý nhóm chi tiêu (nhóm đi chơi, phòng trọ, ăn uống).<br>• Đưa hóa đơn vào nhóm để các thành viên cùng xem.<br>• Chia tiền theo từng dòng hàng: Một món có thể chia cho một hoặc nhiều người (chia đều hoặc chia theo phần/tỷ lệ).<br>• Luồng xác nhận chi tiêu: Thành viên tự tích nhận phần của mình hoặc chỉnh sửa; người tạo hóa đơn kiểm tra và bấm duyệt (Approval Workflow) trước khi khóa hóa đơn để tính nợ. | Cao (Thiết kế bảng quan hệ nhiều-nhiều, quản lý trạng thái hóa đơn qua nhiều bước, xử lý trường hợp nhiều người cùng cập nhật). |
-| **G4** | **Quyết toán nợ & Tối ưu chuyển khoản (Settlement Engine)** | • Tính tổng số tiền mỗi người đang nợ hoặc được nhận dựa trên các hóa đơn đã duyệt trong nhóm.<br>• **Thuật toán rút gọn nợ (Debt Simplification):** Biểu diễn công nợ dưới dạng đồ thị có hướng và tối giản các cạnh để giảm số lần chuyển khoản giữa các thành viên.<br>• Xác nhận thanh toán hai chiều: Người nợ bấm "Đã chuyển", người nhận bấm "Đã nhận tiền" để hoàn tất.<br>• Tạo mã VietQR tự động điền sẵn số tài khoản người nhận, số tiền và nội dung chuyển khoản. | Rất cao (Mô hình hóa đồ thị có hướng, cài đặt thuật toán rút gọn luồng tiền, xử lý làm tròn số tiền lẻ VND để không bị lệch tổng). |
+- **Dùng thử không tài khoản:** Người dùng mới có thể ghi chép hóa đơn cá nhân ngay ở chế độ khách với dữ liệu lưu trực tiếp trên máy. Khi cần đồng bộ dữ liệu hoặc tham gia vào các nhóm chi tiêu chung thì người dùng mới phải đăng nhập. Ở phiên bản MVP này, nhóm chưa đặt mục tiêu đồng bộ dữ liệu từ chế độ khách sang nhiều thiết bị khác nhau.
 
-#### 3.1.2 Quy tắc nghiệp vụ chính
-1. **Người trả tiền hóa đơn:** Mặc định người tạo hóa đơn là người đã ứng tiền trả trước, nhưng có thể đổi sang thành viên khác trước khi chốt hóa đơn.
-2. **Ràng buộc tổng tiền:** Tổng tiền hóa đơn phải khớp với tổng tiền của tất cả các dòng hàng cộng lại. Tương tự, tổng số tiền chia cho các thành viên trong một món phải bằng đúng giá tiền của món đó (cần xử lý phần dư khi chia tiền lẻ VND).
-3. **Không tự nợ chính mình:** Nếu người đứng ra trả tiền hóa đơn cũng nằm trong danh sách sử dụng món hàng đó, phần tiền của họ sẽ tự động được trừ ra, không tính vào khoản nợ.
-4. **Duyệt phân bổ chi phí (Approval Workflow):** Các khoản chia tiền trong nhóm chỉ được tính vào bảng công nợ chung sau khi chủ hóa đơn đã bấm duyệt.
-5. **Tách biệt với giao dịch ngân hàng:** Ứng dụng không tự động trừ tiền hay kiểm tra biến động số dư ngân hàng; trạng thái "Đã thanh toán" hoàn toàn dựa trên thao tác xác nhận của người chuyển và người nhận.
+- **Nhóm chi tiêu:** Mỗi nhóm đại diện cho một chuyến đi, một phòng trọ hoặc một buổi ăn uống đông người. Chủ hóa đơn có thể tự chia tiền nếu đã nắm rõ phần của từng người, hoặc gửi bản nháp hóa đơn vào nhóm để các thành viên tự tích chọn món mình dùng. Mọi thay đổi do thành viên tự đánh dấu đều cần chủ hóa đơn xác nhận lại trước khi chốt.
 
-#### 3.1.3 Kiến trúc tổng thể phần mềm
-Hệ thống được xây dựng theo mô hình **Client - Server**:
+- **Tất toán và tổng kết khoản nợ:** Người dùng có thể chọn một hoặc nhiều hóa đơn đã chốt để xem số dư nợ giữa các thành viên. Đối với các nhóm có nhiều khoản trả chéo phức tạp, hệ thống sẽ tính toán phương án bù trừ nợ nhằm rút gọn số lần phải chuyển tiền. Kết quả này đóng vai trò là gợi ý để các thành viên tự chuyển khoản cho nhau bên ngoài ứng dụng.
 
-```mermaid
-graph TB
-    subgraph Client ["Client Layer (Flutter Mobile App)"]
-        UI["Presentation Layer (Flutter UI)"]
-        LocalDB["Local Storage (SQLite / SharedPreferences)"]
-        OCR["On-device ML Kit (Text Recognition)"]
-        ApiClient["REST API Client (Dio / Http)"]
-    end
+- **Thông tin nhận tiền:** Mỗi thành viên có thể lưu sẵn tên ngân hàng, số tài khoản hoặc ảnh mã QR để người khác tiện sao chép khi cần trả nợ. Ứng dụng hoàn toàn không lưu số dư tài khoản thật, không giữ tiền của người dùng và không can thiệp vào giao dịch chuyển khoản.
 
-    subgraph Server ["Backend Layer (Dockerized FastAPI)"]
-        Gateway["API Router & Auth Middleware (JWT)"]
-        AuthSvc["Auth & User Service"]
-        ExpenseSvc["Expense & Parsing Service"]
-        GroupSvc["Group & Allocation Service"]
-        SettlementSvc["Settlement & Debt Graph Engine"]
-    end
+**Môi trường hoạt động và ràng buộc thiết kế & triển khai.**
 
-    subgraph Database ["Data Persistence Layer"]
-        PG[("PostgreSQL Database")]
-    end
+- Ứng dụng: Phát triển bằng Flutter/Dart, hỗ trợ chế độ khách lưu dữ liệu cục bộ trên thiết bị.
 
-    UI --> LocalDB
-    UI --> OCR
-    UI --> ApiClient
-    ApiClient -- HTTPS / JSON --> Gateway
-    Gateway --> AuthSvc
-    Gateway --> ExpenseSvc
-    Gateway --> GroupSvc
-    Gateway --> SettlementSvc
-    AuthSvc --> PG
-    ExpenseSvc --> PG
-    GroupSvc --> PG
-    SettlementSvc --> PG
-```
+- OCR: Sử dụng thư viện Google ML Kit chạy trực tiếp trên điện thoại để nhận diện chữ từ ảnh chụp hóa đơn, giúp tiết kiệm chi phí và không phải tải ảnh lên các dịch vụ đám mây bên ngoài.
 
-- **Client Layer (Mobile App):** Viết bằng Flutter cho Android. Tích hợp Google ML Kit để quét và đọc chữ trên hóa đơn ngay tại máy người dùng, đồng thời dùng SQLite/SharedPreferences để lưu dữ liệu khi ở chế độ khách.
-- **Server Layer (FastAPI Service):** Cung cấp các RESTful API và tự động sinh tài liệu qua Swagger/OpenAPI. Đảm nhận phần kiểm tra JWT, phân quyền, quản lý trạng thái duyệt hóa đơn và chạy thuật toán rút gọn nợ.
-- **Database Layer (PostgreSQL):** Lưu trữ dữ liệu có cấu trúc gồm thông tin người dùng, nhóm, hóa đơn, chi tiết món hàng, phần chia tiền của từng người và lịch sử trả nợ.
+- Backend: Xây dựng REST API bằng Python/FastAPI, cơ sở dữ liệu PostgreSQL, đóng gói bằng Docker trên máy chủ Linux và dùng Firebase Cloud Messaging (FCM) để gửi thông báo đẩy.
 
-### 3.2 Phần cứng và môi trường triển khai
-- **Thiết bị người dùng:** Điện thoại Android có camera lấy nét tự động, RAM từ 3GB trở lên, dung lượng trống tối thiểu 150MB.
-- **Máy chủ chạy thử nghiệm (Staging / Demo):** Thuê VPS Linux (Ubuntu Server 22.04 LTS), cấu hình khoảng 2 vCPU, 2GB–4GB RAM, 40GB SSD; cài sẵn Docker và Docker Compose để chạy FastAPI cùng PostgreSQL.
-- **Môi trường code của nhóm:** Máy tính cá nhân cài Flutter SDK, Android Studio, Python 3.11+, Git, VS Code và dùng điện thoại Android thật để test camera cùng chức năng OCR.
+- Dữ liệu tiền tệ được lưu thống nhất bằng kiểu số nguyên (đơn vị VND). Quá trình giao tiếp API được bảo mật qua HTTPS và xác thực phiên đăng nhập bằng JWT. Ứng dụng chỉ ghi nhận trạng thái thanh toán dựa trên xác nhận thủ công từ phía người dùng. Tổng thời gian thực hiện dự kiến là 8 tuần, tập trung ưu tiên cho luồng tạo hóa đơn, chia tiền theo nhóm và tính toán công nợ.
 
----
+3. # **Giải pháp đề xuất** {#giải-pháp-đề-xuất}
 
-# 4. **Kế hoạch phát triển** {#4-kế-hoạch-phát-triển}
+   1. #### ***Phần mềm***
 
-Dự án kéo dài trong **8 tuần** theo quy trình Agile/Scrum, chia làm 4 Sprint phát triển kết hợp viết test song song.
+      1. #### ***Danh sách các chức năng phần mềm***
 
-| Giai đoạn | Thời gian | Thành phẩm chính bàn giao |
-| :--- | :--- | :--- |
-| **1. Phân tích yêu cầu** | Tuần 1 | Tài liệu đặc tả yêu cầu, danh sách User Stories cho 4 nhóm chức năng, đặc tả Use Case và bản vẽ khung giao diện (Wireframe). |
-| **2. Thiết kế hệ thống** | Tuần 1–2 | Lược đồ cơ sở dữ liệu (ERD), sơ đồ luồng xử lý (Activity/Sequence Diagrams), tài liệu API trên Swagger và thiết kế giao diện UI chi tiết. |
-| **3. Cài đặt phần mềm** | Tuần 2–7 | Mã nguồn ứng dụng Flutter và Backend FastAPI/PostgreSQL hoàn thiện dần qua 4 Sprint. |
-| **4. Kiểm thử phần mềm & CI/CD** | Tuần 5–8 | Tài liệu Test Plan, bộ Unit test, Integration test cho API, Widget test, pipeline CI/CD chạy tự động và danh sách theo dõi lỗi (Bug Report). |
-| **5. Triển khai & Nghiệm thu** | Tuần 7–8 | File cài đặt APK cho Android, hệ thống Backend chạy bằng Docker trên VPS có cấu hình HTTPS, tài liệu hướng dẫn sử dụng và video demo. |
+Bảng user story dưới đây chuyển đổi các nhu cầu thực tế của người dùng thành những yêu cầu chức năng cụ thể để triển khai và kiểm thử trong phiên bản đầu tiên.
 
-### 4.1 Phân tích yêu cầu
-- **Thời gian:** Tuần 1.
-- **Nội dung thực hiện:**
-  * Cả 4 thành viên cùng họp để chốt nghiệp vụ: thống nhất các thông tin cần có trên một hóa đơn, cách xử lý số tiền lẻ khi chia đều, luồng duyệt hóa đơn nhóm và cách hoạt động của thuật toán bù trừ nợ.
-  * Viết tài liệu phân tích: Liệt kê các User Stories kèm tiêu chí nghiệm thu (Acceptance Criteria) cho từng module.
-- **Thành phẩm:** Tài liệu Requirements, Use Case Specifications và Wireframe phác thảo các màn hình.
+| Nhu cầu | Yêu cầu |
+| :---- | :---- |
+| Là người mới, tôi muốn thử nhập một hóa đơn trước khi tạo tài khoản | Chế độ khách |
+| Là người dùng, tôi muốn đăng ký và đăng nhập để dữ liệu được lưu lâu dài, dùng được trên nhiều thiết bị và tham gia nhóm | Đăng ký, đăng nhập |
+| Là người dùng, tôi muốn thêm hoặc sửa từng món, số lượng và đơn giá | Nhập/sửa hóa đơn thủ công |
+| Là người dùng, tôi muốn chụp hóa đơn và nhận bản nháp để kiểm tra | OCR hóa đơn |
+| Là người dùng, tôi muốn gắn nhãn nhanh cho các khoản chi thường gặp | Gợi ý phân loại |
+| Là người dùng, tôi muốn tìm lại món đã mua và so sánh giá theo thời gian | Tra cứu thông minh lịch sử mua sắm |
+| Là người tạo hóa đơn, tôi muốn chia một món cho nhiều người | Gán người thụ hưởng |
+| Là chủ hóa đơn, tôi muốn xem lại và xác nhận trước khi hóa đơn được tạo chính thức | Xác nhận hóa đơn |
+| Là người dùng, tôi muốn lập nhóm tạm thời cho chuyến đi hoặc tiền nhà | Tạo và quản lý nhóm |
+| Là chủ hóa đơn không nhớ ai dùng món nào, tôi muốn gửi hóa đơn vào nhóm để mọi người tự xác nhận phần của mình | Gửi hóa đơn vào nhóm, thành viên xác nhận thụ hưởng |
+| Là chủ hóa đơn, tôi muốn duyệt các xác nhận thụ hưởng để đảm bảo thông tin đúng | Duyệt xác nhận thụ hưởng |
+| Là chủ hóa đơn, tôi muốn xem gợi ý chia dựa trên lần trước nhưng vẫn tự sửa được | Gợi ý người thụ hưởng |
+| Là người dùng, tôi muốn chọn nhiều hóa đơn để biết ai nợ ai bao nhiêu | Tất toán theo hóa đơn / theo cặp |
+| Là thành viên, tôi muốn biết phương án bù trừ nào cần ít lần chuyển khoản hơn | Bù trừ khoản nợ theo nhóm |
+| Là người liên quan, tôi muốn nhận thông báo khi có hóa đơn cần xác nhận thụ hưởng, hóa đơn được xác nhận hoặc có khoản phải trả | Thông báo |
+| Là hai bên liên quan, tôi muốn đối chiếu trạng thái đã chuyển/đã nhận | Theo dõi trạng thái chuyển tiền |
+| Là người nhận tiền, tôi muốn lưu thông tin tài khoản để người nợ chuyển nhanh, kể cả mở thẳng ứng dụng ngân hàng | Lưu thông tin thanh toán, điều hướng tới app ngân hàng |
+| Là người dùng, tôi muốn có thể nhập và xem hóa đơn cá nhân khi mất mạng | Xử lý AI on-device, hỗ trợ ngoại tuyến cơ bản |
+| Là người dùng, tôi muốn được báo nếu OCR đọc thiếu hoặc sai tổng tiền | Phản hồi nhanh, cảnh báo cần kiểm tra OCR |
+| Là người dùng, tôi muốn dữ liệu tài chính chỉ người liên quan mới xem được | Bảo mật và phân quyền theo người dùng / nhóm |
 
-### 4.2 Thiết kế hệ thống
-- **Thời gian:** Tuần 1 – 2.
-- **Nội dung thực hiện:**
-  * Thiết kế CSDL PostgreSQL: Vẽ sơ đồ ERD cho các bảng `users`, `groups`, `group_members`, `expenses`, `expense_items`, `item_allocations`, `settlements`.
-  * Thiết kế REST API: Quy định cấu trúc JSON trả về, mã lỗi HTTP, cách phân trang và cơ chế gửi token JWT.
-  * Thiết kế thuật toán rút gọn nợ (Debt Simplification Algorithm): Xây dựng công thức tính và tạo sẵn một số bộ dữ liệu nợ chéo mẫu để kiểm tra logic.
-- **Thành phẩm:** Sơ đồ ERD, file đặc tả OpenAPI, sơ đồ Activity Diagrams và bản thiết kế UI trên Figma.
+**Quy tắc nghiệp vụ chính.**
 
-### 4.3 Cài đặt phần mềm
-- **Thời gian:** Tuần 2 – 7 (Chia thành 4 Sprint):
-  * **Sprint 0 (Tuần 2 – 3) - Dựng khung dự án & Quản lý Tài khoản (G1):** Khởi tạo project Flutter và FastAPI, viết file cấu hình Docker; làm xong chức năng Đăng ký, Đăng nhập JWT, Chế độ khách (Guest mode) và thêm/sửa/xóa hóa đơn thủ công cơ bản.
-  * **Sprint 1 (Tuần 4) - Chi tiêu nhóm & Phân bổ thụ hưởng (G3):** Làm tính năng tạo nhóm, thêm thành viên, đưa hóa đơn vào nhóm, chia tiền từng món hàng cho nhiều người và luồng chủ hóa đơn bấm duyệt (Approval workflow).
-  * **Sprint 2 (Tuần 5 – 6) - Quyết toán nợ & Tối ưu chuyển khoản (G4):** Viết code thuật toán rút gọn nợ trên Backend, làm màn hình hiển thị bảng công nợ, nút xác nhận thanh toán hai chiều và sinh mã VietQR.
-  * **Sprint 3 (Tuần 7) - Quét OCR hóa đơn & Tìm kiếm (G2):** Tích hợp Google ML Kit vào app Flutter, viết hàm regex tách tên món và giá tiền từ chuỗi văn bản OCR, làm tính năng gợi ý danh mục và tìm kiếm lịch sử mua hàng.
+- Người tạo hóa đơn sẽ được gán mặc định là người thanh toán nhưng vẫn có thể thay đổi lại trước khi bấm xác nhận chốt.
 
-### 4.4 Kiểm thử phần mềm & CI/CD
-- **Thời gian:** Tuần 5 – 8 (Chạy song song với quá trình code ở các Sprint).
-- **Nội dung thực hiện:**
-  * **Thiết lập CI/CD (GitHub Actions):** Cấu hình workflow tự động chạy mỗi khi có người tạo Pull Request: kiểm tra cú pháp và chuẩn trình bày code (`flutter analyze`, `flake8`), sau đó chạy toàn bộ test suite.
-  * **Unit Testing:** Tập trung viết test cho các hàm xử lý logic dễ sai sót nhất: hàm rút gọn nợ trong nhóm (test các trường hợp nợ vòng tròn, nợ chéo nhiều người), hàm regex tách dòng hàng từ text OCR, và hàm chia tiền lẻ.
-  * **API & Integration Testing:** Dùng `pytest` và `httpx` để test liền mạch luồng gọi API trên Backend: từ lúc tạo hóa đơn $\rightarrow$ chia tiền vào nhóm $\rightarrow$ chủ hóa đơn duyệt $\rightarrow$ tính ra bảng nợ cuối cùng.
-  * **UI & Widget Testing:** Viết test kiểm tra các form nhập liệu, màn hình chụp ảnh và danh sách hóa đơn trên Flutter.
-- **Thành phẩm:** Tài liệu Test Plan, source code của các bài test, báo cáo độ phủ code (Coverage Report) và nhật ký sửa lỗi.
+- Thành tiền của từng dòng hàng được tính bằng đơn giá nhân với số lượng, sau đó chia đều (hoặc theo tỷ lệ) cho những thành viên được đánh dấu sử dụng món hàng đó.
 
-### 4.5 Triển khai & Bảo trì
-- **Thời gian:** Tuần 7 – 8.
-- **Nội dung thực hiện:**
-  * Đưa backend lên VPS qua Docker Compose, cấu hình Nginx làm Reverse Proxy và cài chứng chỉ SSL miễn phí bằng Let's Encrypt.
-  * Build ứng dụng ra file APK, cài lên điện thoại Android thật của các thành viên để chạy kiểm thử tổng thể (Smoke Test).
-  * Viết hướng dẫn cài đặt, hướng dẫn sử dụng và quay video demo sản phẩm để chuẩn bị báo cáo.
+- Nếu người sử dụng món hàng đồng thời cũng là người đã ứng tiền thanh toán hóa đơn thì phần đó sẽ không tính vào khoản nợ.
 
----
+- Mọi chỉnh sửa hoặc đánh dấu phần chi tiêu từ phía thành viên trong nhóm đều phải chờ chủ hóa đơn duyệt mới chính thức được áp dụng.
 
-# 5. **Kế hoạch nhân sự, SDLC & Chi phí** {#5-kế-hoạch-nhân-sự-sdlc--chi-phí}
+- Hệ thống chỉ đưa những hóa đơn đã được kiểm tra và xác nhận hoàn tất vào bảng tính toán tổng kết nợ.
 
-### 5.1 Nguyên tắc phân công theo SDLC
-Theo đúng yêu cầu của giảng viên hướng dẫn: **Không chia việc theo kiểu cắt ngang từng công đoạn (không để một người chỉ làm báo cáo, một người chỉ vẽ thiết kế hay một người chỉ ngồi code)**. Nhóm phân chia công việc theo **Module chức năng (Module Ownership)**:
-- Mỗi thành viên đứng ra phụ trách chính (**Lead Owner**) một trong 4 nhóm chức năng của ứng dụng.
-- Người phụ trách module nào sẽ **tự làm từ đầu đến cuối cả 5 bước trong quy trình SDLC** của module đó: từ phân tích yêu cầu, thiết kế DB/API/giao diện, code cả Backend lẫn Frontend, viết test cho đến viết phần báo cáo tương ứng.
-- Ngoài module riêng, mỗi người sẽ nhận thêm một đầu việc chung (như dựng khung DB, dựng CI/CD, quản lý Jira) để hỗ trợ cả nhóm.
+- Giao dịch chuyển trả tiền thực tế diễn ra bên ngoài hệ thống, ứng dụng chỉ hỗ trợ ghi nhận lại trạng thái "đã chuyển" và "đã nhận" khi người dùng tự bấm xác nhận.
 
-### 5.2 Ma trận trách nhiệm SDLC của từng thành viên
+- Hình ảnh chụp hóa đơn mặc định chỉ xử lý ngay trên điện thoại của người dùng chứ không tải lên các dịch vụ AI đám mây.
 
-| Thành viên / MSSV | Phân tích yêu cầu (Requirements) | Thiết kế hệ thống (Design) | Lập trình (Implementation) | Kiểm thử (Testing) | Viết tài liệu (Documentation) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Nguyễn Quốc Huy**<br>(24120063) | **Chính: Module 2**<br>(Hóa đơn & OCR) | Thiết kế bảng Hóa đơn, API OCR & Giao diện Flutter | Code API Hóa đơn & Màn hình chụp ảnh/nhập hóa đơn Flutter | Viết Unit test cho bộ tách chữ OCR & Widget test | Viết báo cáo phần Module 2 & Sơ đồ kiến trúc chung |
-| **Nguyễn Phước Khang**<br>(24120189) | **Chính: Module 1**<br>(Xác thực & Tài khoản) | Thiết kế bảng Users, API Auth JWT & Luồng phân quyền | Code FastAPI phần Auth & Màn hình Đăng nhập/Hồ sơ Flutter | Viết API test cho luồng đăng nhập, hết hạn Token & Phân quyền | Viết báo cáo phần Module 1 & Phần bảo mật hệ thống |
-| **Nguyễn Lê Minh Quân**<br>(24120219) | **Chính: Module 4**<br>(Quyết toán nợ & Tối ưu) | Thiết kế mô hình Đồ thị nợ, API Settlement & Màn hình VietQR | Code thuật toán rút gọn nợ trên FastAPI & Màn hình Quyết toán | Viết Test cases cho các ca nợ chéo, cấu hình CI/CD tự động | Viết báo cáo phần Module 4 & Kế hoạch kiểm thử CI/CD |
-| **Võ Đình Trường**<br>(24120234) | **Chính: Module 3**<br>(Chi tiêu nhóm & Phân bổ) | Thiết kế bảng Groups/Allocations & Luồng duyệt hóa đơn | Code API Nhóm/Chia tiền & Màn hình Duyệt chi tiêu trên Flutter | Viết Test cases chia tiền lẻ & Luồng nhiều người cùng xác nhận | Viết báo cáo phần Module 3 & Theo dõi tiến độ trên Jira/Git |
+   2. #### ***Kiến trúc tổng thể phần mềm***
 
-### 5.3 Phân công chi tiết theo Module chức năng
+Hệ thống được xây dựng theo mô hình client-server. Phía ứng dụng di động đảm nhận phần giao diện người dùng, lưu trữ dữ liệu cho chế độ khách và chạy nhận diện chữ OCR. Phía backend cung cấp các REST API giao tiếp qua HTTPS/JSON, kiểm soát phân quyền truy cập và thao tác dữ liệu với hệ quản trị cơ sở dữ liệu PostgreSQL.
 
-```mermaid
-classDiagram
-    class Module1_Auth {
-        +Nguyễn Phước Khang (Chủ trì)
-        +Đăng ký, Đăng nhập JWT, Đổi mật khẩu
-        +Hồ sơ cá nhân & Thông tin ngân hàng
-        +Chế độ khách (Guest Mode)
-    }
-    class Module2_Expense {
-        +Nguyễn Quốc Huy (Chủ trì)
-        +Quản lý hóa đơn thủ công
-        +Google ML Kit OCR On-device
-        +Bóc tách dòng hàng & Tra cứu thông minh
-    }
-    class Module3_Group {
-        +Võ Đình Trường (Chủ trì)
-        +Quản lý nhóm chi tiêu
-        +Phân chia từng món cho nhiều người
-        +Quy trình phê duyệt thụ hưởng
-    }
-    class Module4_Settlement {
-        +Nguyễn Lê Minh Quân (Chủ trì)
-        +Bảng cân đối công nợ
-        +Thuật toán tối ưu hóa chuyển tiền
-        +Đối chiếu thanh toán & Mã VietQR
-    }
-    Module1_Auth <|-- Module2_Expense : Phục vụ
-    Module2_Expense <|-- Module3_Group : Chia sẻ
-    Module3_Group <|-- Module4_Settlement : Quyết toán
-```
+- **Ứng dụng Flutter:** Đảm nhận giao diện nhập và quét hóa đơn, tìm kiếm, xem thống kê cá nhân, quản lý nhóm, xác nhận phần chi tiêu, xem bảng tất toán và nhận thông báo đẩy.
 
-- **Module 1: Quản lý Xác thực & Tài khoản (Phụ trách: Nguyễn Phước Khang)**
-  * *Công việc cụ thể:* Viết User stories phần tài khoản; thiết kế bảng dữ liệu người dùng; code API xác thực bên FastAPI (mã hóa mật khẩu bằng bcrypt, cấp và kiểm tra JWT) cùng các màn hình đăng nhập, hồ sơ trên Flutter; viết unit test cho luồng đăng nhập; viết tài liệu kỹ thuật cho Module 1.
-- **Module 2: Hóa đơn, OCR & Tra cứu thông minh (Phụ trách: Nguyễn Quốc Huy)**
-  * *Công việc cụ thể:* Viết đặc tả yêu cầu cho phần hóa đơn và quét ảnh; thiết kế hai bảng `expenses` và `expense_items`; tích hợp thư viện ML Kit vào Flutter, viết hàm regex tách tên món hàng/giá tiền và API lưu hóa đơn; chuẩn bị tập ảnh chụp hóa đơn thực tế để test độ chính xác của OCR; viết tài liệu cho Module 2.
-- **Module 3: Chi tiêu nhóm & Phân bổ thụ hưởng (Phụ trách: Võ Đình Trường)**
-  * *Công việc cụ thể:* Xác định luồng chia tiền nhóm; thiết kế bảng trung gian `item_allocations`; code API quản lý nhóm, chia sẻ hóa đơn và làm giao diện tích chọn món, duyệt hóa đơn trên Flutter; viết kịch bản test luồng duyệt; quản lý bảng phân việc của nhóm trên Jira.
-- **Module 4: Quyết toán nợ & Tối ưu chuyển khoản (Phụ trách: Nguyễn Lê Minh Quân)**
-  * *Công việc cụ thể:* Tìm hiểu và cài đặt thuật toán rút gọn đồ thị nợ; thiết kế bảng `settlements` và các API thanh toán; code logic bù trừ công nợ trên FastAPI, làm màn hình xem bảng nợ và hiển thị mã VietQR trên Flutter; viết bộ unit test kiểm tra các trường hợp nợ vòng, nợ chéo phức tạp; thiết lập pipeline CI/CD bằng GitHub Actions cho cả nhóm.
+- **Chế độ khách:** Lưu trữ dữ liệu trực tiếp trên bộ nhớ thiết bị giúp người dùng trải nghiệm nhanh các tính năng cá nhân mà chưa cần đăng ký tài khoản.
 
-### 5.4 Kế hoạch chi phí phát triển và vận hành
+- **Expense Service:** Xử lý nghiệp vụ liên quan đến hóa đơn, từng dòng mặt hàng, danh sách người thụ hưởng, phân loại danh mục, tìm kiếm lịch sử mua sắm (lọc dữ liệu, so khớp tên gần đúng, tra cứu giá lần mua gần nhất) và tổng hợp thống kê.
 
-#### Bảng chi phí trong giai đoạn làm đồ án (8 tuần)
-Nhóm ưu tiên dùng các công cụ và thư viện mã nguồn mở miễn phí, chỉ tốn chi phí thuê máy chủ VPS để chạy thử nghiệm và phục vụ buổi demo.
+- **Group Service:** Quản lý thông tin nhóm, danh sách thành viên, luồng gửi hóa đơn nháp vào nhóm và xử lý yêu cầu xác nhận phần chi tiêu.
 
-| Khoản mục chi phí | Chi tiết thực hiện | Chi phí dự kiến (VND) |
-| :--- | :--- | :--- |
-| **Nhân công dự án** | 4 sinh viên tự thực hiện, trung bình 12–15 giờ/người/tuần trong 8 tuần (không tính chi phí thuê ngoài) | 0 |
-| **Máy chủ thử nghiệm (Cloud VPS)** | Thuê 01 Cloud VPS cấu hình 2 vCPU, 2GB RAM để chạy Backend và PostgreSQL (300.000 VND/tháng × 2 tháng) | 600.000 |
-| **Công cụ phát triển & Thư viện** | Flutter SDK, FastAPI, PostgreSQL, Docker, Git/GitHub Actions, Google ML Kit (bản chạy trên thiết bị miễn phí) | 0 |
-| **Tổng chi phí phát triển dự án** | | **600.000 VND** |
+- **Settlement Service:** Phụ trách tính toán công nợ ròng, chạy thuật toán tối ưu số lần chuyển tiền theo cặp hoặc theo nhóm, cập nhật trạng thái trả nợ và lưu thông tin tài khoản nhận tiền.
 
-#### Dự toán chi phí vận hành thực tế năm đầu (Giả định quy mô ~1.000 người dùng thường xuyên)
+- **Notification Service:** Khởi tạo các sự kiện thông báo và đẩy về thiết bị người dùng thông qua Firebase Cloud Messaging.
 
-| Hạng mục chi phí | Chi tiết và căn cứ tính toán | Dự toán năm đầu (VND) |
-| :--- | :--- | :--- |
-| **Máy chủ Production chính** | Cloud VPS 4 vCPU, 4GB RAM, 80GB SSD (780.000 VND/tháng) | 9.360.000 |
-| **Máy chủ Staging / Test** | Cloud VPS cấu hình nhỏ để chạy thử tính năng trước khi cập nhật (220.000 VND/tháng) | 2.640.000 |
-| **Lưu trữ CSDL & Sao lưu định kỳ** | Chi phí dịch vụ tự động backup database hàng ngày lên cloud | 2.160.000 |
-| **Dịch vụ gửi Email xác thực** | Gửi email đặt lại mật khẩu (dùng gói miễn phí của Resend/SendGrid, dự trù kinh phí nếu vượt hạn mức) | 300.000 |
-| **Tên miền & Chứng chỉ SSL** | Mua 01 tên miền `.com` hoặc `.vn` theo năm, dùng SSL miễn phí từ Let's Encrypt | 300.000 |
-| **Giám sát hệ thống & Log lỗi** | Theo dõi trạng thái server và ghi nhận lỗi ứng dụng (gói cơ bản của Sentry / Uptime monitoring) | 720.000 |
-| **Chi phí dự phòng (12%)** | Dự trù khi cần nâng cấp băng thông hoặc dung lượng ổ cứng đột xuất | 1.857.600 |
-| **Tổng chi phí vận hành năm đầu** | | **17.337.600 VND** |
+- **PostgreSQL:** Lưu trữ toàn bộ dữ liệu định danh người dùng, hóa đơn, chi tiết dòng hàng, thông tin nhóm, đợt tất toán và lịch sử xác nhận chuyển tiền.
 
----
+**Cơ chế tra cứu và xử lý hóa đơn:** Nhóm ưu tiên thiết kế dựa trên các tập quy tắc rõ ràng và dễ viết kiểm thử tự động, không phụ thuộc vào việc vận hành mô hình AI nặng trên máy chủ:
 
-# 6. **Quản trị dự án & Cam kết minh bạch AI** {#6-quản-trị-dự-án--cam-kết-minh-bạch-ai}
+- **Nhận diện chữ (OCR):** Tích hợp ML Kit Text Recognition để đọc văn bản trực tiếp trên thiết bị Android (độ chính xác thực tế sẽ phụ thuộc vào độ nét của ảnh chụp).
 
-### 6.1 Quản trị công việc (Trello / Jira)
-- Các yêu cầu trong 4 nhóm chức năng được chia nhỏ thành các User Story, Task và Subtask trên bảng **Jira / Trello** của nhóm.
-- Mỗi task đều gắn tên người làm, hạn chót (Deadline) và cập nhật trạng thái rõ ràng (`To Do` $\rightarrow$ `In Progress` $\rightarrow$ `In Review` $\rightarrow$ `Done`).
-- Nhóm họp cố định mỗi tuần một lần để xem lại tiến độ, gỡ vướng mắc kỹ thuật và điều chỉnh công việc cho tuần tiếp theo.
+- **Bóc tách dòng hàng:** Kết hợp bộ quy tắc cố định và biểu thức chính quy (Regex) để tách tên món, số lượng và đơn giá. Do bố cục hóa đơn ở mỗi cửa hàng mỗi khác nên kết quả luôn được đưa về dạng bản nháp để người dùng rà soát lại.
 
-### 6.2 Quản lý mã nguồn & Báo cáo qua Git
-- **Lưu trữ code và tài liệu Markdown:** Toàn bộ source code cũng như các file báo cáo của môn học (Template 0, 1, 2, 3 viết dưới dạng `.md`) đều được đưa lên kho lưu trữ Git để theo dõi lịch sử chỉnh sửa.
-- **Quy tắc viết Git Commit:** Mỗi thành viên dùng đúng tài khoản Git cá nhân đã đăng ký với giảng viên (MSSV - Git Username). Nhóm thống nhất **không gom code để commit một lần vào cuối kỳ**, mà chia nhỏ commit theo từng đầu việc hoàn thành với cú pháp Conventional Commits:
-  * `feat: <nội dung>` (Thêm tính năng mới)
-  * `fix: <nội dung>` (Sửa lỗi)
-  * `docs: <nội dung>` (Cập nhật tài liệu Markdown)
-  * `test: <nội dung>` (Viết thêm hoặc sửa test case)
-  * `refactor: <nội dung>` (Chỉnh sửa, dọn dẹp lại cấu trúc code)
-- **Quy trình chia nhánh (Git Branching):** Mỗi tính năng được làm trên một nhánh riêng đặt tên theo mẫu `<username>/<tên-chức-năng>`. Muốn gộp code vào nhánh `main` bắt buộc phải tạo Pull Request, chạy qua hết các bài test tự động trên CI/CD và có ít nhất một thành viên khác trong nhóm đọc duyệt (Peer Review).
+- **Phân loại và gợi ý:** Sử dụng bộ từ khóa để tự động gắn nhãn danh mục và dựa vào thống kê lịch sử chia tiền cục bộ để gợi ý người thụ hưởng mà không cần huấn luyện mô hình học máy phức tạp.
 
-### 6.3 Cam kết minh bạch khi sử dụng AI
-- **Ghi chép nhật ký sử dụng:** Khi dùng các công cụ AI (như Antigravity, ChatGPT, GitHub Copilot) để hỗ trợ trong quá trình làm đồ án, các thành viên sẽ ghi lại vào file `docs/ai_logs/AI_Usage_Log.md`, nêu rõ đã dùng AI vào việc gì (ví dụ: hỏi cú pháp Flutter, gợi ý biểu thức regex, tạo dữ liệu mẫu để test).
-- **Tự kiểm tra và chịu trách nhiệm:** Nhóm không sao chép nguyên văn kết quả từ AI một cách máy móc. Mọi đoạn code hay nội dung tham khảo từ AI đều phải được người phụ trách tự đọc hiểu, chạy thử, viết test kiểm tra lại và chịu trách nhiệm hoàn toàn nếu xảy ra lỗi.
+- **Tìm kiếm lịch sử:** Chuẩn hóa chuỗi ký tự (chữ hoa/thường, bỏ dấu tiếng Việt, cắt khoảng trắng thừa) kết hợp đo độ tương đồng tên mặt hàng để sắp xếp kết quả. Người dùng có thể bấm vào từng kết quả để mở lại hóa đơn gốc và đối chiếu mức giá theo thời gian.
 
----
+   2. #### ***Phần cứng***
 
-# 7. **Phiếu rà soát và đóng góp cá nhân - Nguyễn Lê Minh Quân** {#7-phiếu-rà-soát-và-đóng-góp-cá-nhân---nguyễn-lê-minh-quân}
+Hệ thống bao gồm ứng dụng chạy trên thiết bị Android và máy chủ backend với các yêu cầu phần cứng cơ bản như sau:
 
-**Họ và tên:** Nguyễn Lê Minh Quân  
-**MSSV:** 24120219  
-**Góc nhìn chuyên môn phụ trách rà soát:** Tính khả thi về mặt kỹ thuật, Kế hoạch chia Sprint, Chiến lược viết test tự động và thiết lập CI/CD.
+- **Điện thoại người dùng:** Thiết bị Android có camera hỗ trợ lấy nét tự động, khuyến nghị dung lượng RAM từ 3 GB trở lên và còn trống tối thiểu 150 MB bộ nhớ trong. Các tính năng quét OCR và ghi chép cá nhân có thể hoạt động khi mất mạng, riêng tính năng nhóm và đồng bộ dữ liệu yêu cầu có kết nối Internet.
 
-## 7.1 Ý kiến rà soát về Bài toán & Phạm vi
-- **Nhận xét:** Bản nháp ban đầu của nhóm liệt kê tới 20 user stories nhỏ lẻ nên nhìn khá dàn trải. Trong khi đó, yêu cầu của giảng viên là dự án chỉ nên gom lại dưới 5 nhóm chức năng nhưng phải có độ khó nhất định.
-- **Đề xuất điều chỉnh:** Mình đã đề xuất với nhóm gom và sắp xếp lại toàn bộ tính năng thành **4 nhóm chức năng chính**:
-  1. *Authentication & User Profile*
-  2. *Expense Management & On-device OCR*
-  3. *Group Expenses & Item Allocation*
-  4. *Debt Settlement & Optimization Engine*
-- **Tác dụng:** Giúp phạm vi đồ án gọn và rõ ràng hơn, cắt bỏ được những tính năng phụ không cần thiết (như chat trong app hay tích hợp cổng thanh toán thật) để cả nhóm tập trung làm kịp trong 8 tuần.
-- **Trạng thái:** Cả nhóm đã đồng ý và cập nhật vào báo cáo.
+- **Máy chủ demo:** Sử dụng một máy chủ ảo (Linux VPS) cấu hình khoảng 2 vCPU, 2-4 GB RAM và 40 GB ổ cứng SSD để chạy Docker, FastAPI và PostgreSQL, kèm theo cấu hình chứng chỉ bảo mật HTTPS khi public ra môi trường ngoài.
 
-## 7.2 Ý kiến rà soát về Giải pháp kỹ thuật & Khả năng kiểm thử
-- **Nhận xét:** Hai phần khó nhất của app là đọc hóa đơn bằng OCR và thuật toán rút gọn nợ cần phải có tiêu chí đánh giá đúng/sai rõ ràng để viết test tự động, tránh tình trạng chỉ làm giao diện chạy demo đơn giản mà phần tính toán bên dưới bị hổng.
-- **Đề xuất điều chỉnh:**
-  * Đối với **Module 4 (Quyết toán nợ - phần mình phụ trách)**: Mình sẽ chuẩn bị sẵn bộ test cho các trường hợp dễ lỗi (Edge cases) như: nợ vòng tròn ($A \rightarrow B \rightarrow C \rightarrow A$), nợ chéo giữa nhiều người trong nhóm, và trường hợp chia hóa đơn ra số tiền lẻ bị lệch 1–2 đồng khi làm tròn. Phần thuật toán này sẽ được viết Unit test kiểm tra kỹ trước khi gắn vào API.
-  * Đối với **Module 2 (OCR)**: Đề xuất bạn Huy gom một bộ ảnh chụp hóa đơn thật với nhiều kiểu in và độ sáng khác nhau để làm dữ liệu chuẩn, dùng để đo xem hàm regex tách đúng được bao nhiêu phần trăm.
-- **Trạng thái:** Cả nhóm đã thống nhất.
+- **Máy tính phát triển:** Máy cá nhân của các thành viên trong nhóm cài đặt sẵn Flutter SDK, Android Studio, Python, Docker... Ngoài ra nhóm trang bị ít nhất một điện thoại Android vật lý để kiểm thử trực tiếp tính năng chụp ảnh camera, tốc độ xử lý OCR và nhận thông báo đẩy.
 
-## 7.3 Ý kiến rà soát về Kế hoạch Sprint & Đường ống CI/CD
-- **Nhận xét:** Nếu đợi code xong hết vào tuần 7–8 mới bắt đầu ngồi test thủ công thì lúc phát hiện ra lỗi sẽ không kịp thời gian sửa.
-- **Đề xuất điều chỉnh:**
-  * Bắt đầu viết và chạy test chuyên sâu ngay từ Tuần 5 (song song với Sprint 2).
-  * Dựng luôn luồng **CI/CD trên GitHub Actions** ngay từ Sprint 0 để tự động chạy các bước: kiểm tra lỗi cú pháp (Linter) $\rightarrow$ kiểm tra định dạng code $\rightarrow$ chạy Unit test $\rightarrow$ chạy Integration test mỗi khi có thành viên mở Pull Request.
-  * Đặt quy tắc gộp code (Quality Gate): Pull Request nào làm gãy test hoặc chưa qua được bước kiểm tra tự động thì chưa được gộp vào nhánh `main`.
-- **Trạng thái:** Cả nhóm đã thống nhất.
+4. # **Kế hoạch phát triển** {#kế-hoạch-phát-triển}
 
-## 7.4 Ý kiến rà soát về Phân công nhân sự theo quy định SDLC
-- **Nhận xét:** Cách ghi phân công lúc đầu của nhóm hơi thiên về chia theo mảng (người chuyên làm giao diện Flutter, người chuyên làm Backend), dễ bị hiểu nhầm là chia việc theo công đoạn và trái với quy định của môn học.
-- **Đề xuất điều chỉnh:**
-  * Sửa lại cách phân công theo đúng mô hình **Phụ trách trọn gói từng Module chức năng**. Cá nhân mình (Nguyễn Lê Minh Quân) nhận làm trọn vẹn cả 5 bước trong quy trình SDLC cho **Module 4 (Quyết toán nợ & Tối ưu chuyển khoản)**: từ viết User stories $\rightarrow$ thiết kế bảng DB và API $\rightarrow$ code thuật toán trên FastAPI và làm màn hình trên Flutter $\rightarrow$ viết Unit/Integration test $\rightarrow$ viết báo cáo cho module này.
-  * Ba bạn còn lại trong nhóm cũng phụ trách xuyên suốt cả 5 bước SDLC cho module của mình.
-- **Trạng thái:** Cả nhóm đã thống nhất.
+Dự án dự kiến thực hiện trong vòng 8 tuần và được chia nhỏ thành các sprint ngắn. Giai đoạn phân tích yêu cầu và thiết kế hệ thống sẽ được triển khai ngay từ đầu, trong khi hoạt động kiểm thử sẽ diễn ra song song ngay khi có các chức năng đầu tiên thay vì chờ đến cuối dự án mới thực hiện.
 
-## 7.5 Tổng kết đóng góp cá nhân của Nguyễn Lê Minh Quân
-- **Các phần việc mình đã trực tiếp thực hiện trong bản báo cáo này:**
-  * Gom nhóm và viết lại mô tả cho 4 nhóm chức năng chính theo đúng yêu cầu giới hạn phạm vi của môn học.
-  * Lập bảng ma trận phân công trách nhiệm SDLC cho 4 thành viên để đảm bảo ai cũng tham gia đủ các bước làm phần mềm.
-  * Thiết kế luồng xử lý cho Module 4 (cách hoạt động của thuật toán rút gọn nợ và cách tạo mã VietQR).
-  * Lên kế hoạch kiểm thử tự động, định nghĩa điều kiện duyệt Pull Request và thiết kế luồng chạy CI/CD trên GitHub Actions.
-- **Ngày rà soát hoàn tất:** 29/10/2026.
+Phạm vi bản MVP bao gồm: chế độ khách và tài khoản đăng nhập, tạo hóa đơn thủ công và quét OCR, tra cứu lịch sử mua hàng, thống kê cơ bản, quản lý nhóm, xác nhận người thụ hưởng, tính toán công nợ, cập nhật trạng thái thanh toán, gửi thông báo đẩy và triển khai backend lên server. Các tính năng nâng cao như hỗ trợ đa tiền tệ, đồng bộ dữ liệu ngoại tuyến khi xung đột phức tạp hoặc kết nối trực tiếp cổng thanh toán ngân hàng sẽ nằm ngoài phạm vi đồ án.
+
+| Giai đoạn | Thời gian | Thành phẩm chính |
+| :---- | :---- | :---- |
+| **Phân tích yêu cầu** | Tuần 1 | Đặc tả yêu cầu, user story, use case, tiêu chí nghiệm thu và wireframe sơ bộ |
+| **Thiết kế phần mềm** | Tuần 1-2 | ERD, activity diagram, kiến trúc, đặc tả REST API/OpenAPI và thiết kế giao diện |
+| **Cài đặt** | Tuần 2-7 | Ứng dụng Flutter cho Android và backend FastAPI/PostgreSQL, triển khai theo 4 sprint |
+| **Kiểm thử** | Tuần 5-8 | Unit/API/UI/integration test, bộ ảnh OCR mẫu, báo cáo và danh sách lỗi đã xử lý |
+| **Triển khai, nghiệm thu** | Tuần 7-8 | Backend chạy bằng Docker, APK Android, sao lưu, tài liệu hướng dẫn và demo |
+
+1. #### ***Phân tích yêu cầu***
+
+**Thời gian:** tuần 1\.
+
+- Cả nhóm cùng họp bàn để chốt các trường thông tin cần có của một hóa đơn, quy tắc chia tiền món dùng chung, cơ chế hoạt động giữa chế độ khách và tài khoản, logic tìm kiếm cũng như quy trình duyệt phần chi tiêu trong nhóm. Bạn phụ trách điều phối sẽ tổng hợp lại các vấn đề còn vướng mắc để cả nhóm thảo luận và chốt phương án sớm.
+
+- Tiến hành viết danh sách user story, mô tả use case và các tiêu chí nghiệm thu ngắn gọn. Từng thành viên sẽ tự rà soát kỹ phần việc liên quan trực tiếp đến mảng mình phụ trách như giao diện, API, cơ sở dữ liệu hoặc xử lý OCR.
+
+- Thống nhất hướng xử lý cho các trường hợp ngoại lệ (edge cases) như: hóa đơn bị chỉnh sửa lại sau khi đã duyệt, thành viên trong nhóm quên không vào xác nhận phần tiền của mình, hoặc cách xử lý số tiền lẻ bị lệch vài đồng khi chia đều cho nhiều người.
+
+**Thành phẩm:** danh sách yêu cầu, use case chính, tiêu chí nghiệm thu và wireframe ban đầu.
+
+2. #### ***Thiết kế phần mềm***
+
+**Thời gian:** tuần 1 - 2\.
+
+- Thiết kế sơ đồ thực thể liên kết (ERD) cho các bảng tài khoản, nhóm, hóa đơn, chi tiết dòng hàng, người thụ hưởng và lịch sử thanh toán, đồng thời đánh chỉ mục (index) cho các trường phục vụ tìm kiếm theo tên mặt hàng và ngày tháng.
+
+- Vẽ sơ đồ hoạt động (activity diagram) mô tả các luồng nghiệp vụ chính: nhập hóa đơn mới, kiểm tra và sửa kết quả quét OCR, gửi hóa đơn vào nhóm và xác nhận hoàn tất thanh toán.
+
+- Xây dựng tài liệu đặc tả các endpoint và cấu trúc dữ liệu API theo chuẩn OpenAPI. Nhóm cũng thống nhất chung định dạng trả về khi có lỗi, cơ chế phân trang dữ liệu và cách kiểm tra phân quyền ở phía backend. Riêng thuật toán bù trừ nợ sẽ được chuẩn bị sẵn các bộ dữ liệu đầu vào và đầu ra mẫu để làm cơ sở viết unit test.
+
+- Phác thảo giao diện (wireframe) cho các màn hình chính của ứng dụng, tập trung tối ưu trải nghiệm ở luồng nhập hóa đơn và màn hình theo dõi số tiền của từng thành viên.
+
+**Thành phẩm:** ERD, sơ đồ luồng, tài liệu API và bộ wireframe.
+
+3. #### ***Cài đặt (implement) phần mềm***
+
+**Thời gian:** tuần 2 - 7, chia thành 4 sprint theo thứ tự ưu tiên.
+
+- **Sprint 0 (tuần 2 - 3):** Khởi tạo cấu trúc thư mục dự án, dựng schema cơ sở dữ liệu, làm chức năng đăng nhập/đăng ký và chế độ khách, xây dựng luồng nhập hóa đơn thủ công cùng màn hình danh sách lịch sử cơ bản. Các tính năng lọc nâng cao, tìm kiếm tên gần đúng và biểu đồ thống kê sẽ được hoàn thiện nối tiếp ngay sau đó.
+
+- **Sprint 1 (tuần 4):** Xây dựng chức năng tạo và quản lý nhóm, gửi hóa đơn vào nhóm để thành viên tự đánh dấu phần sử dụng và luồng chủ hóa đơn phê duyệt.
+
+- **Sprint 2 (tuần 5 - 6):** Cài đặt thuật toán tính số dư nợ theo cặp và tối ưu bù trừ nợ trong nhóm, đồng thời bổ sung tính năng đánh dấu trạng thái đã trả/đã nhận, lưu thông tin tài khoản ngân hàng và gửi thông báo đẩy.
+
+- **Sprint 3 (tuần 7):** Tích hợp thư viện OCR chạy cục bộ trên máy, viết bộ lọc tách văn bản thành từng dòng hàng và gợi ý phân loại danh mục. Kết quả sau khi quét xong sẽ luôn nằm ở trạng thái bản nháp để người dùng kiểm tra và chỉnh sửa trước khi bấm lưu chính thức.
+
+Vào cuối mỗi sprint, nhóm đều tổ chức chạy thử một bản demo nội bộ. Toàn bộ tuần thứ 8 sẽ được dành riêng cho việc kiểm thử hồi quy, sửa các lỗi nghiêm trọng còn tồn đọng, đóng gói file cài đặt và chuẩn bị báo cáo nghiệm thu.
+
+4. #### ***Kiểm thử phần mềm***
+
+**Thời gian:** tuần 5-8, thực hiện song song với quá trình phát triển. Thành viên điều phối chịu trách nhiệm tổng hợp kết quả chạy test và theo dõi các lỗi phát sinh khi tích hợp, trong khi mỗi thành viên tự viết unit test cho module mình đảm nhận.
+
+- Kiểm thử kỹ logic tính toán số dư và thuật toán bù trừ nợ thông qua các kịch bản: nợ chéo nhiều vòng, một món hàng chia cho nhiều người dùng chung, chia tiền bị lẻ số nguyên và trường hợp nhóm chỉ có đúng hai thành viên.
+
+- Kiểm thử các đầu mục API và khả năng kết nối đồng bộ dữ liệu giữa ứng dụng Flutter trên Android với máy chủ backend.
+
+- Kiểm thử giao diện và trải nghiệm xuyên suốt từ lúc tạo hóa đơn cho đến bước tất toán cuối cùng. Nhóm sẽ sử dụng một bộ ảnh chụp hóa đơn mẫu có độ sáng và độ nét khác nhau, kết hợp thử nghiệm tìm kiếm với cả từ khóa có dấu, không dấu và cố tình gõ sai chính tả.
+
+- Kiểm tra chặt chẽ cơ chế phân quyền bằng cả thao tác trên màn hình ứng dụng lẫn việc gửi request trực tiếp tới API để đảm bảo người ngoài không thể xem trộm các hóa đơn riêng tư hoặc dữ liệu của nhóm khác.
+
+**Thành phẩm:** test plan, bộ ca kiểm thử, báo cáo lỗi và trạng thái sửa lỗi trước buổi demo.
+
+5. #### ***Triển khai, bảo trì***
+
+**Thời gian:** tuần 7 - 8\.
+
+- Đóng gói và triển khai hệ thống backend bằng Docker lên máy chủ VPS, thiết lập giao thức bảo mật HTTPS và cấu hình cơ chế tự động sao lưu cơ sở dữ liệu định kỳ.
+
+- Xuất file cài đặt APK để cả nhóm cài đặt thử nghiệm, tiến hành chạy smoke test trực tiếp trên điện thoại Android thật, ghi nhận các điểm chưa mượt và rà soát lại danh sách công việc trước khi phát hành.
+
+- Soạn tài liệu hướng dẫn cài đặt, hướng dẫn sử dụng phần mềm và chuẩn bị kịch bản cho buổi thuyết trình demo cuối kỳ.
+
+- Trong suốt giai đoạn hoàn thiện đồ án, mọi lỗi phát sinh đều được ghi nhận thành các issue và gắn nhãn ưu tiên rõ ràng. Thành viên phụ trách module nào sẽ trực tiếp xử lý lỗi ở module đó và phải chạy lại toàn bộ các bài test liên quan trước khi đóng issue.
+
+5. # **Kế hoạch nhân sự & chi phí** {#kế-hoạch-nhân-sự-&-chi-phí}
+
+Nhóm thực hiện gồm 4 thành viên với sự phân chia vai trò rõ ràng: một người chuyên trách giao diện và luồng nghiệp vụ trên Flutter, một người đảm nhận vai trò điều phối chung kiêm xây dựng khung nền tảng ứng dụng, một người phụ trách toàn bộ phía backend và cơ sở dữ liệu, và người còn lại tập trung vào mảng nhận diện OCR cùng thuật toán tra cứu thông minh. Mỗi cá nhân có trách nhiệm tự kiểm thử kỹ phần code của mình trước khi ghép nối, sau đó cả nhóm sẽ thực hiện kiểm thử tích hợp và kiểm thử chéo lẫn nhau.
+
+| Vai trò | Số người | Trách nhiệm chính |
+| :---- | :---- | :---- |
+| **Điều phối & Flutter hỗ trợ** | 1 | Điều phối tiến độ sprint và quản lý backlog, duy trì quy trình tạo issue và PR checklist, dựng khung kiến trúc Flutter, cấu hình điều hướng (routing) và tầng gọi API, thiết lập GitHub Actions CI để tự động kiểm tra format/lint/test, phụ trách một số màn hình phụ, kiểm thử tích hợp toàn hệ thống, chuẩn bị kịch bản demo và hoàn thiện tài liệu báo cáo. |
+| **Lập trình Flutter chính** | 1 | Xây dựng giao diện UI/UX cho toàn bộ các luồng nghiệp vụ cốt lõi: tạo và chỉnh sửa hóa đơn, tra cứu lịch sử mua sắm, biểu đồ thống kê, quản lý nhóm, xác nhận phần chi tiêu và màn hình tất toán công nợ. Thực hiện ghép nối dữ liệu từ API, viết widget test và xử lý các trạng thái hiển thị lỗi trên màn hình. |
+| **Lập trình backend & cơ sở dữ liệu** | 1 | Thiết kế cơ sở dữ liệu PostgreSQL, quản lý migration, xây dựng hệ thống REST API bằng FastAPI, xử lý xác thực đăng nhập JWT và kiểm soát phân quyền. Trực tiếp cài đặt các API phục vụ quản lý hóa đơn, nhóm, truy vấn lịch sử, thuật toán bù trừ nợ và viết đầy đủ unit test cũng như API test. |
+| **AI & tính năng thông minh** | 1 | Tích hợp thư viện Google ML Kit để nhận diện chữ trên thiết bị, xây dựng bộ quy tắc bóc tách văn bản OCR thành danh sách mặt hàng, làm tính năng gợi ý danh mục phân loại và gợi ý người thụ hưởng. Chuẩn bị bộ dữ liệu ảnh hóa đơn mẫu, đánh giá tỷ lệ nhận diện chính xác và phối hợp kiểm thử chức năng tìm kiếm. |
+
+**Phân bổ nhân sự theo từng giai đoạn:** Ở hai tuần đầu tiên, cả 4 thành viên cùng tham gia phân tích yêu cầu nghiệp vụ và thiết kế hệ thống. Bước sang giai đoạn lập trình, bạn làm Flutter chính sẽ dồn sức cho các màn hình cốt lõi (hóa đơn, lịch sử, nhóm, tất toán), trong khi bạn điều phối lo phần khung ứng dụng, các màn hình phụ, thiết lập CI và kiểm tra luồng dữ liệu chạy xuyên suốt các module. Thành viên backend tập trung hoàn thiện API, cấu trúc bảng và bảo mật phân quyền, còn thành viên phụ trách AI sẽ thu thập bộ ảnh hóa đơn thực tế và tinh chỉnh thuật toán bóc tách dòng hàng. Bắt đầu từ tuần thứ 5 trở đi, toàn bộ nhóm sẽ dành nhiều thời gian hơn cho việc kiểm thử chéo và khắc phục lỗi phát sinh.
+
+**Phân công chi tiết theo module:** Khối lượng công việc được chia thành 5 nhóm module lớn để cả nhóm dễ dàng theo dõi tiến độ hàng tuần. Các ký hiệu viết tắt trong bảng bao gồm: **ĐP** (Điều phối, nền tảng Flutter, CI và kiểm thử tích hợp), **FE** (Giao diện và luồng tương tác người dùng), **BE** (Hệ thống API, cơ sở dữ liệu và thuật toán tính nợ), **AI** (Nhận diện OCR, bóc tách dòng hàng và gợi ý thông minh).
+
+| Module | Action chi tiết | Phụ trách - Thời điểm |
+| :---- | :---- | :---- |
+| **M1. Nền tảng, tài khoản & chế độ khách** | Thiết lập khung dự án FastAPI, PostgreSQL, thiết kế ERD, cấu hình migration, tổ chức cấu trúc thư mục và viết tài liệu đặc tả API/OpenAPI. | BE (ĐP rà soát hợp đồng API/luồng dữ liệu) - Tuần 1-2, S0 |
+|  | Dựng khung dự án Flutter, thiết lập điều hướng, viết các widget dùng chung và lớp gọi API, cấu hình workflow CI cơ bản để chạy format/lint/test mỗi khi tạo pull request. | ĐP (FE phối hợp tích hợp) - S0, duy trì CI xuyên suốt |
+|  | Xây dựng luồng đăng ký/đăng nhập, xác thực JWT và phân quyền người dùng, đồng thời hoàn thiện chế độ khách cho phép lưu dữ liệu cá nhân cục bộ trên điện thoại. | BE \+ ĐP (màn hình đăng nhập/chế độ khách), FE phối hợp luồng - S0 |
+| **M2. Hóa đơn, OCR, chi tiêu cá nhân & tra cứu thông minh** | Xây dựng API và giao diện nhập hóa đơn thủ công, thêm sửa dòng hàng, số lượng, đơn giá, gán người thụ hưởng, xem lại và xác nhận chốt hóa đơn, thống nhất tiêu chí nghiệm thu cho luồng tạo mới. | BE \+ FE, ĐP xây dựng ca kiểm thử tích hợp - S0-S1 |
+|  | Làm chức năng tra cứu món hàng đã mua: chuẩn hóa dấu tiếng Việt/hoa-thường/khoảng trắng, tìm kiếm gần đúng và sắp xếp theo độ giống nhau, lọc theo ngày, nơi mua, danh mục, khoảng giá, mở xem lại hóa đơn gốc và thống kê chi tiêu theo tháng. | BE \+ FE, AI hỗ trợ bộ dữ liệu kiểm thử, ĐP bổ sung test E2E cho luồng tìm kiếm/lọc - S0-S1 |
+|  | Tích hợp nhận diện OCR on-device bằng ML Kit, viết hàm bóc tách văn bản thành từng dòng hàng, tự động gắn nhãn danh mục theo từ khóa và gợi ý người thụ hưởng để người dùng rà soát trước khi lưu. | AI (OCR/bóc tách) \+ FE (màn hình và luồng xác nhận), ĐP kiểm thử tích hợp - S3 |
+| **M3. Nhóm, xác nhận thụ hưởng & thông báo** | Xây dựng API và màn hình tạo nhóm, thêm thành viên, chia sẻ hóa đơn nháp vào nhóm để thành viên tự tích chọn phần mình dùng và luồng chủ hóa đơn duyệt lại. | BE \+ FE, ĐP kiểm tra tích hợp và đối chiếu tiêu chí nghiệm thu - S1 |
+|  | Thiết lập cơ chế tạo sự kiện và gửi thông báo đẩy qua Firebase Cloud Messaging mỗi khi có hóa đơn mới cần xác nhận, hóa đơn đã được duyệt hoặc nhắc nhở khoản tiền cần thanh toán. | BE \+ ĐP (tích hợp/hiển thị thông báo), FE kiểm tra điều hướng liên kết với các màn hình nghiệp vụ - S1-S2 |
+| **M4. Tất toán & thông tin thanh toán** | Cài đặt thuật toán tính số dư công nợ ròng và tối ưu hóa số lần chuyển tiền khi tất toán chung trong nhóm, viết unit test bao phủ các trường hợp nợ chéo và chia món phức tạp. | BE phụ trách thuật toán/unit test, ĐP rà soát bộ kịch bản và viết test tích hợp - S2 |
+|  | Xây dựng giao diện theo dõi các khoản phải trả và phải nhận, nút đánh dấu trạng thái "đã trả/đã nhận", màn hình lưu thông tin tài khoản ngân hàng/mã QR và hỗ trợ mở nhanh ứng dụng ngân hàng trên máy. | FE (giao diện) \+ BE (API), ĐP kiểm thử E2E cho toàn bộ luồng tất toán - S2 |
+| **M5. Kiểm thử, CI/CD, triển khai & tài liệu** | Vận hành hệ thống CI tự động kiểm tra định dạng code, chạy unit test, API test và kiểm tra build mỗi khi có code mới đẩy lên kho lưu trữ, duy trì bảng quản lý công việc và nhật ký kiểm thử. | ĐP (BE, FE, AI cung cấp và duy trì test cho module mình phụ trách) - S0-S3 |
+|  | Xây dựng kế hoạch kiểm thử (test plan) và bộ kịch bản E2E/regression cho các luồng chính: nhập/quét hóa đơn → xác nhận → tra cứu, tạo nhóm → duyệt phần chi, và tất toán nợ. Kiểm tra kỹ phân quyền bảo mật, khả năng tìm kiếm tiếng Việt và độ ổn định của OCR. | ĐP phụ trách test tích hợp và phân loại lỗi, BE test API/quyền, FE test UI, AI test OCR, cả nhóm thực hiện kiểm thử chéo - Tuần 5-8 |
+|  | Đóng gói toàn bộ backend bằng Docker, cài đặt chứng chỉ HTTPS, thiết lập lịch sao lưu PostgreSQL và chạy thử quy trình khôi phục dữ liệu, xuất file cài đặt APK Android, chạy smoke test trên máy thật và hoàn thiện tài liệu báo cáo, slide demo. | BE \+ ĐP (FE/AI hỗ trợ chạy smoke test) - Tuần 7-8 |
+
+**Dự toán chi phí phát triển và vận hành:** Toàn bộ chi phí dưới đây được tính theo đơn vị đồng Việt Nam (VND). Đây là bảng ước tính sơ bộ nhằm giúp nhóm hình dung và so sánh các phương án hạ tầng kỹ thuật chứ chưa phải là báo giá thương mại cố định. Trong phạm vi môn học, nhóm ưu tiên tận dụng tối đa các công cụ mã nguồn mở miễn phí và chỉ chi trả cho việc thuê máy chủ ảo (VPS) phục vụ triển khai thực tế.
+
+| Khoản chi | Chi tiết | Chi phí dự kiến |
+| :---- | :---- | :---- |
+| **Nhân công** | 4 thành viên làm việc trung bình 12-15 giờ/người/tuần trong suốt 8 tuần (đồ án môn học nên không tính chi phí lương) | 0 |
+| **Máy chủ VPS/Cloud** | Thuê 1 máy chủ VPS cấu hình cơ bản khoảng 300.000đ/tháng × 2 tháng để chạy demo API và cơ sở dữ liệu | 600.000 |
+| **Công cụ phát triển** | Tận dụng các nền tảng mã nguồn mở và gói miễn phí: Flutter, FastAPI, PostgreSQL, Docker, GitHub Actions | 0 |
+| **Tổng chi phí phát triển** |  | **600.000** |
+
+**Ước tính chi phí vận hành thực tế (Production):** Giả định sau khi hoàn thành đồ án, hệ thống được đưa vào vận hành thực tế trong năm đầu tiên ở quy mô nhỏ với khoảng 1.000 người dùng hoạt động hàng tháng (MAU). Nhờ việc đưa toàn bộ quá trình nhận diện chữ OCR về xử lý trực tiếp trên điện thoại người dùng, hệ thống hoàn toàn không tốn chi phí thuê API AI đám mây đắt đỏ. Các khoản chi phí duy trì lúc này chủ yếu nằm ở tiền thuê máy chủ, lưu trữ bản sao lưu dữ liệu, dịch vụ gửi email và công cụ giám sát lỗi hệ thống.
+
+| Khoản chi | Chi tiết và giả định | Năm đầu |
+| :---- | :---- | :---- |
+| **Máy chủ production** | Thuê VPS chạy chính thức cấu hình khoảng 4 vCPU, 4 GB RAM, 80 GB SSD với mức giá dự trù 780.000đ/tháng | 9.360.000 |
+| **Máy chủ staging** | Thuê một VPS nhỏ làm môi trường kiểm thử trước khi cập nhật, chi phí khoảng 220.000đ/tháng | 2.640.000 |
+| **Cơ sở dữ liệu & sao lưu** | Chi phí lưu trữ các bản sao lưu tự động hằng ngày ở một vùng lưu trữ tách biệt với máy chủ chính, dự trù 180.000đ/tháng | 2.160.000 |
+| **Email giao dịch** | Dịch vụ gửi email xác thực tài khoản và khôi phục mật khẩu (ưu tiên dùng gói miễn phí, dự phòng chi phí khi vượt hạn mức) | 300.000 |
+| **Thông báo đẩy** | Sử dụng dịch vụ Firebase Cloud Messaging (FCM) hoàn toàn nằm trong hạn mức miễn phí của Google | 0 |
+| **Giám sát & log** | Công cụ theo dõi thời gian hoạt động (uptime), cảnh báo lỗi API và lưu trữ log cơ bản với chi phí khoảng 60.000đ/tháng | 720.000 |
+| **CI/CD** | Sử dụng GitHub Actions để chạy kiểm tra code tự động, dự kiến nằm trong số phút miễn phí hằng tháng | 0 |
+| **Tên miền & chứng chỉ** | Chi phí duy trì 1 tên miền riêng trong năm đầu, kết hợp sử dụng chứng chỉ bảo mật HTTPS miễn phí từ Let’s Encrypt | 300.000 |
+| **Dự phòng phát sinh (12%)** | Khoản dự phòng tương đương 12% tổng chi phí hạ tầng để sẵn sàng nâng cấp dung lượng lưu trữ hoặc xử lý sự cố đột xuất | 1.857.600 |
+| **Tổng chi phí tiền mặt vận hành năm đầu** |  | **17.337.600** |
+
+**Kịch bản mở rộng chi phí theo quy mô người dùng:** Khi lượng người dùng thực tế tăng lên theo thời gian, nhóm có thể linh hoạt nâng cấp cấu hình máy chủ VPS hiện tại trước, sau đó mới tính đến phương án tách riêng máy chủ cơ sở dữ liệu hoặc đặt thêm bộ cân bằng tải (Load Balancer). Bảng dưới đây đưa ra mức chi phí hạ tầng ước tính hằng tháng tương ứng với từng cột mốc phát triển (con số thực tế có thể dao động tùy theo lưu lượng truy cập và bảng giá của nhà cung cấp dịch vụ Cloud).
+
+| Quy mô | Cấu hình và các khoản chính | Hạ tầng/tháng |
+| :---- | :---- | :---- |
+| **Khởi đầu: khoảng 1.000 người dùng hoạt động/tháng** | Duy trì 1 máy chủ production và 1 máy chủ staging, tự cài đặt và quản lý PostgreSQL, kèm theo dịch vụ sao lưu, gửi email và giám sát cơ bản (OCR chạy trực tiếp trên thiết bị người dùng). | Khoảng 1.600.000-2.000.000 |
+| **Tăng trưởng: khoảng 10.000 người dùng/tháng** | Nâng cấp cấu hình VPS chính, bắt đầu tách riêng máy chủ cơ sở dữ liệu, mở rộng dung lượng lưu trữ backup và nâng gói công cụ theo dõi lỗi. | Khoảng 4.800.000-6.500.000 |
+| **Mở rộng: khoảng 50.000 người dùng/tháng** | Triển khai nhiều instance chạy ứng dụng song song, thiết lập cơ sở dữ liệu dự phòng (Replica), bổ sung Load Balancer và nâng cấp hệ thống giám sát/sao lưu chuyên sâu. | Khoảng 13.000.000-20.000.000 |
+
+Toàn bộ phạm vi chức năng trên đã được nhóm cân nhắc kỹ để vừa sức với lịch học trên trường và quỹ thời gian 8 tuần của môn học. Nhóm sẽ ưu tiên tập trung làm thật chắc chắn các luồng nghiệp vụ cốt lõi bao gồm tạo hóa đơn, chia tiền nhóm, tra cứu lịch sử giá và tính toán tất toán công nợ. Song song đó, hệ thống kiểm thử tự động cũng sẽ xoáy sâu vào việc kiểm tra phân quyền bảo mật, độ chính xác của phép tính chia tiền và khả năng bóc tách dữ liệu từ ảnh chụp OCR. Bảng dự toán chi phí vận hành sẽ tiếp tục được nhóm rà soát và cập nhật sát thực tế hơn sau khi đo đạc được dung lượng dữ liệu phát sinh trong quá trình chạy thử nghiệm.
