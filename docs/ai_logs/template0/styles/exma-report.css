@@ -1,0 +1,93 @@
+/* ExMa / Template 0 — print stylesheet for the original 6-column AI logs.
+   Does not change the source .md. The six-column table becomes vertical
+   record cards, which remain readable at A4 size. */
+@page {
+  size: A4 portrait;
+  margin: 18mm 16mm 18mm 16mm;
+}
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body {
+  background: #fff !important;
+  color: #1d283a;
+  font-family: "Arial", "Noto Sans", "Liberation Sans", sans-serif;
+  font-size: 10.2pt;
+  line-height: 1.53;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+body { max-width: none !important; margin: 0 auto; padding: 0 !important; }
+h1, h2, h3, h4 { font-family: "Arial", "Noto Sans", sans-serif; color: #17365b; line-height: 1.26; break-after: avoid; }
+h1 { font-size: 21pt; margin: 0 0 17pt; padding: 0 0 10pt; border-bottom: 2pt solid #2763a1; }
+h2 { font-size: 15pt; margin: 22pt 0 12pt; padding: 0 0 5pt; border-bottom: .75pt solid #cbd8ea; }
+h3 { font-size: 12pt; margin: 16pt 0 8pt; }
+p { margin: 5pt 0 9pt; }
+ul, ol { padding-left: 20pt; margin: 6pt 0 11pt; }
+li { margin: 2pt 0; }
+a { color: #1459a0; text-decoration: underline; overflow-wrap: anywhere; }
+hr { border: none; border-top: 1px solid #dae1e9; margin: 17pt 0; }
+code { background: #f0f3f8; font-family: Consolas, "Liberation Mono", monospace; font-size: .90em; padding: 1pt 2pt; border-radius: 2pt; white-space: normal; overflow-wrap: anywhere; }
+strong { color: #162d4e; }
+
+/* The small 3-column member summary remains a standard table. */
+table { width: 100%; border-collapse: collapse; margin: 10pt 0 14pt; table-layout: auto; }
+th, td { text-align: left; vertical-align: top; border: 1px solid #dbe3ee; padding: 7pt 8pt; }
+th { background: #eaf1f9; font-weight: 700; }
+
+/* Six-column activity logs: use a record layout, never a squeezed table. */
+table:has(thead th:nth-child(6)) {
+  display: block !important; width: 100% !important; border: 0 !important;
+  margin: 14pt 0 22pt;
+}
+table:has(thead th:nth-child(6)) thead { display: none !important; }
+table:has(thead th:nth-child(6)) tbody { display: block !important; }
+table:has(thead th:nth-child(6)) tbody tr {
+  display: block !important;
+  width: 100% !important;
+  border: 1px solid #cfdceb;
+  border-radius: 5pt;
+  padding: 8pt 12pt;
+  margin: 0 0 13pt;
+  background: #ffffff !important;
+  break-inside: avoid-page;
+  page-break-inside: avoid;
+  box-shadow: none;
+}
+table:has(thead th:nth-child(6)) tbody td {
+  display: block !important;
+  width: 100% !important;
+  border: none !important;
+  border-bottom: .7pt solid #edf1f5 !important;
+  padding: 7pt 0 !important;
+  background: transparent !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+table:has(thead th:nth-child(6)) tbody td:last-child { border-bottom: none !important; }
+table:has(thead th:nth-child(6)) tbody td::before {
+  display: block;
+  color: #50749c;
+  font-size: 8pt;
+  font-weight: bold;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  margin-bottom: 3pt;
+}
+table:has(thead th:nth-child(6)) tbody td:nth-child(1)::before { content: "CÔNG CỤ / PHIÊN BẢN / NỀN TẢNG"; }
+table:has(thead th:nth-child(6)) tbody td:nth-child(2)::before { content: "THỜI GIAN TRUY CẬP"; }
+table:has(thead th:nth-child(6)) tbody td:nth-child(3)::before { content: "CÂU PROMPT"; }
+table:has(thead th:nth-child(6)) tbody td:nth-child(4)::before { content: "MỤC ĐÍCH SỬ DỤNG"; }
+table:has(thead th:nth-child(6)) tbody td:nth-child(5)::before { content: "NỘI DUNG AI TẠO"; }
+table:has(thead th:nth-child(6)) tbody td:nth-child(6)::before { content: "SINH VIÊN THỰC HIỆN, CHỈNH SỬA VÀ KIỂM CHỨNG"; }
+table:has(thead th:nth-child(6)) tbody td:nth-child(1) {
+  font-weight: 700;
+  color: #17365b;
+  font-size: 10.8pt;
+}
+table:has(thead th:nth-child(6)) tbody td:nth-child(2) { color: #53667c; font-size: 9.6pt; }
+@media print {
+  h2, h3, h4 { break-after: avoid; }
+  a { color: #164b82 !important; }
+  /* Break long log records only if they exceed a page. */
+}
