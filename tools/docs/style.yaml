@@ -1,0 +1,15 @@
+# Shared presentation only. Never put template-specific section names here.
+project: ExMa — NHÓM 08
+course: Nhập môn Công nghệ phần mềm
+department: Bộ môn Công nghệ phần mềm
+faculty: Khoa Công nghệ thông tin
+institution: Đại học Khoa học tự nhiên TP HCM
+footer: HCMUS | Bộ môn Công nghệ phần mềm
+paper: Letter
+landscape: false
+cover: true
+toc: true
+toc-depth: 3
+section-page-breaks: true
+# Optional local logo path, relative to this configuration file.
+logo: null

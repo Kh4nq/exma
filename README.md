@@ -21,3 +21,15 @@ Software Engineering Course Project.
 ## Development
 
 Project initialization in progress.
+
+## Markdown reports to PDF
+
+Shared styling for all current and future report templates. Install once per clone:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/docs/setup.ps1
+.\render-docs.ps1 tools/docs/examples/requirements.md
+```
+
+See [rendering guide](docs/rendering.md) for batch export, per-document settings,
+wide tables, and the shared theme. Output is written to `build/docs/`.

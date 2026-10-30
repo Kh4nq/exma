@@ -33,3 +33,8 @@ Thumbs.db
 postgres_data/
 *.db
 *.sqlite3
+
+# Shared documentation renderer (local dependencies and generated files)
+.venv-docs/
+.cache/
+tmp/
