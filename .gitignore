@@ -1,4 +1,4 @@
-﻿# Secrets
+# Secrets
 .env
 .env.*
 !.env.example
@@ -28,3 +28,8 @@ build/
 *.log
 .DS_Store
 Thumbs.db
+
+# Docker & Database local
+postgres_data/
+*.db
+*.sqlite3
