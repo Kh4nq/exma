@@ -8,37 +8,70 @@ Mẫu tham khảo có bìa xanh, Times New Roman, tiêu đề xanh, bảng có h
 
 ## Cài một lần cho mỗi máy clone repo
 
-Cần Python 3.10+ và kết nối mạng lúc cài. Chạy tại thư mục gốc:
+Cần Python 3.10+ và kết nối mạng lúc cài. Mở PowerShell tại thư mục gốc repo (ví dụ `E:\exma`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/docs/setup.ps1
+```
+
+Lệnh này chỉ đặt execution policy cho tiến trình PowerShell đang chạy cài đặt, không đổi chính sách lâu dài của máy. Nếu máy được quản lý và vẫn chặn script, cài bằng các lệnh trực tiếp:
+
+```powershell
+python -m venv .venv-docs
+.\.venv-docs\Scripts\python.exe -m pip install -r tools/docs/requirements.txt
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location).Path '.cache/docs-browser'
+.\.venv-docs\Scripts\python.exe -m playwright install chromium
 ```
 
 Thư viện và Chromium được cài riêng trong `.venv-docs/` và `.cache/docs-browser/`; không cần cài Pandoc riêng. Các thư mục này không đưa lên Git. Máy khác clone repo chỉ cần chạy lại lệnh cài. Nếu đã tạo venv bằng uv, có thể dùng `uv pip install --python .venv-docs/Scripts/python.exe -r tools/docs/requirements.txt` thay cho pip.
 
 ## Render hằng ngày
 
+Ưu tiên gọi Python trực tiếp trên Windows. Cách này không cần kích hoạt venv và không bị execution policy chặn file `.ps1`. Chạy từ thư mục gốc repo:
+
 ```powershell
 # Một file ở bất kỳ vị trí nào trong repo
-.\render-docs.ps1 docs/reports/template0/draft/NguyenLeMinhQuan_report.md --title "Project Proposal"
+.\.venv-docs\Scripts\python.exe tools/docs/render.py docs/reports/template0/draft/NguyenLeMinhQuan_report.md --title "Project Proposal" --no-toc
 
 # Ví dụ có cấu trúc khác Project Proposal
-.\render-docs.ps1 tools/docs/examples/requirements.md
+.\.venv-docs\Scripts\python.exe tools/docs/render.py tools/docs/examples/requirements.md
 
 # Tất cả file Markdown bên dưới một thư mục, giữ cây thư mục trong kết quả
-.\render-docs.ps1 --all docs/reports
+.\.venv-docs\Scripts\python.exe tools/docs/render.py --all docs/reports
 
 # Bảng nhiều cột: dùng giấy ngang; tài liệu ngắn: bỏ bìa và mục lục
-.\render-docs.ps1 path/to/ai-report.md --landscape --title "Báo cáo sử dụng AI"
-.\render-docs.ps1 path/to/note.md --no-cover --no-toc
+.\.venv-docs\Scripts\python.exe tools/docs/render.py path/to/ai-report.md --landscape --title "Báo cáo sử dụng AI"
+.\.venv-docs\Scripts\python.exe tools/docs/render.py path/to/note.md --no-cover --no-toc
 ```
 
-PDF nằm trong `build/docs/`, không ghi đè Markdown. Render một file giữ đường dẫn tính từ gốc repo; `--all` giữ đường dẫn tính từ thư mục đã chọn. Dùng `--output-dir path/to/output` để đổi nơi lưu. Khi chạy từ ngoài repo, dùng đường dẫn đầy đủ tới `render-docs.ps1` và file đầu vào.
+Lệnh cho `NguyenLeMinhQuan_report.md` dùng `--no-toc` vì file hiện có mục lục viết tay. Với file mới muốn sinh mục lục tự động, không truyền cờ này. Số trang trong mục lục viết tay không tự cập nhật.
 
-Chạy Python trực tiếp cũng được:
+PDF nằm trong `build/docs/`, không ghi đè Markdown. Render một file giữ đường dẫn tính từ gốc repo; `--all` giữ đường dẫn tính từ thư mục đã chọn. Dùng `--output-dir path/to/output` để đổi nơi lưu. Khi chạy từ ngoài repo, dùng đường dẫn đầy đủ tới Python trong venv, `tools/docs/render.py` và file đầu vào; đặt đường dẫn có dấu cách trong dấu ngoặc kép và dùng `&` trước đường dẫn executable được đặt trong ngoặc kép.
+
+Ví dụ mở kết quả của lệnh đầu tiên:
 
 ```powershell
-.venv-docs/Scripts/python.exe tools/docs/render.py --help
+Invoke-Item "E:\exma\build\docs\docs\reports\template0\draft\NguyenLeMinhQuan_report.pdf"
+```
+
+Đường dẫn có hai phần `docs` liên tiếp là đúng: `build/docs/` là thư mục đầu ra, còn `docs/reports/...` là đường dẫn gốc được giữ lại.
+
+### Lệnh tắt PowerShell và lỗi scripts is disabled
+
+Nếu PowerShell cho phép chạy script, có thể dùng `.\render-docs.ps1` thay cho `.\.venv-docs\Scripts\python.exe tools/docs/render.py`.
+
+Nếu thấy `running scripts is disabled on this system`, hãy dùng lệnh Python trực tiếp ở trên. Hoặc gọi script trong một tiến trình có policy tạm thời:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\render-docs.ps1 tools/docs/examples/requirements.md
+```
+
+Không cần đổi execution policy lâu dài hoặc mở terminal bằng quyền Administrator để dùng lệnh Python trực tiếp.
+
+Xem toàn bộ tùy chọn:
+
+```powershell
+.\.venv-docs\Scripts\python.exe tools/docs/render.py --help
 ```
 
 Linux/macOS: tạo venv bằng `python3 -m venv .venv-docs`, cài requirements bằng `.venv-docs/bin/python -m pip install -r tools/docs/requirements.txt`, đặt `PLAYWRIGHT_BROWSERS_PATH` thành đường dẫn tuyệt đối `<repo>/.cache/docs-browser` rồi chạy `.venv-docs/bin/python -m playwright install --with-deps chromium`. Dùng `.venv-docs/bin/python tools/docs/render.py ...` để render.

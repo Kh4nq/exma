@@ -28,8 +28,11 @@ Shared styling for all current and future report templates. Install once per clo
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/docs/setup.ps1
-.\render-docs.ps1 tools/docs/examples/requirements.md
+.\.venv-docs\Scripts\python.exe tools/docs/render.py tools/docs/examples/requirements.md
 ```
+
+The render command calls Python directly and works when PowerShell blocks `.ps1`
+scripts. It does not require activating the virtual environment.
 
 See [rendering guide](docs/rendering.md) for batch export, per-document settings,
 wide tables, and the shared theme. Output is written to `build/docs/`.
