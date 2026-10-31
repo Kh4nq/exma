@@ -7,78 +7,126 @@ title: Git commit history
 
 - **Đồ án:** ExMa — Personal and Collaborative Expense Management System.
 - **Đợt báo cáo:** Template 0.
-- **Thời điểm tạo:** 31/10/2026 15:20:42 UTC+07:00.
+- **Thời điểm tạo:** 31/10/2026 15:26:38 UTC+07:00.
 - **Branch đang làm việc:** `feature/24120219-docs-renderer`.
-- **HEAD tại thời điểm thống kê:** `2831c993ea03d7023d99644c80d3c4f97b1292cb`.
-- **Tổng số commit duy nhất được Git thống kê:** 17.
-- **Phạm vi:** các commit có thể truy cập từ toàn bộ refs hiện có trong bản clone này (`--all`), gồm branch local và remote-tracking refs. Đây không phải cam kết đã tải toàn bộ branch mới nhất trên GitHub.
-
-Đây là bản chụp dữ liệu tại thời điểm nêu trên. Commit thêm chính tài liệu này và các commit phát sinh sau đó không nằm trong thống kê. Báo cáo ghi lại thông tin Git, không quy đổi số commit thành tỷ lệ đóng góp hoặc đánh giá chất lượng công việc.
+- **HEAD tại thời điểm thống kê:** `ede3e125bff72bcd3bb75ab477bb5b4b1a73dded`.
+- **Tổng số commit duy nhất được Git thống kê:** 23.
+- **Đã cập nhật refs từ GitHub:** chạy `git fetch --all` trước khi lấy lịch sử.
+- **Số commit trên `origin/main`:** 21, tại `eedd1e5bd33b9e82c78e087ed45a14533fa293a7`.
+- **Phạm vi thống kê báo cáo:** toàn bộ refs trong bản clone (`--all`), gồm branch local và remote-tracking refs; có 23 commit duy nhất.
 
 # 2 Thống kê theo Git author
 
-Lệnh thực hiện: `git shortlog -sne --all`.
+Nguồn thống kê: `git shortlog -sne --all`. Bảng dưới đây gộp hai tên của Huy theo xác nhận của thành viên nhóm.
 
 | Git author (tên và email trong commit) | Số commit |
 | :--- | ---: |
-| Kh4nq &lt;nguyentuvt3112@gmail.com&gt; | 7 |
-| Wuandring &lt;leminhquan0301@gmail.com&gt; | 6 |
-| Quii29 &lt;24120063@student.hcmus.edu.vn&gt; | 2 |
+| Kh4nq &lt;nguyentuvt3112@gmail.com&gt; | 10 |
+| Wuandring &lt;leminhquan0301@gmail.com&gt; | 7 |
+| Nguyễn Quốc Huy / Quii29 &lt;24120063@student.hcmus.edu.vn&gt; | 4 |
 | TruongVox656 &lt;tvo56140@gmail.com&gt; | 2 |
-
-Các danh tính được giữ đúng như Git ghi nhận. Nếu một thành viên dùng nhiều danh tính, cần nhóm xác nhận trước khi gộp; không tự suy ra MSSV hoặc phần trăm đóng góp từ tên tài khoản.
 
 # 3 Lịch sử commit đầy đủ
 
-Lệnh thực hiện:
+Lệnh thực hiện theo yêu cầu của giáo viên:
 
 ```text
-git -c core.quotepath=false log --graph --all --stat --date=iso-strict --format=fuller --no-decorate
+git log --graph --all --stat
 ```
 
-Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại khoảng trắng cuối dòng), bao gồm đồ thị nhánh, tác giả, người commit, thời gian, thông điệp và thống kê file thay đổi. Commit xuất hiện trong lịch sử không đồng nghĩa đã được merge vào `main`.
+Dữ liệu dưới đây được lấy từ đúng lệnh trên, không thêm tùy chọn; chỉ loại khoảng trắng cuối dòng khi lưu Markdown. Commit xuất hiện trong lịch sử không đồng nghĩa đã được merge vào `main`.
 
 ```text
-* commit 2831c993ea03d7023d99644c80d3c4f97b1292cb
-| Author:     Wuandring <leminhquan0301@gmail.com>
-| AuthorDate: 2026-10-31T02:28:11+07:00
-| Commit:     Wuandring <leminhquan0301@gmail.com>
-| CommitDate: 2026-10-31T02:28:11+07:00
+* commit ede3e125bff72bcd3bb75ab477bb5b4b1a73dded
+| Author: Wuandring <leminhquan0301@gmail.com>
+| Date:   Sat Oct 31 15:21:07 2026 +0700
 |
-|     [Nguyen Le Minh Quan - 24120219] docs: clarify Windows renderer usage
+|     [Nguyen Le Minh Quan - 24120219] docs: add Git commit history snapshot
 |
-|  README.md            |  5 ++++-
-|  docs/rendering.md    | 51 +++++++++++++++++++++++++++++++++++++++++---------
-|  tools/docs/setup.ps1 |  2 +-
-|  3 files changed, 47 insertions(+), 11 deletions(-)
+|  .../template0/submission/commit-history.md        | 325 ++++++++++++++++++++
+|  1 file changed, 325 insertions(+)
 |
-* commit a1c4e2243cefda400be4d02e6d39807698fe5dd4
-| Author:     Wuandring <leminhquan0301@gmail.com>
-| AuthorDate: 2026-10-31T02:20:35+07:00
-| Commit:     Wuandring <leminhquan0301@gmail.com>
-| CommitDate: 2026-10-31T02:20:35+07:00
-|
-|     [Nguyen Le Minh Quan - 24120219] feat: add shared Markdown to PDF renderer
-|
-|  .gitignore                          |   5 +
-|  README.md                           |  12 ++
-|  docs/rendering.md                   |  91 +++++++++++++
-|  render-docs.ps1                     |   3 +
-|  tools/docs/examples/flow.svg        |   6 +
-|  tools/docs/examples/requirements.md |  46 +++++++
-|  tools/docs/render.py                | 236 ++++++++++++++++++++++++++++++++++
-|  tools/docs/requirements.txt         |   4 +
-|  tools/docs/setup.ps1                |  13 ++
-|  tools/docs/style.yaml               |  15 +++
-|  tools/docs/tests/test_render.py     |  83 ++++++++++++
-|  tools/docs/theme.css                |  52 ++++++++
-|  12 files changed, 566 insertions(+)
-|
+| * commit eedd1e5bd33b9e82c78e087ed45a14533fa293a7
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
+| | Date:   Sat Oct 31 14:59:35 2026 +0700
+| |
+| |     Update the diagram in project_proposal_report.md
+| |
+| |  docs/reports/template0/submission/project_proposal_report.md | 2 +-
+| |  1 file changed, 1 insertion(+), 1 deletion(-)
+| |
+| * commit ba30fd154ad63d05127ab76648704fe15e25b884
+| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Date:   Sat Oct 31 14:21:15 2026 +0700
+| |
+| |     [Nguyen Quoc Huy - 24120063] docs: summarize draft into 1 final md file and convert to pdf
+| |
+| |  .../submission/project_proposal_report.md        | 312 +++++++++++++++++++
+| |  .../submission/project_proposal_report.pdf       | Bin 0 -> 406662 bytes
+| |  2 files changed, 312 insertions(+)
+| |
+| * commit 50e6968b4fe9fac25847d9b856ef67d5d474fa22
+| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Date:   Sat Oct 31 10:54:37 2026 +0700
+| |
+| |     [Nguyen Phuoc Khang - 24120189] docs: standardize AI usage report
+| |
+| |  .../template0/submission/ai_usage_report.md      | 332 ++++++++++++++-----
+| |  .../template0/submission/ai_usage_report.pdf     | Bin 339568 -> 436162 bytes
+| |  2 files changed, 240 insertions(+), 92 deletions(-)
+| |
+| * commit 2a9ab379a2b31b7c20f59edffe89376b41d42800
+| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Date:   Sat Oct 31 10:44:04 2026 +0700
+| |
+| |     [Nguyen Phuoc Khang - 24120189] chore(docs): remove legacy AI report stylesheet
+| |
+| |  docs/ai_logs/template0/styles/exma-report.css | 93 -----------------------
+| |  1 file changed, 93 deletions(-)
+| |
+| *   commit 442fa2ba84930246041a353d4772f2f440f23ca3
+| |\  Merge: b7f11f6 2831c99
+| |/  Author: Kh4nq <nguyentuvt3112@gmail.com>
+|/|   Date:   Sat Oct 31 10:43:55 2026 +0700
+| |
+| |       Merge pull request #1 from Kh4nq/feature/24120219-docs-renderer
+| |
+| |       feat(docs): add shared Markdown to PDF renderer
+| |
+* | commit 2831c993ea03d7023d99644c80d3c4f97b1292cb
+| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Date:   Sat Oct 31 02:28:11 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] docs: clarify Windows renderer usage
+| |
+| |  README.md            |  5 ++++-
+| |  docs/rendering.md    | 51 +++++++++++++++++++++++++++++++++++++++---------
+| |  tools/docs/setup.ps1 |  2 +-
+| |  3 files changed, 47 insertions(+), 11 deletions(-)
+| |
+* | commit a1c4e2243cefda400be4d02e6d39807698fe5dd4
+| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Date:   Sat Oct 31 02:20:35 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] feat: add shared Markdown to PDF renderer
+| |
+| |  .gitignore                          |   5 +
+| |  README.md                           |  12 ++
+| |  docs/rendering.md                   |  91 ++++++++++++
+| |  render-docs.ps1                     |   3 +
+| |  tools/docs/examples/flow.svg        |   6 +
+| |  tools/docs/examples/requirements.md |  46 +++++++
+| |  tools/docs/render.py                | 236 ++++++++++++++++++++++++++++++++
+| |  tools/docs/requirements.txt         |   4 +
+| |  tools/docs/setup.ps1                |  13 ++
+| |  tools/docs/style.yaml               |  15 ++
+| |  tools/docs/tests/test_render.py     |  83 +++++++++++
+| |  tools/docs/theme.css                |  52 +++++++
+| |  12 files changed, 566 insertions(+)
+| |
 | * commit b7f11f6e9fe5e00cc358d0197a98b58d2b8d9598
-| | Author:     Kh4nq <nguyentuvt3112@gmail.com>
-| | AuthorDate: 2026-10-31T00:21:24+07:00
-| | Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-| | CommitDate: 2026-10-31T00:21:24+07:00
+| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Date:   Sat Oct 31 00:21:24 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] docs: add AI report render stylesheet
 | |
@@ -88,10 +136,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 | |  3 files changed, 264 insertions(+)
 | |
 | | * commit 1da8f11ed494c3882fe7457ddbcc61b78f11a360
-| |/  Author:     Wuandring <leminhquan0301@gmail.com>
-|/|   AuthorDate: 2026-10-30T23:30:29+07:00
-| |   Commit:     Wuandring <leminhquan0301@gmail.com>
-| |   CommitDate: 2026-10-30T23:30:29+07:00
+| |/  Author: Wuandring <leminhquan0301@gmail.com>
+|/|   Date:   Fri Oct 30 23:30:29 2026 +0700
 | |
 | |       [Nguyen Le Minh Quan - 24120219] feat: initialize flutter android project and base navigation
 | |
@@ -132,10 +178,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 | |    34 files changed, 1180 insertions(+)
 | |
 * | commit 9bf5229c8c54e9f150e203bc84a58baaf6181773
-|/  Author:     Wuandring <leminhquan0301@gmail.com>
-|   AuthorDate: 2026-10-30T22:49:47+07:00
-|   Commit:     Wuandring <leminhquan0301@gmail.com>
-|   CommitDate: 2026-10-30T22:49:47+07:00
+|/  Author: Wuandring <leminhquan0301@gmail.com>
+|   Date:   Fri Oct 30 22:49:47 2026 +0700
 |
 |       chore: update root gitignore for docker and local db
 |
@@ -143,10 +187,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |    1 file changed, 6 insertions(+), 1 deletion(-)
 |
 * commit 01f1eb4b9515aa3fb307c07195e31fb8bda61f16
-| Author:     TruongVox656 <tvo56140@gmail.com>
-| AuthorDate: 2026-10-30T21:40:06+07:00
-| Commit:     TruongVox656 <tvo56140@gmail.com>
-| CommitDate: 2026-10-30T21:40:06+07:00
+| Author: TruongVox656 <tvo56140@gmail.com>
+| Date:   Fri Oct 30 21:40:06 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] docs: add AI logs
 |
@@ -158,10 +200,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  5 files changed, 239 insertions(+), 13 deletions(-)
 |
 * commit 9f58d85c8ca5a10be503bd3458eff6b131ca5618
-| Author:     TruongVox656 <tvo56140@gmail.com>
-| AuthorDate: 2026-10-30T14:57:55+07:00
-| Commit:     TruongVox656 <tvo56140@gmail.com>
-| CommitDate: 2026-10-30T14:57:55+07:00
+| Author: TruongVox656 <tvo56140@gmail.com>
+| Date:   Fri Oct 30 14:57:55 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] feat: init FastAPI backend, Docker setup, and PostgreSQL schema
 |
@@ -175,10 +215,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  7 files changed, 59 insertions(+)
 |
 * commit 0219b72169fa84a0c420f9e2abe0b61a82ad54d7
-| Author:     Kh4nq <nguyentuvt3112@gmail.com>
-| AuthorDate: 2026-10-30T01:21:23+07:00
-| Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-| CommitDate: 2026-10-30T01:21:23+07:00
+| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Date:   Fri Oct 30 01:21:23 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: refine personal AI usage report
 |
@@ -186,10 +224,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  1 file changed, 10 insertions(+), 14 deletions(-)
 |
 * commit e714ee1cd8e995ae1649f881ddda0cd5f6f7535a
-| Author:     Kh4nq <nguyentuvt3112@gmail.com>
-| AuthorDate: 2026-10-30T01:12:32+07:00
-| Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-| CommitDate: 2026-10-30T01:12:41+07:00
+| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Date:   Fri Oct 30 01:12:32 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: add personal AI usage report and evidence
 |
@@ -203,10 +239,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  7 files changed, 725 insertions(+), 10 deletions(-)
 |
 * commit 5c34a85128cc2ce0d969cdc316786dd20091be9b
-| Author:     Quii29 <24120063@student.hcmus.edu.vn>
-| AuthorDate: 2026-10-29T23:32:48+07:00
-| Commit:     Quii29 <24120063@student.hcmus.edu.vn>
-| CommitDate: 2026-10-29T23:32:48+07:00
+| Author: Quii29 <24120063@student.hcmus.edu.vn>
+| Date:   Thu Oct 29 23:32:48 2026 +0700
 |
 |     [Nguyen Quoc Huy - 24120063] docs: reformat ai_logs and add evidence
 |
@@ -219,10 +253,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  6 files changed, 479 insertions(+), 494 deletions(-)
 |
 * commit 086eaf1f4fa44f37869b66143b409325179c2c6f
-| Author:     Wuandring <leminhquan0301@gmail.com>
-| AuthorDate: 2026-10-29T23:11:05+07:00
-| Commit:     Wuandring <leminhquan0301@gmail.com>
-| CommitDate: 2026-10-29T23:11:05+07:00
+| Author: Wuandring <leminhquan0301@gmail.com>
+| Date:   Thu Oct 29 23:11:05 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: add ai log and edit proposal
 |
@@ -237,10 +269,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  8 files changed, 308 insertions(+), 362 deletions(-)
 |
 * commit 688cf9ca405c647dc6bd9c906b87953f66024699
-| Author:     Kh4nq <nguyentuvt3112@gmail.com>
-| AuthorDate: 2026-10-29T22:36:47+07:00
-| Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-| CommitDate: 2026-10-29T22:36:47+07:00
+| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Date:   Thu Oct 29 22:36:47 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs(template0): add personal report draft
 |
@@ -248,10 +278,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  1 file changed, 223 insertions(+), 9 deletions(-)
 |
 * commit b3fbbb67b1c562fa85bf5a0f5ac968f1d9f64ad7
-| Author:     Wuandring <leminhquan0301@gmail.com>
-| AuthorDate: 2026-10-29T21:58:39+07:00
-| Commit:     Wuandring <leminhquan0301@gmail.com>
-| CommitDate: 2026-10-29T21:58:39+07:00
+| Author: Wuandring <leminhquan0301@gmail.com>
+| Date:   Thu Oct 29 21:58:39 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: add proposal
 |
@@ -259,10 +287,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  1 file changed, 363 insertions(+), 9 deletions(-)
 |
 * commit 0f844c89a3f9f62f1d8f1f367826acf92f907fa7
-| Author:     Quii29 <24120063@student.hcmus.edu.vn>
-| AuthorDate: 2026-10-29T18:06:33+07:00
-| Commit:     Quii29 <24120063@student.hcmus.edu.vn>
-| CommitDate: 2026-10-29T18:06:33+07:00
+| Author: Quii29 <24120063@student.hcmus.edu.vn>
+| Date:   Thu Oct 29 18:06:33 2026 +0700
 |
 |     [Nguyen Quoc Huy - 24120063] docs: add ai_logs and proposal
 |
@@ -271,10 +297,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  2 files changed, 788 insertions(+), 25 deletions(-)
 |
 * commit 7356b49705c0cc0f8b441edd893f97baf4a39d26
-| Author:     Kh4nq <nguyentuvt3112@gmail.com>
-| AuthorDate: 2026-10-29T16:33:29+07:00
-| Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-| CommitDate: 2026-10-29T16:33:29+07:00
+| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Date:   Thu Oct 29 16:33:29 2026 +0700
 |
 |     docs: initialize Template 0 documentation workspace
 |
@@ -296,10 +320,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  15 files changed, 156 insertions(+)
 |
 * commit e2d41feb1052047e8bb0e64807740e18cd2b83de
-| Author:     Kh4nq <nguyentuvt3112@gmail.com>
-| AuthorDate: 2026-10-29T11:19:31+07:00
-| Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-| CommitDate: 2026-10-29T11:19:31+07:00
+| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Date:   Thu Oct 29 11:19:31 2026 +0700
 |
 |     docs: add contribution guidelines
 |
@@ -307,10 +329,8 @@ Dữ liệu dưới đây được lấy trực tiếp từ Git (chỉ loại kh
 |  1 file changed, 11 insertions(+)
 |
 * commit 0cb06c183a75b0918bb80a0312e0fe82a14ff073
-  Author:     Kh4nq <nguyentuvt3112@gmail.com>
-  AuthorDate: 2026-10-28T23:08:25+07:00
-  Commit:     Kh4nq <nguyentuvt3112@gmail.com>
-  CommitDate: 2026-10-28T23:08:25+07:00
+  Author: Kh4nq <nguyentuvt3112@gmail.com>
+  Date:   Wed Oct 28 23:08:25 2026 +0700
 
       chore: initialize ExMa project structure
 
