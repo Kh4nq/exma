@@ -124,7 +124,7 @@ Bảng câu chuyện người dùng dưới đây lý giải sự cần thiết 
 
 Hệ thống theo kiến trúc client–server gồm ba tầng. Ứng dụng Flutter trên Android giao tiếp với backend qua REST API (HTTPS, JSON); chế độ khách và xử lý OCR chạy ngay trên thiết bị. Backend cung cấp các API theo nghiệp vụ tại mục 3.1.1 và dùng chung một cơ sở dữ liệu quan hệ.
 
-![Kiến trúc tổng thể của ExpenditureManager][image1]
+[Kiến trúc tổng thể của ExMa](<https://drive.google.com/file/d/125qQJ96eIzvxBjLTlsHLnjG0xfi_WlsD/view?usp=sharing>)
 
 *Hình 1. Kiến trúc tổng thể phần mềm*
 
