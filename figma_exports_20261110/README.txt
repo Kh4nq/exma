@@ -1,0 +1,1 @@
+ExMa Figma missing screens 2x PNG exports from copied design. Download the contents of this figma_exports_20261110 directory and copy them to the Codex workspace. Preview and confirm business rules before using UI as official implementation evidence. This branch is for asset review only.
