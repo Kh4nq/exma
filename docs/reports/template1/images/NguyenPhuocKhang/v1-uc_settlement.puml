@@ -1,0 +1,30 @@
+@startuml
+left to right direction
+skinparam defaultFontName Segoe UI
+skinparam shadowing false
+actor "Người liên quan" as L
+actor "Bên phải trả" as P
+actor "Bên nhận" as R
+actor "FCM" as F
+actor "App ngân hàng" as B
+rectangle "ExMa – Công nợ và tất toán" {
+  usecase "UC-21\nXem tổng hợp công nợ" as U21
+  usecase "UC-22\nLập tất toán theo hóa đơn hoặc theo cặp" as U22
+  usecase "UC-23\nTối ưu tất toán theo nhóm" as U23
+  usecase "UC-24\nLưu thông tin nhận tiền" as U24
+  usecase "UC-25\nXem thông tin nhận tiền và mở ngân hàng" as U25
+  usecase "UC-26\nBáo đã trả tiền" as U26
+  usecase "UC-27\nXác nhận đã nhận tiền" as U27
+  usecase "UC-28\nNhận và xem thông báo nghiệp vụ" as U28
+}
+L -- U21
+L -- U22
+L -- U23
+L -- U28
+P -- U25
+P -- U26
+R -- U24
+R -- U27
+F -- U28
+B -- U25
+@enduml
