@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 869" width="860" height="869" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
+<rect width="860" height="869" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55606b"/></marker></defs>
+<rect x="330" y="14" width="516" height="841" fill="none" stroke="#1F5F8B" stroke-width="2"/>
+<text x="588.0" y="44" font-size="17" text-anchor="middle" fill="#1a2b3c" font-weight="600">ExMa – Công nợ, tất toán và thanh toán ngoài</text>
+<line x1="108" y1="324.0" x2="360.0" y2="101.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="324.0" x2="360.0" y2="183.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="324.0" x2="360.0" y2="265.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="324.0" x2="360.0" y2="675.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="557.0" x2="360.0" y2="429.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="557.0" x2="360.0" y2="511.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="667.0" x2="360.0" y2="347.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="667.0" x2="360.0" y2="593.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="777.0" x2="360.0" y2="675.0" stroke="#55606b" stroke-width="1.6" stroke-dasharray="6 4"/>
+<line x1="108" y1="447.0" x2="360.0" y2="429.0" stroke="#55606b" stroke-width="1.6" stroke-dasharray="6 4"/>
+<ellipse cx="585.0" cy="101.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="98.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-21</text>
+<text x="585.0" y="115.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Xem tổng hợp công nợ</text>
+<ellipse cx="585.0" cy="183.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="180.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-22</text>
+<text x="585.0" y="197.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Tất toán theo hóa đơn/cặp</text>
+<ellipse cx="585.0" cy="265.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="262.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-23</text>
+<text x="585.0" y="279.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Tối ưu tất toán nhóm</text>
+<ellipse cx="585.0" cy="347.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="344.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-24</text>
+<text x="585.0" y="361.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Lưu thông tin nhận tiền</text>
+<ellipse cx="585.0" cy="429.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="426.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-25</text>
+<text x="585.0" y="443.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Xem thông tin / mở ngân hàng</text>
+<ellipse cx="585.0" cy="511.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="508.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-26</text>
+<text x="585.0" y="525.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Báo đã trả tiền</text>
+<ellipse cx="585.0" cy="593.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="590.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-27</text>
+<text x="585.0" y="607.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Xác nhận đã nhận tiền</text>
+<ellipse cx="585.0" cy="675.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="672.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-28</text>
+<text x="585.0" y="689.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Thông báo nghiệp vụ</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="288.0" r="10"/><line x1="90" y1="298.0" x2="90" y2="322.0"/><line x1="74" y1="306.0" x2="106" y2="306.0"/><line x1="90" y1="322.0" x2="77" y2="340.0"/><line x1="90" y1="322.0" x2="103" y2="340.0"/></g>
+<text x="90" y="360.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Người liên quan</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="521.0" r="10"/><line x1="90" y1="531.0" x2="90" y2="555.0"/><line x1="74" y1="539.0" x2="106" y2="539.0"/><line x1="90" y1="555.0" x2="77" y2="573.0"/><line x1="90" y1="555.0" x2="103" y2="573.0"/></g>
+<text x="90" y="593.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Bên phải trả</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="631.0" r="10"/><line x1="90" y1="641.0" x2="90" y2="665.0"/><line x1="74" y1="649.0" x2="106" y2="649.0"/><line x1="90" y1="665.0" x2="77" y2="683.0"/><line x1="90" y1="665.0" x2="103" y2="683.0"/></g>
+<text x="90" y="703.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Bên nhận tiền</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="741.0" r="10"/><line x1="90" y1="751.0" x2="90" y2="775.0"/><line x1="74" y1="759.0" x2="106" y2="759.0"/><line x1="90" y1="775.0" x2="77" y2="793.0"/><line x1="90" y1="775.0" x2="103" y2="793.0"/></g>
+<text x="90" y="813.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">FCM (hỗ trợ)</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="411.0" r="10"/><line x1="90" y1="421.0" x2="90" y2="445.0"/><line x1="74" y1="429.0" x2="106" y2="429.0"/><line x1="90" y1="445.0" x2="77" y2="463.0"/><line x1="90" y1="445.0" x2="103" y2="463.0"/></g>
+<text x="90" y="483.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">App ngân hàng (hỗ trợ)</text>
+</svg>

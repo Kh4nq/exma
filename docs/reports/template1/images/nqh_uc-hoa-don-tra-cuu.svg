@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 880" width="860" height="880" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
+<rect width="860" height="880" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55606b"/></marker></defs>
+<rect x="330" y="14" width="516" height="852" fill="none" stroke="#1F5F8B" stroke-width="2"/>
+<text x="588.0" y="44" font-size="17" text-anchor="middle" fill="#1a2b3c" font-weight="600">ExMa – Hóa đơn, thông minh và tra cứu</text>
+<line x1="108" y1="312.0" x2="360.0" y2="99.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="312.0" x2="360.0" y2="177.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="312.0" x2="360.0" y2="255.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="312.0" x2="360.0" y2="333.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="312.0" x2="360.0" y2="411.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="312.0" x2="360.0" y2="489.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="702.0" x2="360.0" y2="567.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="702.0" x2="360.0" y2="645.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="702.0" x2="360.0" y2="723.0" stroke="#55606b" stroke-width="1.6"/>
+<line x1="108" y1="702.0" x2="360.0" y2="801.0" stroke="#55606b" stroke-width="1.6"/>
+<ellipse cx="585.0" cy="99.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="96.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-05</text>
+<text x="585.0" y="113.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Nhập hóa đơn thủ công</text>
+<ellipse cx="585.0" cy="177.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="174.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-06</text>
+<text x="585.0" y="191.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Quét và kiểm tra OCR</text>
+<ellipse cx="585.0" cy="255.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="252.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-07</text>
+<text x="585.0" y="269.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Kiểm tra phân loại</text>
+<ellipse cx="585.0" cy="333.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="330.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-08</text>
+<text x="585.0" y="347.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Gán người thụ hưởng</text>
+<ellipse cx="585.0" cy="411.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="408.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-09</text>
+<text x="585.0" y="425.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Chọn gợi ý người hưởng</text>
+<ellipse cx="585.0" cy="489.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="486.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-10</text>
+<text x="585.0" y="503.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Xem lại và xác nhận</text>
+<ellipse cx="585.0" cy="567.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="564.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-11</text>
+<text x="585.0" y="581.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Xem danh sách, chi tiết</text>
+<ellipse cx="585.0" cy="645.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="642.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-12</text>
+<text x="585.0" y="659.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Tra cứu thông minh</text>
+<ellipse cx="585.0" cy="723.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="720.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-13</text>
+<text x="585.0" y="737.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Lịch sử đơn giá</text>
+<ellipse cx="585.0" cy="801.0" rx="225.0" ry="28" fill="#eaf3fa" stroke="#1F5F8B" stroke-width="1.8"/>
+<text x="585.0" y="798.0" font-size="14" text-anchor="middle" fill="#1F5F8B" font-weight="700">UC-14</text>
+<text x="585.0" y="815.0" font-size="14" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Thống kê cá nhân</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="276.0" r="10"/><line x1="90" y1="286.0" x2="90" y2="310.0"/><line x1="74" y1="294.0" x2="106" y2="294.0"/><line x1="90" y1="310.0" x2="77" y2="328.0"/><line x1="90" y1="310.0" x2="103" y2="328.0"/></g>
+<text x="90" y="348.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Chủ hóa đơn</text>
+<g stroke="#55606b" stroke-width="2" fill="#fff"><circle cx="90" cy="666.0" r="10"/><line x1="90" y1="676.0" x2="90" y2="700.0"/><line x1="74" y1="684.0" x2="106" y2="684.0"/><line x1="90" y1="700.0" x2="77" y2="718.0"/><line x1="90" y1="700.0" x2="103" y2="718.0"/></g>
+<text x="90" y="738.0" font-size="13" text-anchor="middle" fill="#1a2b3c" font-weight="normal">Người có quyền xem</text>
+</svg>
