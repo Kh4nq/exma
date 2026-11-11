@@ -1,6 +1,6 @@
 # PHÂN TÍCH YÊU CẦU
 
-**Mã tài liệu** NMCNPM - ExMa - 08 (bản draft cá nhân: Nguyễn Quốc Huy - 24120063)<br>
+**Mã tài liệu** NMCNPM - ExMa - 08<br>
 **Đơn vị** Bộ môn Công nghệ phần mềm, Khoa Công nghệ thông tin, Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM<br>
 **Nhóm thực hiện** Nhóm 08
 
@@ -63,7 +63,7 @@ Người dùng cũng tra lại lịch sử mua sắm bằng tên gần đúng (k
 
 ### 2.1. Phạm vi và căn cứ phân tích
 
-Tài liệu dựa trên ExMa Project Proposal làm nguồn nghiệp vụ chính và Template 1 của giảng viên làm biểu mẫu. Các tài liệu nhóm khác chỉ tham khảo cách viết. Những điểm Proposal chưa chốt được ghi thành mã **Q** ở mục 3.2.3. Phương án tạm đi kèm chỉ để viết luồng và kiểm thử, chưa phải cam kết nghiệm thu.
+Tài liệu dựa trên ExMa Project Proposal làm nguồn nghiệp vụ chính và Template 1 của giảng viên làm biểu mẫu. Những điểm Proposal chưa chốt được ghi thành mã **Q** ở mục 3.2.3. Phương án tạm đi kèm chỉ để viết luồng và kiểm thử, chưa phải cam kết nghiệm thu.
 
 | Mức | Phạm vi | Cách xác minh |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ Các yêu cầu có nguồn chính thức từ Proposal được nêu thẳng. S
 
 #### 3.2.3. Các quyết định cần nhóm chốt
 
-Những điểm dưới đây Proposal chưa quyết hoặc chưa đủ chi tiết. Cột “Phương án tạm” là cách đặc tả luồng để kiểm thử, nhóm cần duyệt hoặc thay thế trước khi đóng yêu cầu.
+Những điểm dưới đây Proposal chưa đủ chi tiết. Cột “Phương án tạm” là cách đặc tả luồng để kiểm thử, nhóm cần duyệt hoặc thay thế trước khi đóng yêu cầu.
 
 | Mã | Câu hỏi | Phương án tạm | Ảnh hưởng |
 | --- | --- | --- | --- |
