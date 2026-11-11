@@ -1,0 +1,29 @@
+**Thành viên:** Nguyễn Quốc Huy / 24120063
+**Đợt báo cáo:** `template1`
+**Ngày cập nhật:** 11/11/2026
+
+## Hướng dẫn ghi log
+
+- Thêm một dòng cho mỗi phiên sử dụng AI có ảnh hưởng đến đồ án.
+- Cột **Câu prompt** ghi prompt gốc hoặc bản tóm tắt trung thực; nếu dài, giữ lại nội dung cốt lõi.
+- Cột **Nội dung AI tạo** chỉ ghi phần do AI thực sự sinh ra.
+- Cột **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** phải nêu hành động cụ thể, không ghi chung chung "đã kiểm tra".
+- Liên kết minh chứng ở cuối tài liệu khi có.
+
+## Bảng log
+
+| Công cụ, phiên bản, nền tảng | Thời gian truy cập | Câu prompt | Mục đích sử dụng | Nội dung AI tạo | Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| ChatGPT (no-thinking), OpenAI, chatgpt.com (web, Firefox) | 10/11/2026 16:32 | (Tóm tắt, giữ nguyên ý) "Tôi định hướng ứng dụng cho nền tảng Android. Thanh ngang phía dưới màn hình để chia tab gọi là gì? Tôi phân vân giữa cho nó cố định hay tự ẩn khi trượt xuống, và có nên để chữ dưới mỗi icon hay làm icon dễ hiểu rồi đưa tên activity vào trong chính nó." (Prompt gốc ở mục Minh chứng, Q1.) | Tìm hiểu tên gọi và cách thiết kế thanh điều hướng dưới (bottom navigation) cho app Android. | - Gọi tên thành phần là Bottom Navigation Bar (Navigation Bar trong Material Design 3).<br>- So sánh cố định và tự ẩn, khuyến nghị cố định ở đáy kèm icon và nhãn chữ.<br>- Không khuyến khích nhét tên activity vào trong icon; bảng quy tắc đề xuất (kích thước icon, nhãn, chiều cao, trạng thái active).<br>- Cấu trúc tab gợi ý: Home, Bills, Debts, Profile (có thể thêm Groups).<br>- Lưu ý: khuyến nghị ban đầu của AI (cố định, có nhãn) chưa phù hợp với hướng sinh viên muốn theo. | Tự xác định nền tảng Android và các băn khoăn về thanh điều hướng (cố định hay tự ẩn, có nhãn hay không). Đọc khuyến nghị của AI và không đồng ý với hướng cố định + có nhãn, nên phản biện ở lượt sau thay vì áp dụng. |
+| ChatGPT (no-thinking), OpenAI, chatgpt.com (web, Firefox) | 10/11/2026 17:02 | (Tóm tắt, giữ nguyên ý) "Tôi không đồng ý lắm, vì thấy auto-hiding + bỏ label đem lại cảm giác hiện đại hơn; theo thời gian label không còn nhiều ý nghĩa khi người dùng đã quen. Tôi sẽ chọn icon gợi nghĩa nhất, có thể kết hợp glassmorphism và bouncing cho trẻ trung, hiện đại. Một số app tôi tham khảo dùng fixed + label thấy hơi cứng." (Prompt gốc ở mục Minh chứng, Q2.) | Phản biện khuyến nghị của AI và đánh giá hướng icon-only, tự ẩn, glassmorphism, bouncing. | - Điều chỉnh khuyến nghị: chấp nhận icon-only + auto-hide.<br>- Điều kiện kèm theo: icon nhất quán, active state rõ, chỉ ẩn khi cuộn đáng kể, màn hình ngắn luôn hiện.<br>- Đề xuất floating pill/dock dạng capsule, cách phối glassmorphism và bouncing (chỉ animate icon hoặc indicator).<br>- Đưa ra 4 lựa chọn phong cách UI (Glassmorphism, Minimalism, Neumorphism, Hybrid) và 3 tông màu (Dark, Light, Adaptive). | Tự đưa ra lập luận phản biện và ý tưởng glassmorphism + bouncing dựa trên các app đã tham khảo. Đối chiếu đề xuất floating dock và các điều kiện về usability của AI với ý tưởng của mình; lấy ý tưởng floating dock làm hướng tham khảo, chi tiết chỉnh sau khi dựng prototype. |
+| ChatGPT (no-thinking), OpenAI, chatgpt.com (web, Firefox) | 10/11/2026 17:15 | (Tóm tắt, giữ nguyên ý) "Tôi chọn phong cách glass và tông màu adaptive cho ExMa. Hãy tư vấn tiếp design direction." (Prompt gốc ở mục Minh chứng, Q3.) | Chốt phong cách thị giác và xây dựng design direction cho ExMa. | - Hướng thiết kế Adaptive Glassmorphism + Playful Motion + Functional Minimalism.<br>- Đề xuất bảng màu semantic (blue-violet), 3 cấp glass, typography (Manrope/Inter), bảng bo góc, thông số motion, hành vi dock, gợi ý cho từng màn hình, danh sách điều cần tránh.<br>- Ví dụ mã design tokens Light/Dark (Dart).<br>- Lưu ý: các màu, thông số kích thước và thời lượng animation là giá trị khởi đầu của AI, chưa kiểm thử trên thiết bị thật. | Tự chọn phong cách glass và tông màu adaptive từ các lựa chọn AI nêu ở lượt trước. Đọc đề xuất design direction và dùng làm tham khảo; các giá trị cụ thể (màu, font, thời lượng animation, mã ví dụ) sẽ chọn lại khi dựng prototype và thử trên thiết bị. |
+| ChatGPT (no-thinking), OpenAI, chatgpt.com (web, Firefox) | 10/11/2026 17:26 | (Tóm tắt, giữ nguyên ý) "Tôi phân vân: cài đặt, tài khoản nên là nút tròn ở góc phải hay đưa vào một activity riêng như Cá nhân, để người dùng chỉ cần tìm đúng Activity ở navigation bar. Thanh trên cùng tôi muốn hiển thị tên Activity (Hóa đơn, Cá nhân, Mọi người) cùng icon nhỏ quan trọng như kính lúp cho tìm kiếm trong Activity đó." (Prompt gốc ở mục Minh chứng, Q4.) | Quyết định vị trí cài đặt/tài khoản và thiết kế Top App Bar theo từng Activity. | - Đồng tình với hướng đưa Settings và Account vào Activity Cá nhân; đề xuất chia nhóm chức năng trong Cá nhân.<br>- Quy tắc Top App Bar (tiêu đề Activity, search/filter/add/overflow xuất hiện theo ngữ cảnh) và tìm kiếm theo ngữ cảnh.<br>- Cấu trúc điều hướng 4 Activity (Tổng quan, Hóa đơn, Mọi người, Cá nhân), cân nhắc thêm Debts thành tab riêng.<br>- Quy tắc kiến trúc UI: Bottom Navigation, Top App Bar, Content, Bottom Sheet, Full-screen page. | Tự đề xuất phương án tổ chức theo Activity (đưa cài đặt, tài khoản vào Cá nhân) và thiết kế thanh trên cùng với tên Activity cùng icon tìm kiếm. Đối chiếu cấu trúc bốn Activity AI gợi ý với ý tưởng của mình và dùng làm tham khảo cho phần điều hướng. |
+
+## Minh chứng
+
+- [Minh chứng 1: Tư vấn thanh điều hướng](<../../evidence/NguyenQuocHuy/1.png>)
+- [Minh chứng 2: Phản biện hướng điều hướng và phong cách](<../../evidence/NguyenQuocHuy/2.png>)
+- [Minh chứng 3: Chốt design direction](<../../evidence/NguyenQuocHuy/3.png>)
+- [Minh chứng 4: Cấu trúc Activity và Top App Bar](<../../evidence/NguyenQuocHuy/4.png>)
+- [Minh chứng 5: Bản lưu nhật ký trò chuyện](<../../evidence/NguyenQuocHuy/chat_history.md>)
+
