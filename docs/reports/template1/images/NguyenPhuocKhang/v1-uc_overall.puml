@@ -1,0 +1,64 @@
+@startuml
+left to right direction
+skinparam defaultFontName Segoe UI
+skinparam shadowing false
+actor "Người sử dụng (vai trò theo đặc tả)" as User
+rectangle "ExMa – tổng thể" {
+  usecase "UC-01\nSử dụng chế độ khách" as U1
+  usecase "UC-02\nĐăng ký tài khoản" as U2
+  usecase "UC-03\nQuản lý phiên đăng nhập" as U3
+  usecase "UC-04\nĐồng bộ dữ liệu tài khoản" as U4
+  usecase "UC-05\nNhập hóa đơn thủ công" as U5
+  usecase "UC-06\nQuét và kiểm tra hóa đơn bằng OCR" as U6
+  usecase "UC-07\nKiểm tra phân loại hàng hóa" as U7
+  usecase "UC-08\nGán người thụ hưởng và xem phân bổ" as U8
+  usecase "UC-09\nChọn gợi ý người thụ hưởng" as U9
+  usecase "UC-10\nXem lại và xác nhận hóa đơn" as U10
+  usecase "UC-11\nXem danh sách và chi tiết hóa đơn" as U11
+  usecase "UC-12\nTra cứu thông minh lịch sử mua sắm" as U12
+  usecase "UC-13\nĐối chiếu lần mua và lịch sử đơn giá" as U13
+  usecase "UC-14\nXem thống kê chi tiêu cá nhân" as U14
+  usecase "UC-15\nTạo nhóm chi tiêu" as U15
+  usecase "UC-16\nXem và thêm thành viên nhóm" as U16
+  usecase "UC-17\nXem hóa đơn trong nhóm" as U17
+  usecase "UC-18\nGửi hóa đơn vào nhóm để nhận phần" as U18
+  usecase "UC-19\nĐề nghị nhận phần thụ hưởng" as U19
+  usecase "UC-20\nDuyệt đề nghị thụ hưởng" as U20
+  usecase "UC-21\nXem tổng hợp công nợ" as U21
+  usecase "UC-22\nLập tất toán theo hóa đơn hoặc theo cặp" as U22
+  usecase "UC-23\nTối ưu tất toán theo nhóm" as U23
+  usecase "UC-24\nLưu thông tin nhận tiền" as U24
+  usecase "UC-25\nXem thông tin nhận tiền và mở ngân hàng" as U25
+  usecase "UC-26\nBáo đã trả tiền" as U26
+  usecase "UC-27\nXác nhận đã nhận tiền" as U27
+  usecase "UC-28\nNhận và xem thông báo nghiệp vụ" as U28
+}
+User -- U1
+User -- U2
+User -- U3
+User -- U4
+User -- U5
+User -- U6
+User -- U7
+User -- U8
+User -- U9
+User -- U10
+User -- U11
+User -- U12
+User -- U13
+User -- U14
+User -- U15
+User -- U16
+User -- U17
+User -- U18
+User -- U19
+User -- U20
+User -- U21
+User -- U22
+User -- U23
+User -- U24
+User -- U25
+User -- U26
+User -- U27
+User -- U28
+@enduml

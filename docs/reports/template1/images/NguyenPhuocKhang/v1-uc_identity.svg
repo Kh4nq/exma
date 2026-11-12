@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="850" viewBox="0 0 1640 850">
+<rect width="100%" height="100%" fill="white"/>
+<rect x="640" y="30" width="970" height="790" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1120" y="75.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">ExMa – Khách và tài khoản</text>
+<polyline points="205,160.0 530,160.0 530,170 735,170" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,330 735,330" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,490 735,490" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="495,680.0 560,680.0 560,490 735,490" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="495,680.0 560,680.0 560,650 735,650" fill="none" stroke="#4c5964" stroke-width="3"/>
+<circle cx="160" cy="116.0" r="18" fill="none" stroke="#172b3a" stroke-width="3"/>
+<polyline points="160,134.0 160,190.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="120,155.0 200,155.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="130,223.0 160,190.0 190,223.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<text x="160" y="274.6" text-anchor="middle" font-family="Segoe UI" font-size="30" fill="#172b3a">Chưa đăng nhập</text>
+<circle cx="450" cy="636.0" r="18" fill="none" stroke="#172b3a" stroke-width="3"/>
+<polyline points="450,654.0 450,710.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="410,675.0 490,675.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="420,743.0 450,710.0 480,743.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<text x="450" y="794.6" text-anchor="middle" font-family="Segoe UI" font-size="30" fill="#172b3a">Có tài khoản</text>
+<ellipse cx="1127.5" cy="170.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="161.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-01</text>
+<text x="1127" y="199.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Chế độ khách</text>
+<ellipse cx="1127.5" cy="330.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="321.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-02</text>
+<text x="1127" y="359.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Đăng ký tài khoản</text>
+<ellipse cx="1127.5" cy="490.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="481.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-03</text>
+<text x="1127" y="519.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Phiên đăng nhập</text>
+<ellipse cx="1127.5" cy="650.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="641.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-04</text>
+<text x="1127" y="679.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Đồng bộ tài khoản</text>
+</svg>

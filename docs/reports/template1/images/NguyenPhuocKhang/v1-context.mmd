@@ -1,0 +1,5 @@
+flowchart LR
+ Guest[Khách – cục bộ] <--> ExMa[ExMa Android và backend]
+ Account[Tài khoản theo vai trò] <--> ExMa
+ ExMa -->|Thông báo| FCM[Firebase Cloud Messaging]
+ ExMa -->|Điều hướng, không chuyển tiền| Bank[Ứng dụng ngân hàng]

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="1760" viewBox="0 0 1640 1760">
+<rect width="100%" height="100%" fill="white"/>
+<rect x="640" y="30" width="970" height="1700" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1120" y="75.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">ExMa – Hóa đơn và tra cứu</text>
+<polyline points="205,160.0 530,160.0 530,170 735,170" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,330 735,330" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,490 735,490" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,650 735,650" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,810 735,810" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="205,160.0 530,160.0 530,970 735,970" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="495,1590.0 560,1590.0 560,1130 735,1130" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="495,1590.0 560,1590.0 560,1290 735,1290" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="495,1590.0 560,1590.0 560,1450 735,1450" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="495,1590.0 560,1590.0 560,1610 735,1610" fill="none" stroke="#4c5964" stroke-width="3"/>
+<circle cx="160" cy="116.0" r="18" fill="none" stroke="#172b3a" stroke-width="3"/>
+<polyline points="160,134.0 160,190.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="120,155.0 200,155.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="130,223.0 160,190.0 190,223.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<text x="160" y="274.6" text-anchor="middle" font-family="Segoe UI" font-size="30" fill="#172b3a">Chủ hóa đơn</text>
+<circle cx="450" cy="1546.0" r="18" fill="none" stroke="#172b3a" stroke-width="3"/>
+<polyline points="450,1564.0 450,1620.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="410,1585.0 490,1585.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<polyline points="420,1653.0 450,1620.0 480,1653.0" fill="none" stroke="#4c5964" stroke-width="3"/>
+<text x="450" y="1704.6" text-anchor="middle" font-family="Segoe UI" font-size="30" fill="#172b3a">Người có quyền xem</text>
+<ellipse cx="1127.5" cy="170.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="161.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-05</text>
+<text x="1127" y="199.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Nhập hóa đơn</text>
+<ellipse cx="1127.5" cy="330.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="321.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-06</text>
+<text x="1127" y="359.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Quét và kiểm tra OCR</text>
+<ellipse cx="1127.5" cy="490.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="481.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-07</text>
+<text x="1127" y="519.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Phân loại hàng hóa</text>
+<ellipse cx="1127.5" cy="650.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="641.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-08</text>
+<text x="1127" y="679.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Gán người thụ hưởng</text>
+<ellipse cx="1127.5" cy="810.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="801.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-09</text>
+<text x="1127" y="839.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Gợi ý người hưởng</text>
+<ellipse cx="1127.5" cy="970.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="961.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-10</text>
+<text x="1127" y="999.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Xác nhận hóa đơn</text>
+<ellipse cx="1127.5" cy="1130.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="1121.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-11</text>
+<text x="1127" y="1159.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Xem hóa đơn</text>
+<ellipse cx="1127.5" cy="1290.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="1281.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-12</text>
+<text x="1127" y="1319.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Tra cứu thông minh</text>
+<ellipse cx="1127.5" cy="1450.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="1441.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-13</text>
+<text x="1127" y="1479.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Lịch sử đơn giá</text>
+<ellipse cx="1127.5" cy="1610.0" rx="392.5" ry="60.0" fill="white" stroke="#26658d" stroke-width="3"/>
+<text x="1127" y="1601.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">UC-14</text>
+<text x="1127" y="1639.88" text-anchor="middle" font-family="Segoe UI" font-size="34" fill="#172b3a">Thống kê cá nhân</text>
+</svg>

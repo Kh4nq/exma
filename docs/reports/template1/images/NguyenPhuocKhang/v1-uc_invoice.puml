@@ -1,0 +1,29 @@
+@startuml
+left to right direction
+skinparam defaultFontName Segoe UI
+skinparam shadowing false
+actor "Chủ hóa đơn" as P
+actor "Người có quyền xem" as V
+rectangle "ExMa – Hóa đơn và tra cứu" {
+  usecase "UC-05\nNhập hóa đơn thủ công" as U5
+  usecase "UC-06\nQuét và kiểm tra hóa đơn bằng OCR" as U6
+  usecase "UC-07\nKiểm tra phân loại hàng hóa" as U7
+  usecase "UC-08\nGán người thụ hưởng và xem phân bổ" as U8
+  usecase "UC-09\nChọn gợi ý người thụ hưởng" as U9
+  usecase "UC-10\nXem lại và xác nhận hóa đơn" as U10
+  usecase "UC-11\nXem danh sách và chi tiết hóa đơn" as U11
+  usecase "UC-12\nTra cứu thông minh lịch sử mua sắm" as U12
+  usecase "UC-13\nĐối chiếu lần mua và lịch sử đơn giá" as U13
+  usecase "UC-14\nXem thống kê chi tiêu cá nhân" as U14
+}
+P -- U5
+P -- U6
+P -- U7
+P -- U8
+P -- U9
+P -- U10
+V -- U11
+V -- U12
+V -- U13
+V -- U14
+@enduml
