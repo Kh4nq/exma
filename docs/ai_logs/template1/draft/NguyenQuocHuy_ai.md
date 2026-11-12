@@ -21,9 +21,9 @@
 
 ## Minh chứng
 
-- [Minh chứng 1: Tư vấn thanh điều hướng](<../../evidence/NguyenQuocHuy/1.png>)
-- [Minh chứng 2: Phản biện hướng điều hướng và phong cách](<../../evidence/NguyenQuocHuy/2.png>)
-- [Minh chứng 3: Chốt design direction](<../../evidence/NguyenQuocHuy/3.png>)
-- [Minh chứng 4: Cấu trúc Activity và Top App Bar](<../../evidence/NguyenQuocHuy/4.png>)
-- [Minh chứng 5: Bản lưu nhật ký trò chuyện](<../../evidence/NguyenQuocHuy/chat_history.md>)
+- [Minh chứng 1: Tư vấn thanh điều hướng](<../evidence/NguyenQuocHuy/1.png>)
+- [Minh chứng 2: Phản biện hướng điều hướng và phong cách](<../evidence/NguyenQuocHuy/2.png>)
+- [Minh chứng 3: Chốt design direction](<../evidence/NguyenQuocHuy/3.png>)
+- [Minh chứng 4: Cấu trúc Activity và Top App Bar](<../evidence/NguyenQuocHuy/4.png>)
+- [Minh chứng 5: Bản lưu nhật ký trò chuyện](<../evidence/NguyenQuocHuy/chat_history.md>)
 
