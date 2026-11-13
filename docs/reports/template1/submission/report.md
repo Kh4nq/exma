@@ -20,17 +20,9 @@ td:first-child { overflow-wrap: normal; word-break: normal; min-width: 54pt; }
 
 # ExMa – Expense Management
 
-Tài liệu xác định phạm vi và hành vi MVP để làm cơ sở thiết kế, cài đặt và kiểm thử. Nội dung gồm yêu cầu, quy tắc tài chính, quyền truy cập, mô hình và đặc tả Use Case, cùng Prototype minh họa. Chuyển tiền diễn ra ngoài ExMa; báo chuyển chưa giảm nghĩa vụ. Trong MVP, khoản chuyển được khấu trừ khi bên nhận xác nhận đủ; phần nghĩa vụ triệt tiêu do bù trừ được hoàn tất riêng, không tạo sự kiện nhận tiền giả.
+Báo cáo trình bày yêu cầu của ExMa, từ quản lý hóa đơn và chia chi phí đến theo dõi công nợ. Các yêu cầu chức năng, quy tắc nghiệp vụ và Use Case là cơ sở cho thiết kế, cài đặt và kiểm thử. Phần prototype minh họa các luồng sử dụng chính.
 
-Cơ sở nghiệp vụ là ExMa Project Proposal và các quy tắc nghiệp vụ thống nhất. Các chính sách thiết kế MVP được nêu rõ trong tài liệu để phân biệt với ràng buộc chính thức. Các hình Prototype là thiết kế, không phải báo cáo kết quả triển khai hoặc kiểm thử.
-
-## Phiên bản thiết kế đối chiếu
-
-Đối chiếu ngày 13/11/2026 với Figma concept A. Mã UI nhận diện ảnh trong báo cáo; node Figma nhận diện khung gốc. Các kết quả dưới đây là hành vi thiết kế để nghiệm thu, chưa phải kiểm thử ứng dụng hoặc backend.
-
-[Mở file Figma](https://www.figma.com/design/gqBqlf3korF52A58nUjxSx) · [Prototype từ Trang chủ](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=102-6084&starting-point-node-id=102%3A6084) · [Prototype từ Đăng nhập](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=102-6003)
-
-**Ranh giới bàn giao.** Chương 3–4 đặc tả MVP. Các luồng tài chính mở rộng được đặc tả riêng tại mục 4.5 và nhận diện bằng tiền tố MR; chúng có khung minh họa trong Figma nhưng không dùng để suy rộng tiêu chí MVP. Đăng nhập/đăng ký bằng email có bước mã sáu số theo thiết kế hiện hành. Google và khôi phục mật khẩu là nhánh mở rộng. Kho khách giữ riêng theo GT-04.
+Nội dung được xây dựng từ đề xuất dự án ExMa và các quy tắc nghiệp vụ của nhóm.
 
 # 1. Bảng đánh giá thành viên {#chuong-1}
 
@@ -47,35 +39,35 @@ MSSV, họ tên và mức đóng góp dưới đây theo bảng đánh giá tron
 
 **Bối cảnh và vấn đề**
 
-Trong sinh hoạt cá nhân, thông tin mua sắm thường nằm rải rác trên hóa đơn giấy, ảnh chụp và tin nhắn. Người mua khó nhớ đã mua mặt hàng nào, tại đâu, vào ngày nào và với đơn giá bao nhiêu. Việc tìm lại tên viết khác nhau hoặc không dấu làm lịch sử mua sắm càng khó tra cứu. Một sổ ghi tổng tiền đơn thuần chưa cho phép đối chiếu về từng món và hóa đơn nguồn.
+Hóa đơn giấy, ảnh chụp và tin nhắn mua sắm thường nằm ở nhiều nơi. Khi cần xem lại, người dùng khó nhớ đã mua món gì, ở đâu và giá bao nhiêu. Tên mặt hàng viết khác nhau hoặc thiếu dấu cũng khiến việc tìm kiếm mất thời gian. Ghi tổng tiền của mỗi lần mua chưa đủ để tra lại từng món.
 
-Khi đi du lịch, ở chung hoặc ăn uống theo nhóm, một người thường ứng tiền cho nhiều món nhưng mỗi món có thể được sử dụng bởi những người khác nhau. Người ứng tiền không phải lúc nào cũng nhớ đủ người hưởng. Cộng lại theo trí nhớ dễ bỏ sót, chia sai và tạo tranh luận. Nếu các thành viên ứng tiền qua nhiều lần mua, thanh toán từng cặp còn tạo nhiều lượt chuyển không cần thiết. Thông báo đã chuyển cũng chưa đủ chứng minh bên nhận thực sự nhận tiền.
+Khi đi du lịch, ở chung hoặc ăn uống theo nhóm, một người thường ứng tiền cho nhiều món nhưng mỗi món lại có những người dùng khác nhau. Người ứng có thể không nhớ hết ai đã dùng món nào. Chia tiền theo trí nhớ dễ bỏ sót hoặc tính sai. Khi nhiều người ứng tiền qua nhiều lần mua, thanh toán từng cặp còn làm tăng số lượt chuyển. Hai bên cũng cần phân biệt việc báo đã chuyển với việc người nhận xác nhận đã nhận tiền.
 
 **Mục tiêu và giải pháp**
 
 ExMa – Expense Management là ứng dụng Android giúp quản lý hóa đơn và chi tiêu cá nhân, tra cứu lịch sử mua sắm, chia chi phí theo từng dòng hàng và đối soát công nợ giữa những người liên quan. Người dùng có thể tạo hóa đơn cá nhân trước, không cần tạo nhóm. Khi có nhu cầu cộng tác, hóa đơn được gắn nhóm phù hợp hoặc chia trực tiếp cho các tài khoản đã định danh.
 
-Hóa đơn được nhập tay hoặc nhận dạng bằng Google ML Kit trên thiết bị. Bộ quy tắc, biểu thức chính quy và heuristic tách kết quả thành tên hàng, đơn giá và số lượng. Người dùng luôn kiểm tra, sửa và xác nhận dữ liệu. Phân loại mặt hàng dùng từ khóa; gợi ý người hưởng dựa vào lịch sử cục bộ. Nếu cần, thành viên nhóm khai phần sử dụng để chủ duyệt trước khi hóa đơn được xác nhận chính thức.
+Người dùng nhập hóa đơn bằng tay hoặc quét ảnh bằng Google ML Kit trên thiết bị. Kết quả nhận dạng được tách thành tên hàng, đơn giá và số lượng để người dùng kiểm tra, sửa rồi xác nhận. Ứng dụng đề xuất phân loại theo từ khóa và gợi ý người hưởng từ lịch sử chia trước đó. Với hóa đơn nhóm, thành viên có thể khai món đã dùng để chủ hóa đơn duyệt.
 
-Từ các phần hưởng đã được xác nhận, hệ thống tính nghĩa vụ còn lại, hỗ trợ bù trừ theo nhóm nhằm giảm số lần chuyển nhưng bảo toàn số dư. ExMa cung cấp thông tin tài khoản, QR và điều hướng mở ứng dụng ngân hàng; người dùng tự thực hiện chuyển tiền bên ngoài. Báo chuyển chưa giảm khoản phải trả; xác nhận thực nhận đủ mới hoàn tất khoản chuyển và khấu trừ nghĩa vụ còn lại. Khoản nguồn đã đưa vào đợt không bị đòi song song; nếu nghĩa vụ ròng triệt tiêu, phần bù trừ có thể hoàn tất mà không tạo sự kiện nhận tiền giả. ExMa không giữ tiền, không chuyển tiền và không hoạt động như ví điện tử.
+Sau khi hóa đơn được xác nhận, ExMa tính khoản mỗi người cần trả hoặc được nhận. Người dùng chọn các hóa đơn để xem phương án bù trừ, giảm số lượt chuyển mà vẫn bảo toàn số dư. Tiền được chuyển qua ngân hàng bên ngoài ExMa. Báo đã chuyển chỉ tạo yêu cầu đối chiếu; bên nhận xác nhận đủ mới khấu trừ khoản phải trả. Phần nghĩa vụ triệt tiêu do bù trừ được ghi riêng. Mỗi nguồn chỉ thuộc một đợt đang có hiệu lực để tránh đòi trùng.
 
 **Phạm vi và người dùng**
 
-Đối tượng chính là cá nhân muốn lưu và tra cứu hóa đơn, bạn bè đi chung, người ở chung hoặc nhóm sinh hoạt có nhiều khoản ứng hộ. MVP gồm chế độ khách cục bộ; tài khoản và đồng bộ; nhập/quét, phân loại và xác nhận hóa đơn; chia món; nhóm và duyệt phần sử dụng; tra cứu gần đúng, bộ lọc và lịch sử đơn giá; thống kê tháng/phân loại; tất toán; báo chuyển, xác nhận nhận đủ và thông báo nghiệp vụ.
+ExMa hướng đến người muốn quản lý chi tiêu cá nhân, nhóm bạn đi chung và những người sống chung có nhiều khoản ứng hộ. MVP gồm kho khách cục bộ; đăng ký, đăng nhập bằng email và mã sáu số; đồng bộ tài khoản; nhập hoặc quét hóa đơn; chia món và duyệt phần dùng; tra cứu lịch sử giá; thống kê chi tiêu; tất toán và thông báo. Bỏ, khôi phục nháp và hủy hóa đơn có điều kiện cũng thuộc MVP.
 
-Phạm vi chưa gồm ngân sách phức tạp, đầu tư, tài sản thật, đa tiền tệ, chatbot, LLM hoặc OCR đám mây. Các quy trình sửa nghĩa vụ sau xác nhận, hoàn tiền, nhận một phần, khôi phục mật khẩu, chuyển kho khách sang tài khoản và quản lý Thùng rác nâng cao ngoài luồng bỏ/khôi phục nháp cơ bản không thuộc MVP được đặc tả. Các chính sách thiết kế đã xác nhận sử dụng được phân biệt với ràng buộc đã có trong Proposal ở Chương 3.
+Mục 4.5 trình bày các luồng mở rộng, gồm Google, khôi phục mật khẩu, đổi người ứng, điều chỉnh sau xác nhận, nhận một phần và hủy có khoản hoàn. Kho khách giữ riêng theo GT-04. Ngân sách nâng cao, đầu tư, đa tiền tệ, ví điện tử và OCR đám mây nằm ngoài phạm vi đồ án.
 
 **Môi trường và ràng buộc**
 
-Ứng dụng được phát triển bằng Flutter/Dart, bàn giao và kiểm thử mục tiêu trên Android 8.0 trở lên. Chế độ khách lưu tại máy; OCR chạy trên thiết bị và không cần tải ảnh lên dịch vụ AI bên ngoài. Camera lấy nét tự động được khuyến nghị; Proposal khuyến nghị camera từ 8 MP, RAM từ 3 GB và khoảng 150 MB dung lượng trống, không coi các cấu hình khuyến nghị là bảo đảm độ chính xác OCR.
+Ứng dụng dùng Flutter/Dart, chạy trên Android 8.0 trở lên. Khách lưu dữ liệu tại máy; OCR được xử lý trên thiết bị. Cấu hình khuyến nghị trong đề xuất gồm camera lấy nét tự động từ 8 MP, RAM từ 3 GB và khoảng 150 MB dung lượng trống.
 
-Backend dùng Python/FastAPI, PostgreSQL, REST API qua HTTPS với JWT, đóng gói Docker trên Linux. Firebase Cloud Messaging chuyển thông báo đẩy. Chức năng tài khoản, nhóm và đồng bộ cần kết nối mạng; khách và OCR tại máy có thể dùng ngoại tuyến. Quy mô phát triển là bốn thành viên trong khoảng tám tuần. Triển khai cần có sao lưu, thử khôi phục và log cơ bản; các mục tiêu định lượng vận hành phải được xác định qua thiết kế và đo thử, không suy ra từ Prototype.
+Backend dùng FastAPI và PostgreSQL, cung cấp REST API qua HTTPS, xác thực bằng JWT và đóng gói Docker trên Linux. Firebase Cloud Messaging gửi thông báo đẩy. Tài khoản, nhóm và đồng bộ cần mạng; kho khách và OCR có thể dùng ngoại tuyến. Nhóm có bốn thành viên, thời gian thực hiện khoảng tám tuần. Yêu cầu triển khai gồm sao lưu dữ liệu, thử phục hồi và ghi log lỗi.
 
 # 3. Tổng quan yêu cầu {#chuong-3}
 
 ## 3.1. Danh sách các stakeholder
 
-Stakeholder là bên có lợi ích hoặc trách nhiệm đối với sản phẩm. Actor là vai trực tiếp tương tác trong một Use Case; không phải mọi stakeholder đều là actor.
+Stakeholder là bên có quyền lợi hoặc trách nhiệm với sản phẩm. Actor là vai trực tiếp thực hiện một công việc trong hệ thống.
 
 | STT | Stakeholder | Vai trò và quyền lợi |
 | --- | --- | --- |
@@ -115,18 +107,18 @@ Hình 3.1. Ranh giới ExMa và các bên tương tác.
 
 | Mã và quy tắc | Điều kiện, hành vi và căn cứ |
 | --- | --- |
-| BR-01 — Vòng đời hóa đơn | Hóa đơn bắt đầu Chưa xác nhận; nhập/rà soát → chọn phạm vi → gán hoặc thu thập phần sử dụng → chủ duyệt → kiểm tra tổng → chủ xác nhận → ghi nghĩa vụ → đủ điều kiện tất toán. Chủ tự gán đủ có thể xác nhận ngay, không bắt buộc chờ nhóm. Phần Chờ duyệt không tạo nợ. Gửi bản đã xác nhận chỉ là chia sẻ xem, không mở lại khai phần.<br>Căn cứ: Proposal và quy tắc nghiệp vụ thống nhất. |
-| BR-02 — Chia tiền theo dòng | Chỉ dùng VND nguyên. Thành tiền = đơn giá × số lượng, phải nguyên VND. Mỗi dòng lưu đơn vị bên cạnh đơn giá; tra cứu chỉ so sánh giá cùng đơn vị hoặc hiển thị riêng nếu khác đơn vị. Mỗi dòng có tập ID người hưởng không trùng; chia đều bằng thương nguyên, phần dư 1đ lần lượt theo ID tăng dần ổn định. Tổng phần hưởng bằng thành tiền; phần chủ tự dùng không tạo tự nợ. Chia tỷ lệ/chiết khấu phức tạp ngoài MVP.<br>Căn cứ: Proposal và quy tắc nghiệp vụ thống nhất. |
+| BR-01 — Vòng đời hóa đơn | Hóa đơn bắt đầu Chưa xác nhận; nhập/rà soát → chọn phạm vi → gán hoặc thu thập phần sử dụng → chủ duyệt → kiểm tra tổng → chủ xác nhận → ghi nghĩa vụ → đủ điều kiện tất toán. Chủ tự gán đủ có thể xác nhận ngay, không bắt buộc chờ nhóm. Phần Chờ duyệt không tạo nợ. Gửi bản đã xác nhận chỉ là chia sẻ xem, không mở lại khai phần. |
+| BR-02 — Chia tiền theo dòng | Chỉ dùng VND nguyên. Thành tiền = đơn giá × số lượng, phải nguyên VND. Mỗi dòng lưu đơn vị bên cạnh đơn giá; tra cứu chỉ so sánh giá cùng đơn vị hoặc hiển thị riêng nếu khác đơn vị. Mỗi dòng có tập ID người hưởng không trùng; chia đều bằng thương nguyên, phần dư 1đ lần lượt theo ID tăng dần ổn định. Tổng phần hưởng bằng thành tiền; phần chủ tự dùng không tạo tự nợ. Chia tỷ lệ/chiết khấu phức tạp ngoài MVP. |
 | BR-03 — Khóa tài chính và hủy có điều kiện | Chủ được sửa nội dung trước xác nhận. Sau xác nhận, MVP khóa sửa giá, số lượng, người ứng và phần hưởng, nhưng cho chủ hủy hóa đơn nhập nhầm theo UC-21 nếu chưa từng là nguồn của đợt đã phát hành và chưa có báo chuyển chờ hoặc thực nhận. Hủy giữ bản gốc, lý do, người/thời điểm, vô hiệu nghĩa vụ và loại phần hưởng khỏi thống kê hiệu lực; chỉ thực hiện một lần theo ngày mua của nguồn. Điều chỉnh tài chính hoặc hủy có khoản hoàn theo MR-01. |
-| BR-04 — Nghĩa vụ còn lại và bù trừ | Chỉ dùng hóa đơn xác nhận còn hiệu lực và trừ khoản bên nhận đã xác nhận nhận đủ. Trên nguồn chọn, số dư của người i bằng tiền ứng trừ phần dùng, cộng đã trả và trừ đã nhận theo sổ nguồn. Bù trừ xác định nghĩa vụ ròng, bảo toàn số dư, giảm số lần chuyển và không tạo quyền đòi song song khoản nguồn đã đưa vào đợt. Không dùng trùng nguồn trong đợt khác. Nếu mọi nghĩa vụ ròng triệt tiêu, có thể hoàn tất do bù trừ mà không tạo khoản chuyển hay sự kiện nhận tiền giả; không cam kết cực tiểu toàn cục về số lần chuyển.<br>Căn cứ: Proposal và quy tắc nghiệp vụ thống nhất. |
-| BR-05 — Phát hành phương án | Chính sách thiết kế MVP: chỉ chủ nhóm phát hành phương án nhóm; theo cặp, một bên liên quan được phát hành sau xem trước; không chờ mọi bên đồng ý. Người liên quan xem khoản/nguồn trong quyền. Phát hành giữ chỗ nghĩa vụ và không phải chuyển tiền hay xác nhận đã thanh toán.<br>Căn cứ: Chính sách thiết kế GT-01 đã được người phụ trách tài liệu xác nhận sử dụng. |
-| BR-06 — Báo chuyển và nhận đủ | ExMa không chuyển/giữ tiền. Bên trả báo đã chuyển đủ chỉ tạo Chờ xác nhận, chưa giảm khoản phải trả. Bên nhận kiểm tra thực nhận ngoài ứng dụng và xác nhận đủ mới hoàn tất khoản chuyển, khấu trừ nghĩa vụ còn lại đúng một lần. Cần đối chiếu không khấu trừ. MVP không nhận một phần/nhận vượt. Hoàn tất do triệt tiêu bù trừ không được ghi thành sự kiện nhận tiền.<br>Căn cứ: Proposal và quy tắc nghiệp vụ thống nhất. |
-| BR-07 — Tài khoản và quyền | Email/mật khẩu và JWT là hướng xác thực cốt lõi. Khách có kho cục bộ riêng; nhóm/đồng bộ cần tài khoản. Chủ nhóm quản lý nhóm/thành viên theo chính sách tối thiểu; chủ hóa đơn quản lý khai/duyệt. Chỉ người có quyền xem được dữ liệu liên quan; chủ thông tin nhận được sửa, bên trả liên quan chỉ đọc/sao chép.<br>Căn cứ: Proposal và quy tắc nghiệp vụ thống nhất. |
-| BR-08 — Thông minh và nền tảng | OCR bằng ML Kit on-device; regex/heuristic tách dòng; người dùng rà/sửa trước xác nhận. Phân loại bằng từ khóa, gợi ý người hưởng từ lịch sử cục bộ. Tra cứu chuẩn hóa tên/khớp gần/xếp hạng, có lọc/lịch sử giá; thống kê, thông báo, tài khoản/QR/mở ngân hàng trong phạm vi. Flutter Android, FastAPI/PostgreSQL/HTTPS/JWT/FCM theo Proposal; không LLM/OCR cloud/ví điện tử.<br>Căn cứ: Proposal và quy tắc nghiệp vụ thống nhất. |
+| BR-04 — Nghĩa vụ còn lại và bù trừ | Chỉ dùng hóa đơn xác nhận còn hiệu lực và trừ khoản bên nhận đã xác nhận nhận đủ. Trên nguồn chọn, số dư của người i bằng tiền ứng trừ phần dùng, cộng đã trả và trừ đã nhận theo sổ nguồn. Bù trừ xác định nghĩa vụ ròng, bảo toàn số dư, giảm số lần chuyển và không tạo quyền đòi song song khoản nguồn đã đưa vào đợt. Không dùng trùng nguồn trong đợt khác. Nếu mọi nghĩa vụ ròng triệt tiêu, có thể hoàn tất do bù trừ mà không tạo khoản chuyển hay sự kiện nhận tiền giả; không cam kết cực tiểu toàn cục về số lần chuyển. |
+| BR-05 — Phát hành phương án | Chính sách thiết kế MVP: chỉ chủ nhóm phát hành phương án nhóm; theo cặp, một bên liên quan được phát hành sau xem trước; không chờ mọi bên đồng ý. Người liên quan xem khoản/nguồn trong quyền. Phát hành giữ chỗ nghĩa vụ và không phải chuyển tiền hay xác nhận đã thanh toán. |
+| BR-06 — Báo chuyển và nhận đủ | ExMa không chuyển/giữ tiền. Bên trả báo đã chuyển đủ chỉ tạo Chờ xác nhận, chưa giảm khoản phải trả. Bên nhận kiểm tra thực nhận ngoài ứng dụng và xác nhận đủ mới hoàn tất khoản chuyển, khấu trừ nghĩa vụ còn lại đúng một lần. Cần đối chiếu không khấu trừ. MVP không nhận một phần/nhận vượt. Hoàn tất do triệt tiêu bù trừ không được ghi thành sự kiện nhận tiền. |
+| BR-07 — Tài khoản và quyền | Email/mật khẩu và JWT là hướng xác thực cốt lõi. Khách có kho cục bộ riêng; nhóm/đồng bộ cần tài khoản. Chủ nhóm quản lý nhóm/thành viên theo chính sách tối thiểu; chủ hóa đơn quản lý khai/duyệt. Chỉ người có quyền xem được dữ liệu liên quan; chủ thông tin nhận được sửa, bên trả liên quan chỉ đọc/sao chép. |
+| BR-08 — Thông minh và nền tảng | OCR bằng ML Kit on-device; regex/heuristic tách dòng; người dùng rà/sửa trước xác nhận. Phân loại bằng từ khóa, gợi ý người hưởng từ lịch sử cục bộ. Tra cứu chuẩn hóa tên/khớp gần/xếp hạng, có lọc/lịch sử giá; thống kê, thông báo, tài khoản/QR/mở ngân hàng trong phạm vi. Flutter Android, FastAPI/PostgreSQL/HTTPS/JWT/FCM theo Proposal; không LLM/OCR cloud/ví điện tử. |
 
 **Chính sách thiết kế MVP**
 
-Các phương án GT-01–GT-10 là chính sách của bản đặc tả này. Bản đối chiếu ngày 13/11 bổ sung mã email và phân biệt các luồng mở rộng theo mục 4.5. Các thông số chưa xác định, như TTL cụ thể, ngưỡng hiệu năng hay RPO/RTO, vẫn thuộc thiết kế triển khai; không được coi là SLA hoặc số liệu đã đo.
+GT-01–GT-10 quy định cách xử lý phiên, dữ liệu khách, thống kê và tất toán. Các thông số còn cần thống nhất được liệt kê tại mục 4.5.3.
 
 | Mã | Lựa chọn thiết kế |
 | --- | --- |
@@ -135,7 +127,7 @@ Các phương án GT-01–GT-10 là chính sách của bản đặc tả này. B
 | GT-03 — Định danh và thành viên | Trong tài khoản, chia trực tiếp dùng tài khoản đã định danh; trong khách dùng ID cục bộ ổn định. Chủ nhóm mời tài khoản qua email; người được mời chấp nhận mới thành thành viên. Chỉ chủ sửa tên/mô tả, mời người và phát hành nhóm. Rời/gỡ/bàn giao/lưu trữ nhóm ngoài MVP. |
 | GT-04 — Kho khách và đồng bộ | Kho khách giữ riêng, không tự chuyển sang tài khoản. MVP ghi dữ liệu tài khoản khi có mạng; xung đột phải tải lại/rà soát, không ghi đè cuối cùng cho dữ liệu tài chính. |
 | GT-05 — Phiên và mật khẩu | Mật khẩu tối thiểu 8 ký tự; băm mật khẩu tại máy chủ, JWT có hạn dùng theo cấu hình triển khai. Phiên hết hạn đăng nhập lại; đăng xuất xóa phiên tại thiết bị. Không cam kết thu hồi mọi JWT từ xa; xác minh email sáu số trong luồng email; Google SSO/reset thuộc mở rộng MR-06. |
-| GT-06 — Điều kiện nhận đủ | Chỉ bên nhận xác nhận khoản đã có báo chuyển, kể cả đang Cần đối chiếu. Bên trả kiểm tra rồi báo lại nếu cần; không cho thu hồi báo hoặc đảo nhận đủ sau commit trong MVP. |
+| GT-06 — Điều kiện nhận đủ | Chỉ bên nhận xác nhận khoản đã có báo chuyển, kể cả đang Cần đối chiếu. Bên trả kiểm tra rồi báo lại nếu cần; không cho thu hồi báo hoặc đảo nhận đủ sau khi ghi nhận trong MVP. |
 | GT-07 — Tra cứu và số lượng | Ngưỡng khớp gần là tham số cấu hình, hòa điểm theo ngày mua mới hơn rồi ID; phải đánh giá trên tập mẫu. Số lượng là số thập phân dương có biểu diễn chính xác, chỉ chấp nhận khi tích với đơn giá nguyên cho ra nguyên VND; không dùng số thực nhị phân cho tiền. |
 | GT-08 — Ảnh và thông tin nhận | MVP đồng bộ dữ liệu cấu trúc hóa đơn; ảnh hóa đơn gốc ở thiết bị. Ảnh QR nhận tiền là tài nguyên chủ động cung cấp để bên trả liên quan đọc theo quyền, không là ảnh hóa đơn gửi cho OCR cloud và không xác thực giao dịch ngân hàng. |
 | GT-09 — Mục tiêu đo và vận hành | OCR vài giây là định hướng Proposal; tập mẫu, thiết bị, ngưỡng thời gian, độ chính xác, retention, RPO/RTO chưa được chốt thành SLA. Sao lưu và thử khôi phục vẫn là yêu cầu triển khai; kết quả đo phải được ghi riêng. |
@@ -143,7 +135,7 @@ Các phương án GT-01–GT-10 là chính sách của bản đặc tả này. B
 
 **Danh sách yêu cầu chức năng**
 
-Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát được. FR-001–FR-043 và FR-045–FR-047 là nghĩa vụ MVP trong phạm vi đã mô tả; FR-044 là khả năng tùy chọn gợi ý mặt hàng thường mua theo Proposal, không phải điều kiện nghiệm thu bắt buộc. Tiêu chí dưới đây là cơ sở kiểm thử, không phải kết quả kiểm thử ứng dụng.
+Mỗi yêu cầu có điều kiện áp dụng, tiêu chí kiểm chứng và Use Case liên quan. FR-001–FR-043 cùng FR-045–FR-047 thuộc MVP. FR-044 là gợi ý mặt hàng thường mua, được xem xét triển khai khi phù hợp.
 
 **Truy cập**
 
@@ -167,7 +159,7 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 | FR-011 | Hệ thống đề xuất phân loại mặt hàng bằng từ khóa và cho chủ điều chỉnh trước xác nhận.<br>Điều kiện: Dòng hàng có tên. | Tên có từ khóa cho ra phân loại theo bộ quy tắc; không khớp thì Chưa phân loại; lựa chọn thủ công được giữ. | UC-04 |
 | FR-012 | Hệ thống cho chọn một hoặc nhiều người hưởng cho từng dòng và chia đều theo VND nguyên.<br>Điều kiện: Chủ hóa đơn; tập người hưởng hợp lệ, không rỗng. | 100.000đ chia ba cho kết quả 33.334/33.333/33.333 theo ID tăng dần; tổng luôn bằng 100.000đ và không tự nợ. | UC-04, UC-12 |
 | FR-013 | Hệ thống gợi ý người hưởng từ lịch sử chia đã xác nhận trên thiết bị và chỉ áp dụng khi chủ chọn.<br>Điều kiện: Có lịch sử phù hợp trong quyền. | Không có lịch sử thì không gợi ý; không đưa người ngoài phạm vi nhóm; gợi ý không tự thay phần đã gán. | UC-04 |
-| FR-014 | Hệ thống cho chủ xem lại, kiểm tra phân bổ và xác nhận hóa đơn chính thức một lần.<br>Điều kiện: Có ít nhất một dòng hợp lệ, đủ người hưởng; không còn đề nghị chờ duyệt hoặc yêu cầu khai chưa xử lý. | Hóa đơn rỗng không được xác nhận. Chỉ sau commit mới chuyển Đã xác nhận và tạo nghĩa vụ; gửi lặp không tạo lại nợ; lỗi không để hóa đơn xác nhận dở dang. | UC-04 |
+| FR-014 | Hệ thống cho chủ xem lại, kiểm tra phân bổ và xác nhận hóa đơn chính thức một lần.<br>Điều kiện: Có ít nhất một dòng hợp lệ, đủ người hưởng; không còn đề nghị chờ duyệt hoặc yêu cầu khai chưa xử lý. | Hóa đơn rỗng không được xác nhận. Chỉ sau khi ghi nhận mới chuyển Đã xác nhận và tạo nghĩa vụ; gửi lặp không tạo lại nợ; lỗi không để hóa đơn xác nhận dở dang. | UC-04 |
 | FR-015 | Sau xác nhận, hệ thống khóa sửa tài chính tại chỗ và chỉ cho hủy có điều kiện theo FR-046/FR-047. | Hóa đơn Đã hủy chỉ đọc lịch sử, không khôi phục thành nghĩa vụ; thành viên thường không được hủy; bản đã xác nhận không mở lại khai phần. | UC-04, UC-05, UC-10, UC-21 |
 | FR-016 | Hệ thống cung cấp kho, chi tiết hóa đơn và nguồn phân bổ trong phạm vi người dùng được xem.<br>Điều kiện: Kho khách tại máy hoặc tài khoản có quyền với hóa đơn. | Mở đúng hóa đơn, dòng, phân loại, phần hưởng và trạng thái; đoán ID ngoài quyền không trả dữ liệu. | UC-05 |
 | FR-017 | Hệ thống hỗ trợ lọc kho hóa đơn theo thời gian, phạm vi nhóm/người và trạng thái thanh toán được suy từ nghĩa vụ còn lại.<br>Điều kiện: Đang xem kho được cấp quyền. | Áp dụng/xóa lọc cho kết quả tương ứng; thiếu kết quả hiển thị rỗng; không đánh Đã thanh toán từ báo chuyển. | UC-05 |
@@ -191,7 +183,7 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 
 | Mã | Yêu cầu và điều kiện | Tiêu chí kiểm chứng | Use Case |
 | --- | --- | --- | --- |
-| FR-022 | Hệ thống cho tài khoản tạo nhóm bằng tên và mô tả, đồng thời trở thành chủ nhóm.<br>Điều kiện: Đã đăng nhập; tên nhóm hợp lệ. | Commit thành công tạo một nhóm và tư cách chủ; hủy trước commit không tạo nhóm; gửi lặp không tạo nhóm thứ hai. | UC-08 |
+| FR-022 | Hệ thống cho tài khoản tạo nhóm bằng tên và mô tả, đồng thời trở thành chủ nhóm.<br>Điều kiện: Đã đăng nhập; tên nhóm hợp lệ. | Ghi nhận thành công tạo một nhóm và tư cách chủ; hủy trước khi ghi nhận không tạo nhóm; gửi lặp không tạo nhóm thứ hai. | UC-08 |
 | FR-023 | Hệ thống hiển thị nhóm, thành viên và vai trò; chủ nhóm được sửa tên/mô tả và mời thêm tài khoản bằng email.<br>Điều kiện: Người xem là thành viên; người mời/sửa là chủ nhóm. | Thành viên thường không sửa/mời; lời mời không tự tạo thành viên; người được mời chấp nhận mới gia nhập theo chính sách thiết kế MVP. | UC-08, UC-09 |
 | FR-024 | Hệ thống cho chủ gửi yêu cầu khai phần đối với hóa đơn chưa xác nhận trong nhóm.<br>Điều kiện: Chủ có quyền nhóm; hóa đơn còn soạn, dòng hàng hợp lệ. | Tạo yêu cầu cho đúng thành viên; chưa tạo nợ; bản xác nhận chỉ chia sẻ xem và không mở vòng nhận phần mới. | UC-10 |
 | FR-025 | Hệ thống cho thành viên chọn các dòng đã sử dụng và gửi đề nghị cho chủ hóa đơn.<br>Điều kiện: Có yêu cầu khai phần còn hiệu lực; tài khoản là thành viên liên quan. | Gửi thành công tạo đề nghị Chờ duyệt; phần gửi không được tính vào nợ; hóa đơn đã xác nhận từ chối đề nghị muộn. | UC-11 |
@@ -210,7 +202,7 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 | --- | --- | --- | --- |
 | FR-029 | Hệ thống cho chọn các hóa đơn xác nhận đủ quyền để tính và xem trước tất toán theo hóa đơn/theo cặp.<br>Điều kiện: Các nguồn còn nghĩa vụ và chưa bị giữ chỗ trong đợt khác. | Loại nguồn chưa xác nhận/ngoài quyền/đã hết nợ; xem trước không ghi nhận nhận tiền hoặc khóa nguồn. | UC-14 |
 | FR-030 | Hệ thống bù trừ trên các nguồn được chọn của một nhóm và đề xuất các khoản chuyển bảo toàn số dư.<br>Điều kiện: Chủ nhóm chọn nguồn thuộc cùng nhóm. | Tổng số dư bằng 0; mỗi người trả/nhận đúng ròng; số lần chuyển không tăng so với danh sách nợ còn lại ban đầu; không tuyên bố cực tiểu toàn cục. | UC-14 |
-| FR-031 | Hệ thống cho phát hành một phương án đã rà soát và thông báo các bên liên quan.<br>Điều kiện: Chủ nhóm phát hành nhóm; một bên liên quan phát hành cặp. Nguồn/phiên bản không đổi; không cần mọi thành viên đồng ý trước. | Giữ chỗ nguồn và ghi phương án trong một commit; nếu còn khoản chuyển thì tạo khoản chưa trả, không ghi nhận tiền đã chuyển. Nếu triệt tiêu hết do bù trừ thì hoàn tất mà không tạo sự kiện nhận giả. | UC-14 |
+| FR-031 | Hệ thống cho phát hành một phương án đã rà soát và thông báo các bên liên quan.<br>Điều kiện: Chủ nhóm phát hành nhóm; một bên liên quan phát hành cặp. Nguồn/phiên bản không đổi; không cần mọi thành viên đồng ý trước. | Giữ chỗ nguồn và ghi phương án trong một ghi nhận; nếu còn khoản chuyển thì tạo khoản chưa trả, không ghi nhận tiền đã chuyển. Nếu triệt tiêu hết do bù trừ thì hoàn tất mà không tạo sự kiện nhận giả. | UC-14 |
 | FR-032 | Hệ thống chặn dùng trùng nghĩa vụ trong nhiều đợt và kiểm tra lại số dư tại thời điểm phát hành.<br>Điều kiện: Nguồn có thể đã thay đổi do thiết bị/đợt khác. | Hai yêu cầu đồng thời chỉ một giữ chỗ thành công; số dư cũ bị từ chối và yêu cầu xem trước lại; nguồn đã nhận đủ không tham gia lại. | UC-14, UC-18 |
 
 **Nhận tiền**
@@ -226,7 +218,7 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 | Mã | Yêu cầu và điều kiện | Tiêu chí kiểm chứng | Use Case |
 | --- | --- | --- | --- |
 | FR-036 | Hệ thống cho đúng bên phải trả báo đã chuyển toàn bộ giá trị một khoản đang mở.<br>Điều kiện: Có khoản đã phát hành; bên trả đã thực hiện chuyển ngoài ExMa. | Sau xác nhận báo trả, trạng thái Chờ xác nhận; không khấu trừ nợ; báo lặp trả lại cùng kết quả. | UC-17 |
-| FR-037 | Hệ thống cho bên nhận xác nhận đã nhận đủ giá trị khoản được báo chuyển.<br>Điều kiện: Đúng bên nhận; khoản chưa được ghi nhận đủ trước đó. | Một commit ghi sự kiện nhận và khấu trừ nghĩa vụ; khi mọi khoản trong đợt được xác nhận đủ thì đợt hoàn tất. | UC-18 |
+| FR-037 | Hệ thống cho bên nhận xác nhận đã nhận đủ giá trị khoản được báo chuyển.<br>Điều kiện: Đúng bên nhận; khoản chưa được ghi nhận đủ trước đó. | Một ghi nhận ghi sự kiện nhận và khấu trừ nghĩa vụ; khi mọi khoản trong đợt được xác nhận đủ thì đợt hoàn tất. | UC-18 |
 | FR-038 | Hệ thống cho bên nhận đánh dấu cần đối chiếu khi chưa nhận đủ hoặc chưa tìm thấy tiền.<br>Điều kiện: Khoản đang Chờ xác nhận; không có sự kiện nhận đủ. | Chuyển Cần đối chiếu, thông báo bên trả; số dư không giảm; không ghi nhận một phần/nhận vượt/đảo sự kiện nhận trong MVP. | UC-18 |
 | FR-039 | Hệ thống áp dụng mỗi xác nhận nhận đủ tối đa một lần với dấu vết và phiên bản giao dịch.<br>Điều kiện: Gửi lặp, timeout hoặc hai thiết bị cùng xác nhận. | Chỉ một sự kiện nhận hợp lệ cho khoản; gửi lại không giảm nợ hai lần; kết quả không rõ cho phép tải lại đối chiếu. | UC-17, UC-18 |
 
@@ -234,7 +226,7 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 
 | Mã | Yêu cầu và điều kiện | Tiêu chí kiểm chứng | Use Case |
 | --- | --- | --- | --- |
-| FR-040 | Hệ thống tạo thông báo cho yêu cầu khai phần, kết quả duyệt, xác nhận hoặc hủy hóa đơn, lời mời và khoản thanh toán liên quan.<br>Điều kiện: Một sự kiện hợp lệ đã commit; người nhận có quyền. | Thông báo tham chiếu đúng đối tượng; lỗi FCM không đảo giao dịch; không gửi dữ liệu nhạy cảm đầy đủ trong nội dung push. | UC-09, UC-10, UC-12, UC-14, UC-17, UC-18, UC-19 |
+| FR-040 | Hệ thống tạo thông báo cho yêu cầu khai phần, kết quả duyệt, xác nhận hoặc hủy hóa đơn, lời mời và khoản thanh toán liên quan.<br>Điều kiện: Một sự kiện hợp lệ đã được ghi nhận; người nhận có quyền. | Thông báo tham chiếu đúng đối tượng; lỗi FCM không đảo giao dịch; không gửi dữ liệu nhạy cảm đầy đủ trong nội dung push. | UC-09, UC-10, UC-12, UC-14, UC-17, UC-18, UC-19 |
 | FR-041 | Hệ thống cho xem danh sách và mở đối tượng từ thông báo sau khi kiểm tra lại quyền và trạng thái.<br>Điều kiện: Tài khoản đăng nhập; thông báo thuộc người đó. | Thông báo trễ/mất quyền không mở được dữ liệu; đánh dấu đọc không đồng nghĩa đã duyệt phần hoặc đã nhận tiền. | UC-19 |
 
 **Phân quyền**
@@ -271,20 +263,20 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 
 | Mã và miền | Yêu cầu | Kiểm chứng và căn cứ |
 | --- | --- | --- |
-| NFR-01 — Xác thực và đường truyền | API tài khoản dùng HTTPS và JWT; mật khẩu không lưu/ghi log ở dạng rõ. Phiên thiếu, không hợp lệ hoặc hết hạn phải bị từ chối. | Thử API có/không JWT, JWT hết hạn, đăng xuất và kiểm tra cấu hình HTTPS, dữ liệu mật khẩu/log.<br>Căn cứ: Proposal; cơ chế băm và vòng đời phiên là thiết kế bảo mật tối thiểu. |
-| NFR-02 — Phân quyền tài nguyên | Mỗi điểm vào phải kiểm tra quyền hiện hành đối với hóa đơn, nhóm, phần khai, khoản trả và thông tin nhận. Bên trả chỉ đọc dữ liệu nhận liên quan. | Chạy ma trận vai trò và thử truy cập trực tiếp ID/URL/API, kể cả sau khi quyền thay đổi.<br>Căn cứ: Proposal và BR-07. |
-| NFR-03 — Riêng tư trên thiết bị | ML Kit, tách OCR, phân loại và gợi ý lịch sử hoạt động tại thiết bị; không gửi ảnh hóa đơn tới AI đám mây. Kho khách tách khỏi tài khoản. | Theo dõi lưu lượng khi OCR, thử ngoại tuyến, đổi tài khoản và kiểm tra dữ liệu cục bộ.<br>Căn cứ: Proposal; thiết kế MVP chỉ đồng bộ dữ liệu cấu trúc, ảnh gốc giữ tại thiết bị. |
-| NFR-04 — Toàn vẹn số tiền | Giá trị tiền lưu và tính bằng số nguyên VND; tổng phân bổ bằng tổng dòng; không tự nợ; số dư toàn phạm vi bằng 0. | Ca chia có dư, nhiều dòng, số lượng thập phân hợp lệ, tự hưởng và bù trừ nợ chéo; từ chối tích ra phần lẻ VND.<br>Căn cứ: Proposal và BR-02/BR-04. |
-| NFR-05 — Nhất quán và gửi lặp | Xác nhận hóa đơn, hủy hóa đơn, phát hành đợt và nhận đủ phải có commit nguyên tử, kiểm tra phiên bản và định danh yêu cầu; không tác động tiền hai lần. | Double tap, retry sau timeout, hai thiết bị cùng ghi; kiểm tra số sự kiện nhận và số dư sau lỗi giả lập.<br>Căn cứ: BR-03/BR-06; chi tiết cơ chế thuộc thiết kế. |
-| NFR-06 — Tương thích Android | Bản bàn giao là ứng dụng Flutter trên Android 8.0 trở lên; backend FastAPI/PostgreSQL đóng gói Docker trên Linux. | Cài APK trên thiết bị Android mục tiêu, kiểm tra luồng chính; khởi động backend từ cấu hình Docker được bàn giao.<br>Căn cứ: Proposal. |
-| NFR-07 — Ngoại tuyến và mạng | Khách và OCR trên máy sử dụng được khi không có mạng; nhóm, tài khoản, đồng bộ, phát hành và xác nhận nhận yêu cầu dịch vụ trực tuyến. | Ngắt mạng tại từng điểm lưu; kiểm tra thông báo kết quả chưa rõ; không báo giao dịch máy chủ thành công khi chưa có xác nhận.<br>Căn cứ: Proposal; không cam kết ghi tài khoản ngoại tuyến trong MVP. |
-| NFR-08 — Hiệu năng và khả năng phản hồi | OCR hướng tới kết quả trong vài giây theo Proposal. Tìm kiếm và các thao tác dài phải báo đang xử lý, tránh gửi trùng và cho biết khi thất bại. | Đo thời gian OCR và tra cứu trên tập ảnh/lịch sử, thiết bị, điều kiện mạng được ghi rõ; báo phân vị và lỗi. Ngưỡng định lượng nghiệm thu cần xác nhận riêng.<br>Căn cứ: Proposal; không coi thời gian trên Prototype là số đo hay SLA. |
-| NFR-09 — Khả dụng và diễn giải trạng thái | Giao diện nêu rõ người ứng, người hưởng, tổng, trạng thái hóa đơn và khoản trả; lỗi gắn trường cần sửa; xem lại trước hành động tài chính. | Rà walkthrough khách/cá nhân/nhóm; kiểm tra hủy trước lưu và rời màn sau lưu; phân biệt Chờ xác nhận, Cần đối chiếu và Đã nhận đủ.<br>Căn cứ: BR-01/BR-03/BR-06 và yêu cầu rà soát trong Proposal. |
-| NFR-10 — Chất lượng xử lý thông minh | OCR có bước người kiểm tra; phân loại theo từ khóa, gợi ý theo lịch sử, tìm gần đúng có thứ tự tái lập khi dữ liệu và cấu hình không đổi. | Bộ mẫu có/không dấu, khoảng trắng, tên gần, sai OCR, không có lịch sử và đơn vị khác nhau; không tự gộp dữ liệu nguồn.<br>Căn cứ: Proposal; ngưỡng tương đồng và tiêu chuẩn tập mẫu thuộc cấu hình thiết kế. |
-| NFR-11 — Thông báo đáng tin cậy | FCM chỉ hỗ trợ chuyển thông báo; cơ sở dữ liệu nghiệp vụ là nguồn trạng thái. Push trễ/trùng/lỗi không đổi quyền hay ghi nhận tiền. | Giả lập mất/trùng push; tải lại danh sách; mở thông báo đã cũ; kiểm tra payload không chứa tài khoản đầy đủ hoặc ảnh hóa đơn.<br>Căn cứ: Proposal; nguyên tắc nhất quán suy ra từ BR-06/BR-07. |
-| NFR-12 — Sao lưu và khôi phục | Backend có sao lưu PostgreSQL và quy trình thử phục hồi; kế hoạch vận hành gồm sao lưu hằng ngày và bản sao ngoài máy chủ. | Tạo bản sao trong môi trường thử, phục hồi và so dữ liệu/sổ tài chính; ghi thời gian và lượng dữ liệu có thể mất. RPO/RTO/retention là mục tiêu vận hành cần duyệt.<br>Căn cứ: Proposal phần triển khai và dự toán; chưa phải bằng chứng sao lưu đã vận hành. |
-| NFR-13 — Vận hành và quan sát | Backend có kiểm tra tình trạng và log lỗi cơ bản, không ghi mật khẩu, JWT, ảnh hoặc số tài khoản đầy đủ vào log/push. | Kiểm tra khởi động, health, lỗi API và log khi nghiệp vụ thất bại; đối chiếu mã lỗi với yêu cầu để điều tra mà không lộ dữ liệu.<br>Căn cứ: Proposal; chi tiết che dữ liệu là thiết kế riêng tư tối thiểu. |
-| NFR-14 — Khả kiểm chứng và bảo trì | Các mô-đun hóa đơn, OCR, nhóm, tra cứu và tất toán có tiêu chí kiểm thử truy vết; quy tắc chia/khấu trừ/phiên bản được dùng thống nhất. | Kiểm thử unit/API/UI/integration các luồng rủi ro; truy từ yêu cầu đến UC và ca kiểm thử; thay cấu hình không làm mất dữ liệu cũ.<br>Căn cứ: Proposal kế hoạch phát triển và kiểm thử. |
+| NFR-01 — Xác thực và đường truyền | API tài khoản dùng HTTPS và JWT; mật khẩu không lưu/ghi log ở dạng rõ. Phiên thiếu, không hợp lệ hoặc hết hạn phải bị từ chối. | Thử API có/không JWT, JWT hết hạn, đăng xuất và kiểm tra cấu hình HTTPS, dữ liệu mật khẩu/log. |
+| NFR-02 — Phân quyền tài nguyên | Mỗi điểm vào phải kiểm tra quyền hiện hành đối với hóa đơn, nhóm, phần khai, khoản trả và thông tin nhận. Bên trả chỉ đọc dữ liệu nhận liên quan. | Chạy ma trận vai trò và thử truy cập trực tiếp ID/URL/API, kể cả sau khi quyền thay đổi. |
+| NFR-03 — Riêng tư trên thiết bị | ML Kit, tách OCR, phân loại và gợi ý lịch sử hoạt động tại thiết bị; không gửi ảnh hóa đơn tới AI đám mây. Kho khách tách khỏi tài khoản. | Theo dõi lưu lượng khi OCR, thử ngoại tuyến, đổi tài khoản và kiểm tra dữ liệu cục bộ. |
+| NFR-04 — Toàn vẹn số tiền | Giá trị tiền lưu và tính bằng số nguyên VND; tổng phân bổ bằng tổng dòng; không tự nợ; số dư toàn phạm vi bằng 0. | Ca chia có dư, nhiều dòng, số lượng thập phân hợp lệ, tự hưởng và bù trừ nợ chéo; từ chối tích ra phần lẻ VND. |
+| NFR-05 — Nhất quán và gửi lặp | Xác nhận hóa đơn, hủy hóa đơn, phát hành đợt và nhận đủ phải có ghi nhận nguyên tử, kiểm tra phiên bản và định danh yêu cầu; không tác động tiền hai lần. | Nhấn liên tiếp, gửi lại sau khi hết thời gian chờ, hai thiết bị cùng ghi; kiểm tra số sự kiện nhận và số dư sau lỗi giả lập. |
+| NFR-06 — Tương thích Android | Bản bàn giao là ứng dụng Flutter trên Android 8.0 trở lên; backend FastAPI/PostgreSQL đóng gói Docker trên Linux. | Cài APK trên thiết bị Android mục tiêu, kiểm tra luồng chính; khởi động backend từ cấu hình Docker được bàn giao. |
+| NFR-07 — Ngoại tuyến và mạng | Khách và OCR trên máy sử dụng được khi không có mạng; nhóm, tài khoản, đồng bộ, phát hành và xác nhận nhận yêu cầu dịch vụ trực tuyến. | Ngắt mạng tại từng điểm lưu; kiểm tra thông báo kết quả chưa rõ; không báo giao dịch máy chủ thành công khi chưa có xác nhận. |
+| NFR-08 — Hiệu năng và khả năng phản hồi | OCR hướng tới kết quả trong vài giây theo Proposal. Tìm kiếm và các thao tác dài phải báo đang xử lý, tránh gửi trùng và cho biết khi thất bại. | Đo thời gian OCR và tra cứu trên tập ảnh/lịch sử, thiết bị, điều kiện mạng được ghi rõ; báo phân vị và lỗi. Ngưỡng định lượng nghiệm thu cần xác nhận riêng. |
+| NFR-09 — Khả dụng và diễn giải trạng thái | Giao diện nêu rõ người ứng, người hưởng, tổng, trạng thái hóa đơn và khoản trả; lỗi gắn trường cần sửa; xem lại trước hành động tài chính. | Rà các bước sử dụng khách/cá nhân/nhóm; kiểm tra hủy trước lưu và rời màn sau lưu; phân biệt Chờ xác nhận, Cần đối chiếu và Đã nhận đủ. |
+| NFR-10 — Chất lượng xử lý thông minh | OCR có bước người kiểm tra; phân loại theo từ khóa, gợi ý theo lịch sử, tìm gần đúng có thứ tự tái lập khi dữ liệu và cấu hình không đổi. | Bộ mẫu có/không dấu, khoảng trắng, tên gần, sai OCR, không có lịch sử và đơn vị khác nhau; không tự gộp dữ liệu nguồn. |
+| NFR-11 — Thông báo đáng tin cậy | FCM chỉ hỗ trợ chuyển thông báo; cơ sở dữ liệu nghiệp vụ là nguồn trạng thái. Push trễ/trùng/lỗi không đổi quyền hay ghi nhận tiền. | Giả lập mất/trùng push; tải lại danh sách; mở thông báo đã cũ; kiểm tra payload không chứa tài khoản đầy đủ hoặc ảnh hóa đơn. |
+| NFR-12 — Sao lưu và khôi phục | Backend có sao lưu PostgreSQL và quy trình thử phục hồi; kế hoạch vận hành gồm sao lưu hằng ngày và bản sao ngoài máy chủ. | Tạo bản sao trong môi trường thử, phục hồi và so dữ liệu/sổ tài chính; ghi thời gian và lượng dữ liệu có thể mất. RPO/RTO/retention là mục tiêu vận hành cần duyệt. |
+| NFR-13 — Vận hành và quan sát | Backend có kiểm tra tình trạng và log lỗi cơ bản, không ghi mật khẩu, JWT, ảnh hoặc số tài khoản đầy đủ vào log/push. | Kiểm tra khởi động, health, lỗi API và log khi nghiệp vụ thất bại; đối chiếu mã lỗi với yêu cầu để điều tra mà không lộ dữ liệu. |
+| NFR-14 — Khả kiểm chứng và bảo trì | Các mô-đun hóa đơn, OCR, nhóm, tra cứu và tất toán có tiêu chí kiểm thử truy vết; quy tắc chia/khấu trừ/phiên bản được dùng thống nhất. | Kiểm thử unit/API/UI/integration các luồng rủi ro; truy từ yêu cầu đến UC và ca kiểm thử; thay cấu hình không làm mất dữ liệu cũ. |
 
 # 4. Đặc tả yêu cầu {#chuong-4}
 
@@ -292,17 +284,17 @@ Mỗi yêu cầu nêu điều kiện áp dụng và tiêu chí quan sát đượ
 
 **Ranh giới và cách đọc mô hình**
 
-Mô hình gồm 19 Use Case cấp mục tiêu người dùng. Nhận dạng OCR và đồng bộ là hai quy trình hỗ trợ HT-01/HT-02, được đặc tả để không bỏ sót bước xử lý nhưng không tăng số mục tiêu người dùng. Actor thể hiện vai tương tác; một tài khoản có thể đồng thời là chủ nhóm, chủ một hóa đơn và bên trả/nhận ở các khoản khác nhau. Vai trò đó không cấp quyền thay thế nhau: chủ nhóm không xác nhận nhận tiền thay bên nhận và không duyệt phần thay chủ hóa đơn.
+Hệ thống có 21 Use Case theo mục tiêu sử dụng. OCR và đồng bộ được mô tả riêng trong HT-01/HT-02. Một người có thể giữ nhiều vai trò, nhưng quyền vẫn phụ thuộc vào từng công việc. Chủ nhóm chỉ nhận tiền hoặc duyệt phần dùng khi đồng thời là bên nhận hoặc chủ hóa đơn tương ứng.
 
-Google ML Kit là thành phần xử lý bên trong ứng dụng, không là actor AI đám mây. FastAPI và PostgreSQL thuộc ranh giới ExMa; Firebase Cloud Messaging và ứng dụng ngân hàng là các hệ thống hỗ trợ bên ngoài. Hình tổng thể là bản đồ nhóm 19 Use Case, không phải sơ đồ UML phân quyền. Ba hình tiếp theo là sơ đồ UML con với từng association riêng; không dùng include/extend để biểu diễn thứ tự trước sau. Hình công nợ gồm ba khung con của ExMa: bên trả và bên nhận khái quát hóa đúng ký hiệu về vai Bên liên quan để dùng chung quyền xem công nợ/tất toán theo cặp; chủ nhóm dùng nhánh tất toán nhóm. Actor lặp tên giữa các khung vẫn giữ cùng vai và quyền, không tạo actor hay Use Case nghiệp vụ mới.
+ML Kit, FastAPI và PostgreSQL thuộc hệ thống ExMa. FCM và ứng dụng ngân hàng là các hệ thống hỗ trợ bên ngoài. Hình tổng thể nhóm 19 Use Case ban đầu; sơ đồ bổ sung UC-20/UC-21 đặt sau phần đặc tả hủy hóa đơn. Các sơ đồ UML chi tiết thể hiện actor và quyền tham gia từng Use Case.
 
 **Trạng thái và điểm có hiệu lực**
 
-Hóa đơn có hai trạng thái tài chính: Chưa xác nhận và Đã xác nhận. Trong Chưa xác nhận có các giai đoạn Soạn, Thu thập phần hưởng và Chờ chủ rà soát. Đề nghị của thành viên có Chờ duyệt, Đã duyệt hoặc Từ chối; trạng thái đề nghị không phải trạng thái nợ. Chỉ commit xác nhận hóa đơn mới sinh nghĩa vụ. Thành viên không khai phần mới sau đó; chia sẻ bản chốt chỉ đọc.
+Hóa đơn có các trạng thái Chưa xác nhận, Đã xác nhận và Đã hủy. Bản chưa xác nhận gồm các bước soạn, thu thập phần dùng và chờ chủ rà soát; bản nháp đã bỏ được giữ trong Thùng rác để khôi phục. Đề nghị của thành viên có trạng thái Chờ duyệt, Đã duyệt hoặc Từ chối. Nghĩa vụ chỉ phát sinh khi chủ xác nhận hóa đơn. Sau đó, bản chia sẻ chỉ cho xem; hủy có điều kiện thực hiện theo UC-21.
 
-Khoản chuyển của đợt có Chưa báo chuyển, Chờ xác nhận, Cần đối chiếu và Đã nhận đủ. Chưa báo chuyển → Chờ xác nhận do đúng bên trả báo đủ. Chờ xác nhận → Cần đối chiếu do bên nhận chưa thấy/không khớp tiền; hai trạng thái đều chưa khấu trừ. Cần đối chiếu → Chờ xác nhận khi bên trả kiểm tra rồi báo lại. Chờ xác nhận hoặc Cần đối chiếu → Đã nhận đủ do đúng bên nhận xác nhận đủ, ghi đúng một sự kiện nhận. Đã nhận đủ là trạng thái kết thúc trong MVP.
+Khoản chuyển có bốn trạng thái: Chưa báo chuyển, Chờ xác nhận, Cần đối chiếu và Đã nhận đủ. Bên trả báo chuyển sẽ đưa khoản vào Chờ xác nhận. Nếu chưa thấy hoặc chưa khớp tiền, bên nhận chọn Cần đối chiếu. Hai trạng thái này giữ nguyên số dư. Sau khi kiểm tra lại, bên trả có thể báo lại; bên nhận xác nhận đủ thì hệ thống ghi lần nhận và khấu trừ đúng một lần.
 
-Phương án xem trước chưa có hiệu lực giữ chỗ. Đợt Phát hành giữ chỗ nghĩa vụ và lưu dấu vết bù trừ; mỗi khoản vẫn chưa có tiền được ghi nhận nhận. Đợt Hoàn tất khi mọi khoản chuyển đã được bên nhận xác nhận đủ; riêng phạm vi có nghĩa vụ ròng triệt tiêu được ghi Hoàn tất do bù trừ, không tạo khoản chuyển 0đ hay sự kiện nhận tiền giả. Đợt chưa hoàn tất không được nhân bản qua nguồn cũ. Thiết kế MVP không hủy đợt đã phát hành và không đảo sự kiện nhận; các thay đổi đó cần quy trình điều chỉnh riêng ở phiên bản sau.
+Phương án xem trước chưa giữ chỗ nghĩa vụ. Khi phát hành, đợt lưu các nguồn và kết quả bù trừ để tránh sử dụng trùng. Đợt hoàn tất khi các khoản đã được xác nhận nhận đủ. Nếu số dư triệt tiêu hoàn toàn, hệ thống ghi hoàn tất do bù trừ, không tạo khoản chuyển 0đ. MVP giữ nguyên đợt đã phát hành và sự kiện thực nhận; thay đổi sau đó cần quy trình điều chỉnh riêng.
 
 **Bất biến tài chính và ví dụ đối chiếu**
 
@@ -312,7 +304,7 @@ Trên tập nguồn chọn, số dư i = ứng của i − phần dùng của i 
 
 Hóa đơn 360.000đ do An ứng, phần An 90.000đ, Bình 180.000đ, Chi 90.000đ ban đầu cho An +270.000đ, Bình −180.000đ, Chi −90.000đ. Sau Chi chuyển 90.000đ và An xác nhận nhận đủ: An +180.000đ, Bình −180.000đ, Chi 0đ. Báo chuyển của Chi nếu chưa được An xác nhận thì chưa đổi ba số dư ban đầu. Phương án tiếp theo không được đòi Chi thêm 90.000đ.
 
-Thuật toán nhóm có thể ghép bên ròng âm và dương theo số tiền còn lại, có thứ tự ID ổn định khi hòa; mỗi bước chuyển số nhỏ hơn giữa nhu cầu trả và nhu cầu nhận. Kết quả phải bảo toàn số dư và không tăng số khoản so với danh sách nợ còn lại trước tối ưu; nếu không đạt kiểm tra thì không phát hành. Yêu cầu là giảm số lần chuyển hợp lý, không phải chứng minh số lần cực tiểu toàn cục.
+Phương án nhóm ghép người có số dư âm với người có số dư dương. Mỗi bước lấy số nhỏ hơn giữa khoản cần trả và khoản cần nhận; trường hợp bằng nhau dùng ID để giữ thứ tự ổn định. Kết quả phải bảo toàn số dư và có số khoản chuyển không lớn hơn trước bù trừ. Nếu kết quả không đạt hai điều kiện này, hệ thống yêu cầu tính lại trước khi phát hành. Đồ án đặt mục tiêu giảm số lượt chuyển, không yêu cầu chứng minh số lượt ít nhất trong mọi trường hợp.
 
 ![Hình 4.1. Bản đồ 19 Use Case theo nhóm chức năng; các sơ đồ UML con thể hiện actor và quyền.](images/uc_overall.png)
 
@@ -380,7 +372,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 2. Hệ thống kiểm tra trường bắt buộc, định dạng email và sự khớp mật khẩu theo chính sách được hiển thị.
 3. Người dùng chọn tạo tài khoản sau khi rà soát dữ liệu.
 4. Hệ thống gửi yêu cầu qua HTTPS, kiểm tra email duy nhất và băm mật khẩu trước khi lưu.
-5. Hệ thống commit tài khoản và trả kết quả có định danh bền vững; không lưu mật khẩu rõ vào log.
+5. Hệ thống lưu tài khoản và trả kết quả có định danh bền vững; không lưu mật khẩu rõ vào log.
 6. Hệ thống gửi mã email sáu số, mở bước xác minh. Chỉ khi mã hợp lệ mới kích hoạt tài khoản, cấp phiên và mở Trang chủ; Use Case kết thúc.
 
 **Kịch bản phụ và ngoại lệ**
@@ -438,7 +430,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 | Tóm tắt | Chủ hóa đơn nhập tay hoặc OCR, xác định phạm vi và phần hưởng rồi xác nhận chính thức; đây là điểm duy nhất phát sinh nghĩa vụ hóa đơn. |
 | Tác nhân | Chủ hóa đơn ở chế độ khách hoặc tài khoản; thành viên nhóm hỗ trợ qua UC-11/UC-12. |
 | Điều kiện tiên quyết | Kho khách mở hoặc phiên tài khoản hợp lệ; chủ có quyền với nhóm nếu chọn nhóm; hóa đơn mới hoặc bản chưa xác nhận thuộc chủ. |
-| Kết quả | Thành công: hóa đơn Đã xác nhận, các dòng/phần hưởng và nghĩa vụ được lưu nguyên tử; khóa thay đổi tài chính. Nếu chưa đủ điều kiện: hóa đơn vẫn Chưa xác nhận, không phát sinh nợ. Hủy trước lưu không tạo dữ liệu; rời sau lưu không đảo commit. |
+| Kết quả | Thành công: hóa đơn Đã xác nhận, các dòng/phần hưởng và nghĩa vụ được lưu nguyên tử; khóa thay đổi tài chính. Nếu chưa đủ điều kiện: hóa đơn vẫn Chưa xác nhận, không phát sinh nợ. Hủy trước lưu không tạo dữ liệu; rời sau lưu không đảo ghi nhận. |
 | Ràng buộc phi chức năng | NFR-02, NFR-03, NFR-04, NFR-05, NFR-07, NFR-08, NFR-09, NFR-10 |
 | Yêu cầu chức năng liên quan | FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-043 |
 
@@ -454,7 +446,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 8. Nếu cần thành viên tự khai, chủ thực hiện UC-10, thành viên thực hiện UC-11 và chủ xử lý UC-12 khi hóa đơn vẫn chưa xác nhận.
 9. Hệ thống kiểm tra có ít nhất một dòng hàng, mọi dòng đã có phân bổ hợp lệ, không còn đề nghị chờ duyệt hoặc yêu cầu khai chưa xử lý và tổng phần hưởng bằng tổng hóa đơn.
 10. Chủ xem lại các dòng, người hưởng, tổng và nghĩa vụ dự kiến, rồi chọn Xác nhận hóa đơn.
-11. Hệ thống kiểm tra lại quyền, trạng thái và phiên bản; commit hóa đơn chính thức, phần hưởng đã duyệt và nghĩa vụ tài chính một lần.
+11. Hệ thống kiểm tra lại quyền, trạng thái và phiên bản; ghi nhận hóa đơn chính thức, phần hưởng đã duyệt và nghĩa vụ tài chính một lần.
 12. Hệ thống hiển thị hóa đơn Đã xác nhận, khoản phải trả/nhận liên quan và phát thông báo phù hợp; Use Case hoàn thành.
 
 **Kịch bản phụ và ngoại lệ**
@@ -470,7 +462,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 8a [bước 8] Chủ nhớ đủ phần sử dụng: tự gán và bỏ qua các UC khai/duyệt; không bắt buộc gửi nhóm.
 - 8b [bước 8] Có người chưa phản hồi: tạm dừng xác nhận, giữ Chưa xác nhận; chủ tiếp tục đợi hoặc đóng yêu cầu khai và tự gán đủ sau rà soát. Không biến im lặng thành phần đã duyệt.
 - 9a [bước 9] Hóa đơn rỗng, còn đề nghị chờ hoặc dòng chưa gán: hiển thị danh sách cần xử lý và quay về bước 4/6/8; không tạo nghĩa vụ.
-- 10a [bước 10] Chủ hủy trước commit xác nhận: giữ bản đã lưu ở trạng thái chưa xác nhận hoặc bỏ phần chưa lưu theo lựa chọn; không có nợ chính thức. Bỏ và khôi phục nháp theo UC-20; không phát sinh nghĩa vụ.
+- 10a [bước 10] Chủ hủy trước ghi nhận xác nhận: giữ bản đã lưu ở trạng thái chưa xác nhận hoặc bỏ phần chưa lưu theo lựa chọn; không có nợ chính thức. Bỏ và khôi phục nháp theo UC-20; không phát sinh nghĩa vụ.
 - 11a [bước 11] Phiên bản đã đổi hoặc hóa đơn đã xác nhận từ nơi khác: tải trạng thái mới; không ghi đè phân bổ và không tạo nợ lại.
 - 11b [bước 11] Lỗi lưu: rollback toàn bộ phần tài chính. Timeout sau gửi thì tra lại theo ID yêu cầu/hóa đơn trước thử; không kết luận thất bại đồng nghĩa chưa lưu.
 - 12a [bước 12] Khách xác nhận tại máy: chỉ lưu hóa đơn và kết quả chia cục bộ; nhóm, đối soát trực tuyến và thông báo tới tài khoản khác không được kích hoạt.
@@ -509,7 +501,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 6b [bước 6] Người xem không phải chủ: không cho sửa, duyệt hoặc xác nhận; chủ cũng không sửa phần tài chính của hóa đơn đã xác nhận.
 - 6c [bước 6] Hóa đơn chưa xác nhận: chủ tiếp tục UC-04; thành viên chỉ thao tác khai phần nếu có yêu cầu hiệu lực.
 - 7a [bước 7] Chia sẻ bản Đã xác nhận: chỉ mở chế độ xem theo quyền hiện có, không tạo public link cấp quyền và không mở lại nhận phần.
-- 7b [bước 7] Người dùng rời màn sau lần lưu trước: không xem hành động rời là hủy hóa đơn đã commit.
+- 7b [bước 7] Người dùng rời màn sau lần lưu trước: không xem hành động rời là hủy hóa đơn đã được ghi nhận.
 
 ### 4.2.6. UC-06 Tra cứu và đối chiếu lịch sử mua sắm
 
@@ -597,7 +589,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 2. Hệ thống hiển thị form tên nhóm và mô tả.
 3. Người dùng nhập thông tin và chọn tạo.
 4. Hệ thống kiểm tra tên bắt buộc, quyền tài khoản và định danh yêu cầu.
-5. Hệ thống commit nhóm cùng tư cách chủ của người tạo.
+5. Hệ thống ghi nhận nhóm cùng tư cách chủ của người tạo.
 6. Hệ thống mở thông tin nhóm mới và hiển thị người dùng là chủ.
 7. Chủ chọn mời thành viên qua UC-09 hoặc trở về danh sách; Use Case hoàn thành.
 
@@ -632,7 +624,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 4. Hệ thống kiểm tra định dạng, tài khoản đích và tình trạng thành viên/lời mời hiện có.
 5. Hệ thống lưu lời mời Chờ phản hồi, tạo thông báo cho đúng tài khoản; người đó chưa là thành viên.
 6. Người được mời mở thông báo và xem nhóm/người mời rồi chọn chấp nhận.
-7. Hệ thống kiểm tra danh tính người nhận, lời mời còn hiệu lực và nhóm còn tồn tại; commit tư cách thành viên một lần.
+7. Hệ thống kiểm tra danh tính người nhận, lời mời còn hiệu lực và nhóm còn tồn tại; ghi nhận tư cách thành viên một lần.
 8. Hệ thống cập nhật danh sách/role và thông báo kết quả cho các bên, kết thúc Use Case.
 
 **Kịch bản phụ và ngoại lệ**
@@ -641,11 +633,11 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 3a [bước 3] Chủ hủy trước gửi: không có lời mời mới. Rời màn sau bước 5 giữ lời mời đã lưu.
 - 4a [bước 4] Email sai/không có tài khoản hợp lệ: báo không gửi được, không tự đăng ký tài khoản hoặc gửi quyền qua public link.
 - 4b [bước 4] Người nhận đã là thành viên: hiển thị trạng thái hiện tại, không thêm lần nữa.
-- 4c [bước 4] Đã có lời mời đang chờ: trả lại lời mời hiện có, không tạo thêm do retry.
+- 4c [bước 4] Đã có lời mời đang chờ: trả lại lời mời hiện có, không tạo thêm do gửi lại.
 - 6a [bước 6] Người được mời từ chối: lưu Đã từ chối và không tạo tư cách thành viên; không xóa dữ liệu nhóm.
 - 7a [bước 7] Sai tài khoản nhận, lời mời đã xử lý hoặc nhóm không còn khả dụng: không cấp quyền; làm mới trạng thái hiện hành.
 - 7b [bước 7] Hai thiết bị chấp nhận đồng thời: chỉ một tư cách thành viên được tạo, lần gửi lại nhận cùng kết quả.
-- 8a [bước 8] FCM lỗi: lời mời/tư cách thành viên vẫn theo dữ liệu đã commit; người nhận tải lại thông báo để kiểm tra.
+- 8a [bước 8] FCM lỗi: lời mời/tư cách thành viên vẫn theo dữ liệu đã được ghi nhận; người nhận tải lại thông báo để kiểm tra.
 
 ### 4.2.10. UC-10 Yêu cầu nhóm khai phần sử dụng
 
@@ -675,7 +667,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 2b [bước 2] Người gửi không phải chủ hoặc không còn quyền nhóm: từ chối, không tiết lộ dữ liệu cho người nhận mới.
 - 2c [bước 2] Chủ đổi nhóm trong bản đang soạn: kiểm tra lại người hưởng/yêu cầu cũ; yêu cầu khai cũ không được tiếp tục áp dụng cho phiên bản mới.
 - 3a [bước 3] Chủ hủy trước lưu: không có yêu cầu hoặc thông báo mới.
-- 4a [bước 4] Yêu cầu giống đã tồn tại cho phiên bản này: trả trạng thái hiện có, không gửi trùng do double tap.
+- 4a [bước 4] Yêu cầu giống đã tồn tại cho phiên bản này: trả trạng thái hiện có, không gửi trùng do nhấn liên tiếp.
 - 4b [bước 4] Hóa đơn bị thay đổi đồng thời: chặn gửi, tải bản mới để chủ rà soát lại.
 - 5a [bước 5] Thông báo đẩy không đến: yêu cầu vẫn tồn tại, thành viên có quyền xem trong ứng dụng; không tự đánh thành viên đã phản hồi.
 - 6a [bước 6] Chủ không cần thu thập nữa: đóng yêu cầu còn mở, xử lý mọi đề nghị đã gửi và tự gán đủ tại UC-04; thành viên gửi muộn bị từ chối.
@@ -712,7 +704,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 5a [bước 5] Hủy trước gửi: bỏ lựa chọn chưa lưu, yêu cầu vẫn mở và không có đề nghị mới.
 - 6a [bước 6] Dòng bị sửa hoặc phiên bản cũ: không áp đề nghị lên bản mới, yêu cầu tải và chọn lại.
 - 6b [bước 6] Đã có đề nghị chờ duyệt của lần gửi này: trả đúng đề nghị đó; sửa đề nghị đã gửi phải quay về chủ xử lý, không âm thầm ghi đè.
-- 6c [bước 6] Timeout sau gửi: truy vấn lại đề nghị theo định danh yêu cầu trước retry; không gửi hai phần.
+- 6c [bước 6] Timeout sau gửi: truy vấn lại đề nghị theo định danh yêu cầu trước gửi lại; không gửi hai phần.
 
 ### 4.2.12. UC-12 Duyệt đề nghị thụ hưởng
 
@@ -746,7 +738,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 5a [bước 5] Chủ hủy trước lưu quyết định: đề nghị vẫn Chờ duyệt; không thay phần hưởng.
 - 6a [bước 6] Hóa đơn đã xác nhận hoặc đề nghị đã xử lý: từ chối thay đổi, tải trạng thái hiện tại.
 - 6b [bước 6] Người khác/thiết bị khác đã sửa phiên bản: không ghi đè; hiển thị thay đổi để chủ xem lại từ bước 3.
-- 6c [bước 6] Lỗi lưu/timeout: rollback nếu chưa commit; tra lại kết quả nếu chưa rõ, không áp người hưởng hoặc chia tiền hai lần.
+- 6c [bước 6] Lỗi lưu/timeout: rollback nếu chưa ghi nhận; tra lại kết quả nếu chưa rõ, không áp người hưởng hoặc chia tiền hai lần.
 - 7a [bước 7] Còn người chưa phản hồi/đề nghị chờ: hóa đơn vẫn chưa xác nhận; chủ xử lý hết hoặc đóng yêu cầu và tự gán tại UC-04, không tính nợ từ phần đang chờ.
 - 8a [bước 8] Chủ rời màn sau duyệt: quyết định đã lưu giữ nguyên; rời màn không hủy kết quả duyệt.
 
@@ -805,7 +797,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 5. Với nhóm, hệ thống bù trừ toàn phạm vi nguồn chọn và ghép bên số dư âm với bên số dư dương để giảm lần chuyển, giữ tổng số dư bằng 0.
 6. Hệ thống hiển thị xem trước: nguồn, tổng giá trị hóa đơn riêng với tổng cần chuyển, bên trả/nhận, số tiền, quyền phát hành và trạng thái chưa có tiền chuyển.
 7. Người dùng có quyền chọn phát hành phương án sau rà soát.
-8. Hệ thống kiểm tra lại quyền, phiên bản, nghĩa vụ còn lại và giữ chỗ nguồn; commit đợt, khoản chuyển và liên kết sổ nguồn trong một giao dịch.
+8. Hệ thống kiểm tra lại quyền, phiên bản, nghĩa vụ còn lại và giữ chỗ nguồn; ghi nhận đợt, khoản chuyển và liên kết sổ nguồn trong một giao dịch.
 9. Hệ thống thông báo các bên, mở đợt với tiến độ nhận đủ 0/n nếu còn khoản chuyển; nếu chỉ bù trừ và không còn khoản chuyển, ghi Hoàn tất do bù trừ. Các bên có khoản tiếp tục UC-16–UC-18, kết thúc Use Case lập đợt.
 
 **Kịch bản phụ và ngoại lệ**
@@ -815,12 +807,12 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 2b [bước 2] Nguồn chưa xác nhận, ngoài quyền, khác nhóm hoặc đã giữ chỗ: loại khỏi lựa chọn và giải thích; có đợt hiệu lực thì dẫn tới đợt đó.
 - 3a [bước 3] Không chọn nguồn: không tính hoặc phát hành, yêu cầu chọn ít nhất một nguồn hợp lệ.
 - 4a [bước 4] Chi đã được An xác nhận nhận 90.000đ: tính trên An +180.000đ/Bình −180.000đ/Chi 0đ, không tái tạo khoản Chi trả.
-- 5a [bước 5] Số dư mọi bên bằng 0 nhưng còn nợ chéo nguồn: hiển thị không cần chuyển; người có quyền vẫn có thể phát hành để commit dấu vết bù trừ và hoàn tất, không tạo khoản 0đ hay sự kiện nhận tiền giả. Nếu nguồn thực sự đã hết nghĩa vụ trước đó thì không lập đợt mới.
+- 5a [bước 5] Số dư mọi bên bằng 0 nhưng còn nợ chéo nguồn: hiển thị không cần chuyển; người có quyền vẫn có thể phát hành để ghi nhận dấu vết bù trừ và hoàn tất, không tạo khoản 0đ hay sự kiện nhận tiền giả. Nếu nguồn thực sự đã hết nghĩa vụ trước đó thì không lập đợt mới.
 - 5b [bước 5] Bộ tính không bảo toàn số dư hoặc làm tăng số khoản so với danh sách nợ còn lại: không phát hành kết quả lỗi; giữ dữ liệu và báo tính thất bại.
 - 6a [bước 6] Người dùng hủy xem trước: không có đợt mới, nguồn vẫn chưa bị giữ chỗ; khoản đã nhận trong các nghiệp vụ khác không bị hoàn tác.
 - 8a [bước 8] Số dư/nguồn đã thay đổi: từ chối phát hành theo bản cũ, tải lại và yêu cầu xem trước từ bước 3.
 - 8b [bước 8] Gửi lặp hoặc hai người cùng chọn nguồn: ràng buộc giữ chỗ chỉ cho một đợt; trả đợt đã tạo hoặc xung đột, không nhân đôi nghĩa vụ.
-- 8c [bước 8] Lỗi commit/timeout: không lưu đợt dở dang; kết quả chưa rõ thì truy vấn theo ID yêu cầu trước retry.
+- 8c [bước 8] Lỗi ghi nhận/timeout: không lưu đợt dở dang; kết quả chưa rõ thì truy vấn theo ID yêu cầu trước gửi lại.
 - 9a [bước 9] Người dùng rời sau phát hành: đợt đã lưu vẫn hiệu lực; hủy/tái phân bổ đợt sau phát hành nằm ngoài MVP, không dùng rời màn để nhả nguồn.
 
 ### 4.2.15. UC-15 Quản lý thông tin nhận tiền
@@ -843,7 +835,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 3. Người dùng nhập/sửa ngân hàng, tên và số tài khoản; có thể chọn ảnh QR từ thiết bị.
 4. Hệ thống kiểm tra trường bắt buộc, định dạng đầu vào và khả năng đọc ảnh, hiển thị bản xem lại.
 5. Người dùng kiểm tra thông tin và chọn Lưu.
-6. Hệ thống kiểm tra lại chủ/phiên bản rồi commit dữ liệu cấu trúc và QR nhận tiền theo quyền chủ.
+6. Hệ thống kiểm tra lại chủ/phiên bản rồi ghi nhận dữ liệu cấu trúc và QR nhận tiền theo quyền chủ.
 7. Hệ thống hiển thị thông tin đã lưu; bên trả liên quan chỉ xem qua UC-16, kết thúc Use Case.
 
 **Kịch bản phụ và ngoại lệ**
@@ -852,7 +844,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 3a [bước 3] Không chọn QR: vẫn lưu thông tin ngân hàng hợp lệ; bên trả có thể sao chép tài khoản.
 - 3b [bước 3] Quyền thư viện bị từ chối/ảnh không đọc được: báo lỗi, giữ thông tin văn bản và cho chọn lại hoặc bỏ QR.
 - 4a [bước 4] Thiếu ngân hàng/tên/tài khoản hoặc định dạng sai: gắn lỗi với trường, không lưu một phần dữ liệu.
-- 5a [bước 5] Hủy trước commit: bỏ thay đổi chưa lưu; dữ liệu cũ không đổi.
+- 5a [bước 5] Hủy trước khi ghi nhận: bỏ thay đổi chưa lưu; dữ liệu cũ không đổi.
 - 6a [bước 6] Người dùng đổi ID để sửa dữ liệu người khác: từ chối ở API, không phụ thuộc việc có nút Lưu hay không.
 - 6b [bước 6] Timeout hoặc xung đột phiên bản: tải lại trạng thái bền vững và cho đối chiếu, không ghi đè âm thầm.
 - 7a [bước 7] Đổi thông tin nhận không đổi người nhận/số tiền của khoản đã phát hành; bên trả phải kiểm tra thông tin thực tế trước chuyển ngoài ExMa.
@@ -920,11 +912,11 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 2b [bước 2] Sai bên trả hoặc khoản không thuộc quyền: từ chối thao tác.
 - 3a [bước 3] Người dùng chưa chuyển ngoài ExMa: có thể quay về UC-16; không tự gọi API chuyển tiền.
 - 3b [bước 3] Người dùng muốn báo một phần hoặc số vượt: không hỗ trợ trong MVP; không chia nhỏ khoản hoặc tự điều chỉnh nghĩa vụ.
-- 5a [bước 5] Hủy trước commit báo: khoản giữ trạng thái cũ, không tạo thông báo mới.
-- 6a [bước 6] Đã có báo đang chờ cùng khoản: trả lại trạng thái đó; không phát thêm tác động tiền hoặc báo trùng do retry.
+- 5a [bước 5] Hủy trước khi ghi nhận báo: khoản giữ trạng thái cũ, không tạo thông báo mới.
+- 6a [bước 6] Đã có báo đang chờ cùng khoản: trả lại trạng thái đó; không phát thêm tác động tiền hoặc báo trùng do gửi lại.
 - 6b [bước 6] Khoản Cần đối chiếu: bên trả kiểm tra giao dịch ngoài ứng dụng rồi báo lại đủ; hệ thống giữ lịch sử đối chiếu và đưa về Chờ xác nhận, không đổi số tiền.
 - 6c [bước 6] Timeout/xung đột: tải trạng thái khoản theo ID yêu cầu trước gửi lại; không thông báo chắc chắn chưa lưu khi kết quả chưa rõ.
-- 7a [bước 7] Bên trả rời màn sau báo: trạng thái chờ giữ nguyên. Thu hồi báo sau commit không nằm trong MVP; người nhận có thể chọn Cần đối chiếu.
+- 7a [bước 7] Bên trả rời màn sau báo: trạng thái chờ giữ nguyên. Thu hồi báo sau khi ghi nhận không nằm trong MVP; người nhận có thể chọn Cần đối chiếu.
 
 ### 4.2.18. UC-18 Xác nhận nhận đủ hoặc yêu cầu đối chiếu
 
@@ -935,7 +927,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 | Tóm tắt | Bên nhận kiểm tra tiền thực tế và xác nhận nhận đủ để khấu trừ nghĩa vụ đúng một lần; nếu chưa nhận thì đưa vào đối chiếu. |
 | Tác nhân | Người được nhận tiền. |
 | Điều kiện tiên quyết | Phiên hợp lệ; khoản thuộc bên nhận, có báo chuyển và chưa có sự kiện nhận đủ; số tiền khoản cố định theo đợt đã phát hành. |
-| Kết quả | Nhận đủ: sự kiện nhận, sổ khấu trừ và trạng thái khoản được commit nguyên tử một lần; đợt hoàn tất khi mọi khoản đã nhận đủ. Cần đối chiếu: số dư không đổi. Không ghi một phần/nhận vượt/hoàn tác nhận đủ trong MVP. Phần nghĩa vụ triệt tiêu do bù trừ được hoàn tất tại UC-14, không ghi thành sự kiện thực nhận trong Use Case này. |
+| Kết quả | Nhận đủ: sự kiện nhận, sổ khấu trừ và trạng thái khoản được ghi nhận nguyên tử một lần; đợt hoàn tất khi mọi khoản đã nhận đủ. Cần đối chiếu: số dư không đổi. Không ghi một phần/nhận vượt/hoàn tác nhận đủ trong MVP. Phần nghĩa vụ triệt tiêu do bù trừ được hoàn tất tại UC-14, không ghi thành sự kiện thực nhận trong Use Case này. |
 | Ràng buộc phi chức năng | NFR-02, NFR-04, NFR-05, NFR-09, NFR-11 |
 | Yêu cầu chức năng liên quan | FR-027, FR-037, FR-038, FR-039, FR-043 |
 
@@ -947,7 +939,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 4. Bên nhận chọn Đã nhận đủ.
 5. Hệ thống hiển thị số tiền sẽ được ghi nhận và tác động giảm nghĩa vụ, yêu cầu xác nhận.
 6. Bên nhận xác nhận thao tác.
-7. Hệ thống kiểm tra lại quyền, phiên bản và tính duy nhất; commit sự kiện nhận đủ, khấu trừ vào đúng sổ nguồn và chuyển khoản sang Đã nhận đủ trong một giao dịch.
+7. Hệ thống kiểm tra lại quyền, phiên bản và tính duy nhất; ghi nhận sự kiện nhận đủ, khấu trừ vào đúng sổ nguồn và chuyển khoản sang Đã nhận đủ trong một giao dịch.
 8. Hệ thống cập nhật số dư còn lại, tiến độ đợt và trạng thái Hoàn tất nếu tất cả khoản đã nhận đủ; thông báo các bên, hoàn thành Use Case.
 
 **Kịch bản phụ và ngoại lệ**
@@ -957,9 +949,9 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 2c [bước 2] Chưa có báo chuyển: hiển thị khoản Chưa báo chuyển, chưa cho ghi nhận nhận đủ theo chính sách thiết kế MVP.
 - 3a [bước 3] Chưa thấy tiền, thiếu tiền hoặc số tiền không khớp: người nhận chọn Cần đối chiếu; hệ thống lưu trạng thái/lý do và thông báo bên trả, giữ nguyên nghĩa vụ, không ghi nhận một phần.
 - 4a [bước 4] Khoản đang Cần đối chiếu nhưng bên nhận sau đó kiểm tra đã đủ: cho tiếp tục bước 5; chỉ sự kiện nhận đủ mới giảm nghĩa vụ.
-- 6a [bước 6] Hủy trước commit: giữ trạng thái trước đó, không lưu sự kiện nhận và không giảm nợ.
+- 6a [bước 6] Hủy trước khi ghi nhận: giữ trạng thái trước đó, không lưu sự kiện nhận và không giảm nợ.
 - 7a [bước 7] Gửi lặp/hai thiết bị: ràng buộc duy nhất chỉ cho một sự kiện nhận đủ của khoản; trả cùng kết quả đã ghi.
-- 7b [bước 7] Phiên bản cũ/số dư không khớp: từ chối commit, tải dữ liệu mới để người nhận kiểm tra, không tự tăng/giảm số tiền.
+- 7b [bước 7] Phiên bản cũ/số dư không khớp: từ chối ghi nhận, tải dữ liệu mới để người nhận kiểm tra, không tự tăng/giảm số tiền.
 - 7c [bước 7] Lỗi ghi bất kỳ bước nào: rollback sự kiện nhận, số dư và trạng thái cùng nhau; timeout sau gửi phải tra kết quả trước thử lại.
 - 8a [bước 8] Một khoản nhận đủ nhưng đợt còn khoản khác: chỉ cập nhật tiến độ m/n, chưa đánh Hoàn tất.
 - 8b [bước 8] Người dùng rời sau thành công hoặc muốn đảo nhận nhầm: rời không hoàn tác; sửa/đảo/hoàn tiền thuộc phát triển sau với quy trình phê duyệt riêng.
@@ -979,7 +971,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 
 **Kịch bản chính**
 
-1. Hệ thống nhận sự kiện đã commit như yêu cầu khai phần, kết quả duyệt, xác nhận hoặc hủy hóa đơn, lời mời hoặc trạng thái khoản trả.
+1. Hệ thống nhận sự kiện đã được ghi nhận như yêu cầu khai phần, kết quả duyệt, xác nhận hoặc hủy hóa đơn, lời mời hoặc trạng thái khoản trả.
 2. Hệ thống xác định người nhận theo quyền, lưu thông báo và yêu cầu FCM gửi payload tối thiểu.
 3. Người dùng mở push hoặc danh sách thông báo trong ExMa.
 4. Hệ thống kiểm tra phiên và tải thông báo thuộc đúng tài khoản.
@@ -1046,7 +1038,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 - 2d. Thiếu lý do: báo tại trường và giữ màn; thành viên thường không được thao tác hủy.
 - 3a. Chọn Giữ hóa đơn: trở về chi tiết, giữ dữ liệu và nghĩa vụ.
 - 4a. Bên khác vừa phát hành đợt/báo chuyển/xác nhận tiền: từ chối yêu cầu hủy cũ và hiển thị trạng thái mới.
-- 4b. Double tap/retry sau timeout: kiểm tra theo định danh yêu cầu. Chỉ một nhật ký hủy và một lần vô hiệu nghĩa vụ; lỗi thông báo không đảo trạng thái đã ghi.
+- 4b. Nhấn liên tiếp/gửi lại sau khi hết thời gian chờ: kiểm tra theo định danh yêu cầu. Chỉ một nhật ký hủy và một lần vô hiệu nghĩa vụ; lỗi thông báo không đảo trạng thái đã ghi.
 
 ![Sơ đồ bổ sung Use Case quản lý nháp và hủy hóa đơn](images/use-case-cancellation.svg)
 
@@ -1054,7 +1046,7 @@ Hình 4.4. Công nợ, tất toán và đối soát; ngân hàng chỉ là ứng
 
 **HT-01 Nhận dạng và rà soát dữ liệu OCR**
 
-Được gọi từ bước 4a của UC-04, không phải mục tiêu độc lập bắt buộc của người dùng. Tiền điều kiện: có ảnh hóa đơn, quyền camera/thư viện phù hợp và ML Kit trên thiết bị. Hậu điều kiện: dữ liệu đề xuất trở về bản đang soạn; không tạo hóa đơn chính thức hoặc nghĩa vụ.
+HT-01 được gọi khi người dùng chọn ảnh ở UC-04. Cần có ảnh hóa đơn và quyền truy cập camera hoặc thư viện. Kết quả là các dòng hàng đề xuất trong bản nháp, chờ người dùng rà soát.
 
 1. Chủ chọn chụp ảnh hoặc ảnh từ thư viện.
 2. Ứng dụng kiểm tra quyền và khả năng đọc ảnh; ảnh được xử lý trên thiết bị.
@@ -1067,22 +1059,22 @@ Ngoại lệ tại bước 2: thiếu quyền/ảnh không đọc được thì 
 
 **HT-02 Đồng bộ dữ liệu tài khoản**
 
-Được dùng sau đăng nhập và các thao tác tài khoản, không phải nghiệp vụ khách. Tiền điều kiện: JWT hợp lệ và có mạng. Hậu điều kiện: dữ liệu cấu trúc theo quyền được tải/lưu nhất quán; kho khách và ảnh hóa đơn gốc không tự tải lên.
+HT-02 thực hiện sau đăng nhập và các thao tác trên kho tài khoản. Cần có phiên JWT hợp lệ và kết nối mạng. Hệ thống tải hoặc lưu dữ liệu cấu trúc theo quyền; kho khách và ảnh hóa đơn gốc giữ tại thiết bị.
 
 1. Ứng dụng xác định tài khoản, quyền và phiên bản dữ liệu đang giữ.
 2. Ứng dụng tải dữ liệu qua HTTPS/JWT, tách namespace tài khoản khỏi kho khách.
 3. Máy chủ kiểm tra quyền từng tài nguyên và trả phiên bản hiện hành.
-4. Với thay đổi, ứng dụng gửi định danh yêu cầu và phiên bản đã đọc; máy chủ kiểm tra trước commit.
-5. Khi commit thành công, ứng dụng lưu lại định danh/phiên bản bền vững và cập nhật giao diện.
+4. Với thay đổi, ứng dụng gửi định danh yêu cầu và phiên bản đã đọc; máy chủ kiểm tra trước khi ghi nhận.
+5. Khi ghi nhận thành công, ứng dụng lưu lại định danh/phiên bản bền vững và cập nhật giao diện.
 6. Khi người dùng tải lại ở thiết bị khác, máy chủ trả trạng thái đã lưu, gồm các sự kiện tài chính áp dụng đúng một lần.
 
-Ngoại lệ tại bước 2: mất mạng thì báo chưa làm mới; không hứa ghi tài khoản ngoại tuyến. Tại bước 3: JWT hết hạn hoặc mất quyền thì không trả cache vượt quyền. Tại bước 4: xung đột phiên bản yêu cầu tải lại và rà soát, không dùng ghi đè cuối cùng cho tiền. Tại bước 5: timeout sau gửi phải tra kết quả theo định danh trước retry. Liên kết: FR-004/FR-042/FR-043; NFR-01/NFR-02/NFR-05/NFR-07.
+Ngoại lệ tại bước 2: mất mạng thì báo chưa làm mới; giữ bản cục bộ và yêu cầu có mạng để lưu tài khoản. Tại bước 3: JWT hết hạn hoặc mất quyền thì không trả cache vượt quyền. Tại bước 4: xung đột phiên bản yêu cầu tải lại và rà soát, không dùng ghi đè cuối cùng cho tiền. Tại bước 5: timeout sau gửi phải tra kết quả theo định danh trước gửi lại. Liên kết: FR-004/FR-042/FR-043; NFR-01/NFR-02/NFR-05/NFR-07.
 
 ## 4.4. Truy vết yêu cầu theo nhóm
 
-Bảng này là chỉ mục nhóm nghiệp vụ. Ánh xạ bước, ảnh, node và điều kiện kiểm chứng cụ thể nằm ở mục 5.10; dải ảnh ở đây không chứng minh mọi yêu cầu trong nhóm.
+Bảng dưới đây liên kết yêu cầu với quy tắc nghiệp vụ, Use Case và hình minh họa. Mục 5.10 và 5.11 bổ sung bước thao tác, node Figma và các ca kiểm chứng.
 
-Bảng sau liên kết quy tắc, yêu cầu và Use Case với hình minh họa. Không có hình riêng không đồng nghĩa yêu cầu bị loại; các bước và hậu điều kiện của Use Case là căn cứ khi Prototype chưa thể hiện trạng thái đó.
+Các yêu cầu về phân quyền, tính nguyên tử và xử lý đồng thời được kiểm chứng bằng ca kiểm thử API và dữ liệu bên cạnh việc rà giao diện.
 
 | FR | Quy tắc | Use Case | Prototype liên quan |
 | --- | --- | --- | --- |
@@ -1171,7 +1163,7 @@ Bảng sau liên kết quy tắc, yêu cầu và Use Case với hình minh họa
 
 ### 4.5.3. Mục tiêu nghiệm thu đề xuất để nhóm duyệt
 
-Các giá trị sau là đề xuất cho GT-09, chưa phải SLA đã thống nhất hay số liệu đã đo. Ghi phiên bản thiết bị và bộ dữ liệu trước khi thử.
+Các ngưỡng dưới đây được đề xuất để nhóm thống nhất trước khi nghiệm thu. Mỗi lần đo cần ghi thiết bị, bộ dữ liệu và kết quả thực tế.
 
 | NFR | Bộ mẫu, cách đo | Ngưỡng đề xuất |
 | --- | --- | --- |
@@ -1181,35 +1173,37 @@ Các giá trị sau là đề xuất cho GT-09, chưa phải SLA đã thống nh
 
 # 5. Bản mẫu Prototype
 
+[File Figma](https://www.figma.com/design/gqBqlf3korF52A58nUjxSx) · [Prototype từ Trang chủ](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=102-6084&starting-point-node-id=102%3A6084) · [Prototype từ Đăng nhập](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=102-6003)
+
 **Phạm vi minh họa**
 
-Các hình trong chương là Prototype Figma của ExMa, dùng để minh họa thành phần và luồng tương tác dự kiến. Chúng không chứng minh ứng dụng đã được cài đặt, đo kiểm hoặc tích hợp dịch vụ ngân hàng. QR và tên/ngân hàng/tài khoản trên hình là dữ liệu minh họa; người dùng phải kiểm tra thông tin thật khi chuyển ngoài ExMa.
+Prototype minh họa giao diện và các luồng thao tác bằng dữ liệu mẫu. Các chức năng xác thực, OCR, đồng bộ và thanh toán cần được kiểm thử khi triển khai. QR và thông tin ngân hàng trong hình là dữ liệu minh họa.
 
-Hình được chọn theo mục tiêu và trạng thái. Mục 5.8 bổ sung các điểm bắt đầu, quyết định, kết quả và ngoại lệ; mục 5.9 gắn ảnh với node Figma cụ thể.
+Mỗi hình mang mã UI để tra cứu. Mục 5.9 liên kết mã UI với khung Figma; mục 5.10 và 5.11 nối các hình với bước Use Case và tiêu chí kiểm chứng.
 
 **Quy ước dữ liệu và trạng thái**
 
-Ca hóa đơn 360.000đ có An/Bình/Chi sử dụng lần lượt 90.000/180.000/90.000đ. Ca tất toán nhóm có thể chọn thêm hóa đơn 90.000đ, nên tổng giá trị nguồn 450.000đ khác tổng khoản chuyển ròng 270.000đ. Không ghép màn từ hai ca này thành một phép tính. Ca Chi đã trả 90.000đ trong Chương 4 là ca kiểm chứng nghĩa vụ còn lại, không khẳng định tất cả ảnh Prototype đã thể hiện lần nhận đó.
+Ca H01 có tổng 360.000đ, phần An/Bình/Chi lần lượt là 90.000/180.000/90.000đ. Ca tất toán nhóm chọn thêm hóa đơn 90.000đ, nâng tổng nguồn lên 450.000đ và tạo khoản chuyển ròng 270.000đ. Ca Chi đã trả 90.000đ ở Chương 4 minh họa cách tính số dư còn lại. Mỗi ca được xét theo dữ liệu và trạng thái ghi trong hình.
 
-Các lối chính đã được đối chiếu đích liên kết trong Figma vào ngày 13/11/2026. Các nhãn hoặc nút ngoài phạm vi MVP trong một hình chỉ là phương án giao diện. Đặc tả ở Chương 3–4 quyết định quyền, trạng thái và thời điểm có hiệu lực: Chờ xác nhận/Cần đối chiếu không phải Đã nhận đủ; nhóm khai và chủ duyệt trước khi hóa đơn chính thức.
+Các màn có nhãn Mở rộng tương ứng với mục 4.5. Trong luồng MVP, thành viên khai phần và chủ duyệt trước khi xác nhận hóa đơn; báo chuyển chỉ kết thúc khi bên nhận xác nhận đủ.
 
 ## 5.1. Tài khoản và truy cập
 
 **UI-01 — UC-01, UC-02, UC-03**
 
-Email/mật khẩu, mã email sáu số và khách thuộc MVP; nút Google/Quên mật khẩu là hướng mở rộng, không nằm trong luồng xác thực được đặc tả.
+Người dùng đăng nhập bằng email và mã sáu số hoặc chọn dùng thử. Google và khôi phục mật khẩu thuộc phần mở rộng.
 
 ![Hình 5.1. Truy cập bằng tài khoản hoặc chế độ khách.](images/ui-01.png)
 
 **UI-02 — UC-02**
 
-Kho dùng thử giữ riêng theo GT-04, không tự chuyển vào tài khoản.
+Người dùng tạo tài khoản để sử dụng nhóm và đồng bộ. Kho dùng thử vẫn giữ riêng trên thiết bị theo GT-04.
 
 ![Hình 5.2. Form tạo tài khoản với tên, email, mật khẩu và xác nhận mật khẩu.](images/ui-02.png)
 
 **UI-03 — UC-03**
 
-Đây là validation định dạng, không phải bằng chứng xác thực tài khoản hoặc gửi email thực tế.
+Email sai định dạng được đánh dấu tại ô nhập để người dùng sửa trước khi gửi.
 
 ![Hình 5.3. Thông báo email chưa hợp lệ tại form đăng nhập.](images/ui-03.png)
 
@@ -1217,43 +1211,43 @@ Kho dùng thử giữ riêng theo GT-04, không tự chuyển vào tài khoản.
 
 **UI-04 — UC-04, UC-05, UC-08**
 
-Nội dung bạn bè/người quen là phương án giao diện; không tạo chức năng mạng xã hội hoặc danh bạ ngoài phạm vi.
+Từ Trang chủ, người dùng mở nhóm hoặc xem các hóa đơn chung với một người quen.
 
 ![Hình 5.4. Trang chủ với điểm vào hóa đơn và nhóm.](images/ui-04.png)
 
 **UI-05 — UC-04**
 
-Bản đang soạn chưa tạo nghĩa vụ. Đổi người ứng không được triển khai như luồng MVP chỉ từ nhãn giao diện.
+Chủ hóa đơn nhập thông tin ban đầu. Trong MVP, người ứng mặc định là chủ; đổi người ứng được mô tả riêng tại MR-02.
 
 ![Hình 5.5. Nhập thông tin ban đầu của hóa đơn, người ứng mặc định là chủ.](images/ui-05.png)
 
 **UI-06 — UC-04**
 
-Cá nhân không bắt buộc có nhóm; chia trực tiếp chọn người hưởng mà không tạo nhóm. Chọn phạm vi chưa xác nhận hóa đơn.
+Người lập chọn Cá nhân, Chia trực tiếp hoặc Nhóm. Hóa đơn tiếp tục ở trạng thái nháp cho tới khi xác nhận.
 
 ![Hình 5.6. Chọn phạm vi Nhóm, Cá nhân hoặc Chia trực tiếp.](images/ui-06.png)
 
 **UI-07 — UC-04**
 
-Đặc tả còn yêu cầu nhập đơn giá hợp lệ, tính tích nguyên VND và báo lỗi trước xác nhận; một trạng thái form không bao phủ mọi trường hợp nhập tay.
+Người dùng sửa tên, số lượng và đơn giá. Hệ thống kiểm tra dữ liệu và tính lại thành tiền.
 
 ![Hình 5.7. Chỉnh tên, số lượng và lựa chọn giá cho một dòng hàng.](images/ui-07.png)
 
 **UI-08 — UC-04**
 
-Camera/thư viện yêu cầu quyền thiết bị; nhận dạng dùng ML Kit tại máy, không gửi ảnh đến AI đám mây.
+Người dùng cấp quyền camera hoặc thư viện để chọn ảnh. ML Kit nhận dạng ngay trên thiết bị.
 
 ![Hình 5.8. Chọn nguồn ảnh quét hoặc chuyển sang nhập thủ công.](images/ui-08.png)
 
 **UI-09 — UC-04**
 
-Người dùng phải sửa/kiểm tra dòng; cảnh báo chênh lệch không tự tạo dòng điều chỉnh hoặc xác nhận hóa đơn.
+Tổng nhận dạng lệch 30.000đ so với tổng in. Người dùng cần kiểm tra dòng Nước và sửa trước khi tiếp tục.
 
 ![Hình 5.9. Rà soát dữ liệu OCR khi tổng nhận dạng khác tổng in trên ảnh.](images/ui-09.png)
 
 **UI-10 — UC-04**
 
-Ví dụ 3 × 20.000đ = 60.000đ; thay đổi lúc này chưa tác động nghĩa vụ chính thức.
+Sửa dòng Nước thành 3 × 20.000đ đưa thành tiền về 60.000đ. Các thay đổi được giữ trong bản nháp.
 
 ![Hình 5.10. Sửa dòng Nước trước khi chốt dữ liệu OCR.](images/ui-10.png)
 
@@ -1261,43 +1255,43 @@ Ví dụ 3 × 20.000đ = 60.000đ; thay đổi lúc này chưa tác động ngh�
 
 **UI-11 — UC-04**
 
-Mỗi dòng có thể có nhiều người hưởng; tập ID không trùng, gợi ý lịch sử chỉ áp dụng khi chủ chọn.
+Chủ chọn một hoặc nhiều người hưởng cho từng dòng. Gợi ý lịch sử chỉ áp dụng sau khi chủ đồng ý.
 
 ![Hình 5.11. Gán người sử dụng cho từng dòng của hóa đơn 360.000đ.](images/ui-11.png)
 
 **UI-12 — UC-04**
 
-Ví dụ chia hết; khi có dư VND, quy tắc BR-02 quyết định người nhận phần dư theo ID ổn định.
+Pizza 180.000đ chia cho ba người, mỗi người 60.000đ. Dòng chia có dư áp dụng thứ tự ID theo BR-02.
 
 ![Hình 5.12. Chia món Pizza 180.000đ cho ba người, mỗi người 60.000đ.](images/ui-12.png)
 
 **UI-13 — UC-04**
 
-Chỉ commit xác nhận ở UC-04 mới ghi nghĩa vụ; không dùng nút xem lại như bằng chứng đã xác nhận.
+Chủ kiểm tra tổng và phần của từng người rồi chọn xác nhận. Hệ thống ghi hóa đơn cùng các nghĩa vụ phát sinh.
 
 ![Hình 5.13. Chủ xem lại phân bổ An 90.000đ, Bình 180.000đ, Chi 90.000đ trước xác nhận.](images/ui-13.png)
 
 **UI-14 — UC-11**
 
-Luồng áp dụng khi hóa đơn chưa xác nhận; số tiền đang hiển thị là phần dự kiến.
+Thành viên chọn món trong hóa đơn chưa xác nhận. Phần tiền dự kiến thay đổi theo danh sách người hưởng được duyệt.
 
 ![Hình 5.14. Bình chọn món trong nháp H02 để gửi chủ xem xét.](images/ui-14.png)
 
 **UI-15 — UC-11**
 
-Chờ duyệt không phát sinh nợ; thành viên không được thay đổi hóa đơn chính thức.
+Đề nghị đã gửi được giữ ở trạng thái Chờ duyệt. Chủ hóa đơn cần duyệt trước khi dùng phần này để chốt.
 
 ![Hình 5.15. Đề nghị đã gửi và đang chờ chủ hóa đơn duyệt.](images/ui-15.png)
 
 **UI-16 — UC-12**
 
-Chủ nhóm không đương nhiên là chủ hóa đơn. Còn đề nghị chờ hoặc yêu cầu chưa xử lý thì chưa được xác nhận tài chính.
+Chủ hóa đơn kiểm tra phần Bình khai và tình trạng phản hồi của Chi. Quyền duyệt thuộc chủ hóa đơn.
 
 ![Hình 5.16. Chủ rà đề nghị của Bình và tình trạng phản hồi của Chi.](images/ui-16.png)
 
 **UI-17 — UC-12**
 
-Duyệt cập nhật phân bổ tạm; chủ chờ hoặc đóng yêu cầu và tự gán đủ trước UC-04, không coi im lặng là đã duyệt.
+Sau khi duyệt Bình, chủ tiếp tục chờ Chi hoặc tự gán đủ phần dùng. Hóa đơn chỉ được xác nhận khi các yêu cầu đã xử lý.
 
 ![Hình 5.17. Bình đã được duyệt, Chi chưa phản hồi.](images/ui-17.png)
 
@@ -1305,25 +1299,25 @@ Duyệt cập nhật phân bổ tạm; chủ chờ hoặc đóng yêu cầu và 
 
 **UI-18 — UC-08**
 
-Các lựa chọn lưu trữ nhóm nếu xuất hiện là hướng phát triển sau, không thuộc quyền MVP được đặc tả.
+Người dùng mở nhóm hiện có hoặc chọn tạo nhóm mới. Các thao tác lưu trữ và bàn giao nằm trong MR-07.
 
 ![Hình 5.18. Danh sách nhóm với điểm vào tạo nhóm mới.](images/ui-18.png)
 
 **UI-19 — UC-08**
 
-Chỉ sau commit mới có nhóm và tư cách chủ; không tạo nhóm khi hủy trước gửi.
+Người dùng nhập tên, mô tả rồi xác nhận tạo nhóm. Khi lưu thành công, người tạo trở thành chủ nhóm.
 
 ![Hình 5.19. Form tên nhóm và mô tả trước khi tạo.](images/ui-19.png)
 
 **UI-20 — UC-09**
 
-Thành viên/vai trò thuộc MVP; gỡ/rời/bàn giao/lưu trữ thuộc MR-07. Không dùng các thao tác MR-07 để nghiệm thu UC-09.
+Danh sách cho biết thành viên và chủ nhóm. Các thao tác gỡ, rời, bàn giao và lưu trữ được mô tả tại MR-07.
 
 ![Hình 5.20. Danh sách thành viên Nhà chung và vai trò chủ của Chi.](images/ui-20.png)
 
 **UI-21 — UC-09**
 
-Theo chính sách thiết kế, người nhận chấp nhận mới trở thành thành viên. Hình gửi lời mời chưa minh họa trạng thái gia nhập thành công.
+Chủ nhóm gửi lời mời qua email. Người nhận phản hồi tại UI-52; chấp nhận mới tạo tư cách thành viên.
 
 ![Hình 5.21. Chủ nhóm nhập email để mời tài khoản tham gia.](images/ui-21.png)
 
@@ -1331,25 +1325,25 @@ Theo chính sách thiết kế, người nhận chấp nhận mới trở thành
 
 **UI-22 — UC-13**
 
-Ví dụ trước khi khấu trừ khoản nhận. Khi đã nhận đủ, hệ thống phải tính lại nghĩa vụ còn lại theo sổ nguồn.
+An xem các khoản cần nhận và mở từng khoản để đối chiếu hóa đơn nguồn. Số dư giảm sau khi xác nhận thực nhận.
 
 ![Hình 5.22. Danh sách khoản An cần nhận từ các phần sử dụng liên quan.](images/ui-22.png)
 
 **UI-23 — UC-14**
 
-Tổng giá trị nguồn 450.000đ không phải tổng số tiền cần chuyển sau bù trừ.
+Hai hóa đơn có tổng 450.000đ được chọn làm nguồn. Hệ thống dùng phần hưởng và số dư còn lại để tính khoản cần chuyển.
 
 ![Hình 5.23. Chọn hai hóa đơn đã xác nhận làm nguồn tất toán.](images/ui-23.png)
 
 **UI-24 — UC-14**
 
-Đây là ca có hai nguồn; Chi là chủ nhóm theo danh sách vai trò. Xem trước chưa phát hành, chưa chuyển tiền.
+Chủ nhóm Chi xem phương án hai nguồn với khoản Bình trả An 270.000đ trước khi phát hành.
 
 ![Hình 5.24. Xem trước bù trừ nhóm với khoản Bình trả An 270.000đ.](images/ui-24.png)
 
 **UI-25 — UC-14**
 
-Nguồn được giữ chỗ, không tái tạo đợt song song. Tiến độ 0/1 chưa phải hoàn tất thanh toán.
+Đợt đã phát hành giữ các nguồn đang sử dụng. Tiến độ 0/1 cho biết khoản chuyển vẫn chờ được hoàn tất.
 
 ![Hình 5.25. Đợt đã phát hành với khoản cần chuyển và tiến độ nhận đủ 0/1.](images/ui-25.png)
 
@@ -1357,61 +1351,61 @@ Nguồn được giữ chỗ, không tái tạo đợt song song. Tiến độ 0
 
 **UI-26 — UC-15**
 
-Đây là góc nhìn chủ dữ liệu được lưu/sửa; bên trả chỉ có quyền đọc thông tin liên quan qua UC-16.
+Chủ tài khoản cập nhật thông tin nhận tiền. Bên trả liên quan được xem thông tin này qua UC-16.
 
 ![Hình 5.26. Chủ thông tin nhận thiết lập ngân hàng, tài khoản và QR.](images/ui-26.png)
 
 **UI-27 — UC-15**
 
-QR minh họa không phải bằng chứng tạo QR ngân hàng, xác minh tài khoản hay tích hợp chuyển tiền.
+Người dùng chọn ảnh QR từ thiết bị để bổ sung thông tin nhận tiền. Prototype sử dụng mã mẫu.
 
 ![Hình 5.27. Chọn ảnh QR nhận tiền từ thiết bị.](images/ui-27.png)
 
 **UI-28 — UC-15**
 
-Hình dùng QR mẫu; hệ thống kiểm tra quyền truy cập QR, không tự xác thực nội dung tài khoản ngân hàng từ hình.
+Chủ xem lại QR trước khi lưu. Ứng dụng chỉ chia sẻ ảnh trong phạm vi quyền của người trả liên quan.
 
 ![Hình 5.28. Chủ xem lại QR trước khi lưu thông tin nhận.](images/ui-28.png)
 
 **UI-29 — UC-16**
 
-Góc nhìn chỉ đọc; tên/số tiền thuộc khoản liên quan, không có quyền sửa tài khoản An.
+Bình xem thông tin chuyển khoản của An để thực hiện thanh toán. Chỉ An được sửa thông tin nhận của mình.
 
 ![Hình 5.29. Bên trả xem thông tin chuyển khoản của An.](images/ui-29.png)
 
 **UI-30 — UC-16, UC-17**
 
-Nút báo đủ chỉ được dùng sau chuyển ngoài ExMa; không coi bấm mở ngân hàng là đã trả.
+Sau khi chuyển tiền bên ngoài ExMa, Bình chọn báo đã chuyển để An kiểm tra.
 
 ![Hình 5.30. Bình xem khoản cần trả, sao chép tài khoản và điểm vào báo chuyển.](images/ui-30.png)
 
 **UI-31 — UC-16**
 
-QR ghi rõ minh họa; mở app và quay lại không tự đổi nghĩa vụ hoặc trạng thái nhận tiền.
+Người trả mở mã QR và chuyển sang ngân hàng. Khi quay lại ExMa, khoản vẫn giữ trạng thái hiện tại cho tới bước báo chuyển và xác nhận.
 
 ![Hình 5.31. Bên trả xem QR của An và điểm mở ngân hàng.](images/ui-31.png)
 
 **UI-32 — UC-16**
 
-Màn mô phỏng không chứng minh ứng dụng ngân hàng đã được tích hợp hay giao dịch thành công.
+Người dùng tiếp tục thanh toán trong ứng dụng ngân hàng rồi quay về ExMa để báo chuyển.
 
 ![Hình 5.32. Mô phỏng điều hướng từ ExMa sang ứng dụng ngân hàng.](images/ui-32.png)
 
 **UI-33 — UC-17**
 
-Nghĩa vụ chưa được khấu trừ. Nút Rút báo đã được ghi nhãn Mở rộng theo MR-05; GT-06 vẫn áp dụng cho MVP.
+Khoản của Bình đang chờ An xác nhận nên số dư vẫn giữ nguyên. Rút báo chuyển là luồng mở rộng MR-05.
 
 ![Hình 5.33. Bình đã báo chuyển, đang chờ An; rút báo là nhánh mở rộng MR-05.](images/ui-33.png)
 
 **UI-34 — UC-18**
 
-Chỉ An là bên nhận được xác nhận; báo chuyển của Bình chưa phải kết quả ngân hàng hoặc nhận đủ.
+An kiểm tra tài khoản ngân hàng trước khi chọn đã nhận đủ hoặc chưa thấy tiền.
 
 ![Hình 5.34. An kiểm tra báo chuyển và chọn đã nhận đủ hoặc chưa thấy tiền.](images/ui-34.png)
 
 **UI-35 — UC-18**
 
-Cần đối chiếu giữ nguyên nghĩa vụ. Trạng thái kết thúc Đã nhận đủ/đợt Hoàn tất được quy định ở UC-18, không suy ra từ hình này.
+Chọn Cần đối chiếu giữ nguyên số dư và thông báo cho bên trả kiểm tra lại. Khi đã xác minh đủ, bên nhận tiếp tục xác nhận theo UC-18.
 
 ![Hình 5.35. Khoản cần kiểm tra lại khi An chưa thấy tiền.](images/ui-35.png)
 
@@ -1419,31 +1413,31 @@ Cần đối chiếu giữ nguyên nghĩa vụ. Trạng thái kết thúc Đã n
 
 **UI-36 — UC-06**
 
-Yêu cầu MVP còn có bốn bộ lọc mặt hàng: thời gian, nơi mua, phân loại, khoảng đơn giá; hình này không bao phủ đủ bộ lọc đó.
+Người dùng tra cứu tên món có hoặc không dấu. Bộ lọc thời gian, nơi mua, phân loại và đơn giá nằm tại UI-44.
 
 ![Hình 5.36. Tra cứu tên hàng và ví dụ tên không dấu.](images/ui-36.png)
 
 **UI-37 — UC-06**
 
-Giữ đơn vị/ngày/nơi mua và hóa đơn nguồn để đối chiếu; không tự gộp các sản phẩm chỉ vì tên gần giống.
+Chi tiết mặt hàng cho xem các lần mua, đơn vị, đơn giá và hóa đơn nguồn. Các lần mua khác đơn vị được trình bày riêng.
 
 ![Hình 5.37. Lịch sử mua và đơn giá của Cà phê đen.](images/ui-37.png)
 
 **UI-38 — UC-05**
 
-Đây là lọc hóa đơn, không thay bộ lọc mặt hàng của UC-06; Đã thanh toán phải suy từ nhận đủ, không từ báo chuyển.
+Người dùng lọc kho theo thời gian, nhóm hoặc người và trạng thái thanh toán. Trạng thái đã thanh toán dựa trên kết quả nhận đủ.
 
 ![Hình 5.38. Bộ lọc kho hóa đơn theo thời gian, nhóm/người và trạng thái thanh toán.](images/ui-38.png)
 
 **UI-39 — UC-07**
 
-Ví dụ 90.000đ phần H01 + 60.000đ cà phê = 150.000đ; không tính toàn bộ tiền ứng hoặc tiền hoàn trả nợ.
+Chi tiêu của An gồm 90.000đ phần H01 và 60.000đ cà phê, tổng 150.000đ. Số này được tính theo phần sử dụng.
 
 ![Hình 5.39. Chi tiêu tháng theo phần sử dụng và phân loại.](images/ui-39.png)
 
 **UI-40 — UC-19**
 
-Mở/đánh đã đọc không đồng nghĩa duyệt phần hoặc đã nhận tiền; quyền đối tượng phải được kiểm tra lại.
+Thông báo dẫn tới yêu cầu hoặc khoản tiền liên quan. Đánh dấu đã đọc chỉ cập nhật trạng thái đọc; việc duyệt hoặc nhận tiền được thực hiện ở màn tương ứng.
 
 ![Hình 5.40. Danh sách tác vụ và thông báo nghiệp vụ.](images/ui-40.png)
 
@@ -1603,9 +1597,9 @@ Chức năng nhóm yêu cầu tài khoản.
 
 **UI-60 — UC-04, timeout. FR-043**
 
-Kết quả chưa rõ phải kiểm tra trạng thái trước retry.
+Kết quả chưa rõ phải kiểm tra trạng thái trước gửi lại.
 
-![Hình 5.60. Kết quả chưa rõ phải kiểm tra trạng thái trước retry.](images/ui-60.png)
+![Hình 5.60. Kết quả chưa rõ phải kiểm tra trạng thái trước gửi lại.](images/ui-60.png)
 
 [Mở khung Figma](https://www.figma.com/design/gqBqlf3korF52A58nUjxSx?node-id=197-7514)
 
@@ -1760,17 +1754,16 @@ Thành viên nhận yêu cầu chọn lại cùng lý do.
 | FR-005, FR-006, FR-014 | UC-04, nhập/phạm vi/chốt | UI-05, UI-06, UI-13, UI-46, UI-47, UI-48 | Ba phạm vi có kết quả, cá nhân không tạo nợ. | Ghi nguyên tử đúng phần và đúng người ứng MVP. |
 | FR-007, FR-011, FR-013 | UC-04, dòng hàng/phân loại/gợi ý | UI-07, UI-54, UI-55, UI-56 | Sửa dòng, đổi loại, áp dụng gợi ý có xác nhận. | Validation, người hưởng đúng quyền, tổng phân bổ. |
 | FR-019 | UC-06, áp dụng bộ lọc | UI-44, UI-45 | Đủ bốn trường và kết quả sau áp dụng. | Mọi kết quả thỏa toàn bộ điều kiện. |
-| FR-023 | UC-09, phản hồi lời mời | UI-52, UI-53, UI-65 | Chấp nhận và từ chối có kết quả khác nhau. | Chỉ chấp nhận tạo thành viên, retry không trùng. |
+| FR-023 | UC-09, phản hồi lời mời | UI-52, UI-53, UI-65 | Chấp nhận và từ chối có kết quả khác nhau. | Chỉ chấp nhận tạo thành viên, gửi lại không trùng. |
 | FR-024, FR-025, FR-026 | UC-10 gửi / 11 khai / 12 duyệt | UI-42, UI-43, UI-14, UI-15, UI-16, UI-17, UI-66, UI-67 | Nháp H02 khác H01 đã chốt; từ chối có lý do. | Không tạo nợ trước chốt, từ chối bản cũ. |
 | FR-037, FR-039 | UC-18, nhận đủ và tải lại | UI-49, UI-50, UI-51, UI-61, UI-62, UI-64 | Tiến độ và số dư nhất quán sau nhận đủ. | Chỉ ghi một sự kiện, không khấu trừ hai lần. |
 | FR-001 | UC-01, vào kho khách | UI-57, UI-58, UI-59 | Kho cục bộ, nhóm cần tài khoản. | Mất mạng và cách ly kho khách/tài khoản. |
-| FR-043 | UC-04/18, timeout | UI-60, UI-61, UI-62 | Kiểm tra kết quả trước retry. | Mô phỏng timeout sau commit và idempotency. |
+| FR-043 | UC-04/18, timeout | UI-60, UI-61, UI-62 | Kiểm tra kết quả trước gửi lại. | Mô phỏng timeout sau khi ghi nhận và idempotency. |
 | FR-012 | UC-04, chia đồng dư | UI-63 | An ID01 nhận dư dù Bình ứng. | Tổng 100.000đ, kết quả ổn định theo ID. |
-
 
 ## 5.11. Bỏ nháp, hủy hóa đơn và các trường hợp bị chặn
 
-Prototype dùng các bộ trạng thái minh họa độc lập. Luồng hủy H01 chưa thanh toán bắt đầu từ chi tiết H01. Các ca đã phát hành, chờ xác nhận và đã thực nhận có điểm bắt đầu riêng trong Figma.
+Luồng hủy bắt đầu từ chi tiết H01; luồng bỏ nháp bắt đầu từ H05. Các ca nguồn đã phát hành, khoản đang chờ và đã thực nhận có điểm bắt đầu riêng để xem cách xử lý từng trạng thái.
 
 [Mở hủy H01](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=102-6230&starting-point-node-id=102%3A6230) · [Mở bỏ nháp](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=102-7548&starting-point-node-id=102%3A7548) · [Ca nguồn đã phát hành](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=616-23146&starting-point-node-id=616%3A23146) · [Ca có khoản chờ](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=121-2960&starting-point-node-id=121%3A2960) · [Ca đã thực nhận](https://www.figma.com/proto/gqBqlf3korF52A58nUjxSx?node-id=115-2430&starting-point-node-id=115%3A2430)
 
@@ -1896,7 +1889,6 @@ Hủy sau nhận đủ cần xem trước hoàn An trả Bình 180.000đ, trả 
 
 [Mở khung Figma](https://www.figma.com/design/gqBqlf3korF52A58nUjxSx?node-id=376-11513)
 
-
 ### 5.11.1. Truy vết và ca nghiệm thu
 
 | FR | UC / bước | UI và node tại hình | Kiểm chứng |
@@ -1904,6 +1896,6 @@ Hủy sau nhận đủ cần xem trước hoàn An trả Bình 180.000đ, trả 
 | FR-045 | UC-20, 1–5 | UI-68–UI-71 | Bỏ/khôi phục giữ ID, nội dung và công nợ; bản vừa xác nhận không còn được bỏ như nháp. |
 | FR-046 | UC-21, 1–5 | UI-72–UI-77 | H01 giữ bản gốc, số dư về 0, tổng chi An còn 60.000đ; danh sách và Cá nhân mở đúng trạng thái mới. |
 | FR-047 | UC-21, 2a–2c | UI-78–UI-82 | Trong đợt/chờ nhận bị chặn; đã thực nhận chỉ đi luồng hoàn mở rộng. |
-| FR-046, FR-047 | UC-21, 4a–4b | Kiểm thử dữ liệu khi triển khai | Hai yêu cầu hủy đồng thời, hủy cùng lúc phát hành đợt, báo chuyển hoặc nhận tiền chỉ ghi chuyển trạng thái hợp lệ. Retry không xóa nghĩa vụ hai lần. |
+| FR-046, FR-047 | UC-21, 4a–4b | Kiểm thử dữ liệu khi triển khai | Hai yêu cầu hủy đồng thời, hủy cùng lúc phát hành đợt, báo chuyển hoặc nhận tiền chỉ ghi chuyển trạng thái hợp lệ. gửi lại không xóa nghĩa vụ hai lần. |
 
-Ảnh Figma minh họa các quyết định và phản hồi. Quyền tại API, khóa nguồn, thao tác nguyên tử, retry và giao dịch đồng thời cần được kiểm thử trên bản triển khai.
+Khi triển khai, cần kiểm thử thêm quyền tại API, giữ chỗ nguồn, ghi nhận nguyên tử và gửi lại yêu cầu, đặc biệt khi nhiều người thao tác đồng thời.
