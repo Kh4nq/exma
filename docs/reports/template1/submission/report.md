@@ -1,26 +1,18 @@
 ---
-title: Phân tích yêu cầu phần mềm
-project: ExMa – Expense Management
+title: REQUIREMENTS ANALYSIS
+project: ExMa — Nhóm 08
+cover-project: NMCNPM - ExMa - 08
 course: Nhập môn Công nghệ phần mềm
 render:
-  cover: false
-  toc: false
-  paper: Letter
+  paper: A4
+  landscape: false
+  cover: true
+  toc: true
+  toc-depth: 2
+  section-page-breaks: true
 ---
 
 # ExMa – Expense Management
-
-**Phân tích yêu cầu phần mềm — Nhóm 8**
-
-ExMa – Expense Management, Nhóm 8
-
-## Mục lục
-
-- [1. Bảng đánh giá thành viên](#chuong-1)
-- [2. Mô tả bài toán](#chuong-2)
-- [3. Tổng quan yêu cầu](#chuong-3)
-- [4. Đặc tả yêu cầu](#chuong-4)
-- [5. Bản mẫu Prototype](#chuong-5)
 
 Tài liệu xác định phạm vi và hành vi MVP để làm cơ sở thiết kế, cài đặt và kiểm thử. Nội dung gồm yêu cầu, quy tắc tài chính, quyền truy cập, mô hình và đặc tả Use Case, cùng Prototype minh họa. Chuyển tiền diễn ra ngoài ExMa; báo chuyển chưa giảm nghĩa vụ. Khoản chuyển được khấu trừ khi bên nhận xác nhận đủ; phần nghĩa vụ triệt tiêu do bù trừ được hoàn tất riêng, không tạo sự kiện nhận tiền giả.
 
