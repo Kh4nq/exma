@@ -1,0 +1,403 @@
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:exma_mobile/app/bills_app.dart';
+import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
+import 'package:exma_mobile/features/bills/application/bill_providers.dart';
+import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
+import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
+import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
+import 'package:exma_mobile/features/ocr/application/ocr_providers.dart';
+import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart';
+import 'package:exma_mobile/features/ocr/data/mock_ocr_service.dart';
+import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
+import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
+
+class FixtureBundle extends CachingAssetBundle {
+  @override
+  Future<String> loadString(String key, {bool cache = true}) async =>
+      File(key).readAsStringSync();
+  @override
+  Future<ByteData> load(String key) async =>
+      ByteData.sublistView(File(key).readAsBytesSync());
+}
+
+class FakePicker implements ReceiptImagePicker {
+  final Object? error;
+  final String? path;
+  final calls = <ImageSource>[];
+  FakePicker({this.error, this.path = 'local-receipt.jpg'});
+  @override
+  Future<String?> pickImage(ImageSource source) async {
+    calls.add(source);
+    if (error != null) throw error!;
+    return path;
+  }
+}
+
+class SpyRepo extends MockBillRepository {
+  int creates = 0, confirms = 0, updates = 0;
+  @override
+  Future<BillDetail> createDraft(CreateBillInput input,
+      {required String idempotencyKey}) {
+    creates++;
+    return super.createDraft(input, idempotencyKey: idempotencyKey);
+  }
+
+  @override
+  Future<BillDetail> updateDraft(String id, UpdateBillInput input,
+      {required String idempotencyKey}) {
+    updates++;
+    return super.updateDraft(id, input, idempotencyKey: idempotencyKey);
+  }
+
+  @override
+  Future<BillDetail> confirmBill(String id,
+      {required int expectedVersion, required String idempotencyKey}) {
+    confirms++;
+    return super.confirmBill(id,
+        expectedVersion: expectedVersion, idempotencyKey: idempotencyKey);
+  }
+}
+
+Future<ProviderContainer> start(WidgetTester t,
+    {MockOcrScenario scenario = MockOcrScenario.totalMismatch,
+    FakePicker? picker,
+    SpyRepo? repo,
+    String? draftId}) async {
+  t.view.physicalSize = const Size(480, 1100);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  final router = createBillRouter(
+      initialLocation: draftId == null ? '/bills/new' : '/bills/$draftId/edit');
+  addTearDown(router.dispose);
+  await t.pumpWidget(ProviderScope(overrides: [
+    billRouterProvider.overrideWithValue(router),
+    billRepositoryProvider.overrideWithValue(repo ?? SpyRepo()),
+    billSessionProvider.overrideWithValue(const SessionState(
+        mode: AppMode.authenticated,
+        userId: BillFixtures.an,
+        displayName: 'An')),
+    billParticipantsProvider.overrideWithValue(const [
+      BillParticipant(BillFixtures.an, 'An'),
+      BillParticipant(BillFixtures.binh, 'Bình'),
+      BillParticipant(BillFixtures.chi, 'Chi')
+    ]),
+    billGroupsProvider.overrideWithValue(const [
+      BillGroup(BillFixtures.groupId, 'Nhà chung', [
+        BillParticipant(BillFixtures.an, 'An'),
+        BillParticipant(BillFixtures.binh, 'Bình'),
+        BillParticipant(BillFixtures.chi, 'Chi')
+      ])
+    ]),
+    mockOcrScenarioProvider.overrideWith((ref) => scenario),
+    mockOcrServiceProvider.overrideWith((ref) => MockOcrService(
+        scenario: ref.watch(mockOcrScenarioProvider), bundle: FixtureBundle())),
+    receiptImagePickerProvider.overrideWithValue(picker ?? FakePicker()),
+  ], child: const RepaintBoundary(key: Key('ocr-preview'), child: BillsApp())));
+  await t.pumpAndSettle();
+  final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+  final c = container.read(billEditorProvider(draftId ?? 'new'));
+  if (draftId == null) {
+    c.title = 'Bữa tối nhà mình';
+    c.setScope('DIRECT');
+  }
+  c.step = 1;
+  c.changed();
+  await t.pumpAndSettle();
+  return container;
+}
+
+Future<void> tap(WidgetTester t, Finder f) async {
+  await t.pump();
+  await t.ensureVisible(f);
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
+Future<void> scan(WidgetTester t, {String source = 'Dùng ảnh mẫu'}) async {
+  await tap(t, find.byKey(const Key('scan-receipt')));
+  await tap(t, find.text(source));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+      'all four root-bundled fixture payloads match HD05, preserve nulls and failures',
+      () async {
+    for (final s in MockOcrScenario.values.take(4)) {
+      final service = MockOcrService(scenario: s);
+      final raw = await service.recognizeImage('fixture.jpg');
+      final result = service.parse(raw);
+      expect(result.schemaVersion, '1.0.0');
+      expect(raw.success, true);
+      if (s == MockOcrScenario.clear) {
+        expect(result.computedTotalVnd, 360000);
+        expect(result.items.map((i) => i.name), ['Pizza', 'Mì', 'Nước']);
+      }
+      if (s == MockOcrScenario.totalMismatch) {
+        expect(result.discrepancyVnd, 30000);
+        expect(result.items.last.unitPriceVnd, 10000);
+        expect(result.items.last.needsReview, true);
+      }
+      if (s == MockOcrScenario.missingFields) {
+        expect(result.items.last.unitPriceVnd, isNull);
+        expect(result.items.last.quantity, isNull);
+        expect(result.items.last.lineTotalVnd, isNull);
+      }
+      if (s == MockOcrScenario.noText) {
+        expect(result.status, OcrParseStatus.failedNoItems);
+        expect(result.items, isEmpty);
+      }
+    }
+  });
+  testWidgets(
+      '30000 mismatch -> edit Water -> 360000 matched -> FE2 draft assignment without confirm',
+      (t) async {
+    final repo = SpyRepo();
+    final container = await start(t, repo: repo);
+    final editor = container.read(billEditorProvider('new'));
+    await scan(t);
+    expect(find.text('Kiểm tra hóa đơn'), findsOneWidget);
+    expect(
+        find.text(
+            'Lệch 30.000 đ — Tổng in 360.000 đ · Dòng đọc được 330.000 đ'),
+        findsOneWidget);
+    expect(find.text('Cần kiểm tra'), findsOneWidget);
+    expect(find.text('Phân loại đề xuất: Ăn uống'), findsNWidgets(3));
+    expect(t.widget<FilledButton>(find.byKey(const Key('ocr-apply'))).onPressed,
+        isNull);
+    expect(editor.items, isEmpty);
+    await tap(t, find.byTooltip('Sửa dòng OCR 3'));
+    expect(find.text('Sửa dòng OCR'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('ocr-price')), '20000');
+    await t.pump();
+    expect(find.text('3 × 20.000 đ = 60.000 đ'), findsOneWidget);
+    await tap(t, find.byKey(const Key('ocr-save-line')));
+    expect(find.byKey(const Key('ocr-discrepancy')), findsNothing);
+    expect(find.text('Tổng dòng đã khớp tổng in'), findsOneWidget);
+    expect(find.text('Cần kiểm tra'), findsNothing);
+    await tap(t, find.byKey(const Key('ocr-apply')));
+    expect(find.textContaining('Bước 2/3'), findsOneWidget);
+    expect(editor.total, 360000);
+    expect(editor.items.map((i) => i.name), ['Pizza', 'Mì', 'Nước']);
+    expect(editor.items.last.lineTotalVnd, 60000);
+    expect(editor.items.every((i) => i.beneficiaryIds.isEmpty), true);
+    expect(editor.confirmed, isNull);
+    expect(repo.confirms, 0);
+    expect(repo.creates, 0);
+    expect(repo.updates, 0);
+  });
+  testWidgets(
+      'cancel reviewed OCR keeps all previous draft fields, categories and beneficiaries',
+      (t) async {
+    final container = await start(t);
+    final c = container.read(billEditorProvider('new'));
+    c.putItem(BillItemInput(
+        name: 'Món cũ',
+        unit: 'phần',
+        unitPriceVnd: 90000,
+        quantity: ExactQuantity.parse('1'),
+        categoryCode: ItemCategory.groceries,
+        beneficiaryIds: [BillFixtures.binh]));
+    final before = jsonEncode(c.input.toJson());
+    await scan(t);
+    await tap(t, find.byTooltip('Sửa dòng OCR 3'));
+    await t.enterText(find.byKey(const Key('ocr-price')), '20000');
+    await tap(t, find.byKey(const Key('ocr-save-line')));
+    await tap(t, find.text('Hủy OCR'));
+    expect(jsonEncode(c.input.toJson()), before);
+    expect(find.text('Món cũ'), findsOneWidget);
+    expect(c.items.single.categoryCode, ItemCategory.groceries);
+    expect(c.items.single.beneficiaryIds, [BillFixtures.binh]);
+  });
+  testWidgets(
+      'apply appends to existing rows and PERSONAL auto-assigns owner only',
+      (t) async {
+    final container = await start(t, scenario: MockOcrScenario.clear);
+    final c = container.read(billEditorProvider('new'));
+    c.setScope('PERSONAL');
+    c.putItem(BillItemInput(
+        name: 'Món cũ',
+        unit: 'phần',
+        unitPriceVnd: 10000,
+        quantity: ExactQuantity.parse('1'),
+        categoryCode: ItemCategory.shopping));
+    await scan(t);
+    await tap(t, find.byKey(const Key('ocr-apply')));
+    expect(c.items.length, 4);
+    expect(c.total, 370000);
+    expect(c.items.first.categoryCode, ItemCategory.shopping);
+    expect(
+        c.items.every((i) => listEquals(i.beneficiaryIds, [BillFixtures.an])),
+        true);
+    expect(c.saved, isNull);
+  });
+  testWidgets(
+      'missing price/quantity remain blank, block apply and must be repaired',
+      (t) async {
+    await start(t, scenario: MockOcrScenario.missingFields);
+    await scan(t);
+    expect(t.widget<FilledButton>(find.byKey(const Key('ocr-apply'))).onPressed,
+        isNull);
+    await tap(t, find.byTooltip('Sửa dòng OCR 2'));
+    expect(
+        t
+            .widget<TextField>(find.byKey(const Key('ocr-price')))
+            .controller!
+            .text,
+        '');
+    expect(
+        t
+            .widget<TextField>(find.byKey(const Key('ocr-quantity')))
+            .controller!
+            .text,
+        '');
+    expect(
+        t
+            .widget<FilledButton>(find.byKey(const Key('ocr-save-line')))
+            .onPressed,
+        isNull);
+    await t.enterText(find.byKey(const Key('ocr-price')), '10001');
+    await t.enterText(find.byKey(const Key('ocr-quantity')), '0.3333');
+    await t.pump();
+    expect(
+        t
+            .widget<FilledButton>(find.byKey(const Key('ocr-save-line')))
+            .onPressed,
+        isNull);
+    await t.enterText(find.byKey(const Key('ocr-price')), '40000');
+    await t.enterText(find.byKey(const Key('ocr-quantity')), '1');
+    await tap(t, find.byKey(const Key('ocr-save-line')));
+    expect(find.text('Tổng dòng đã khớp tổng in'), findsOneWidget);
+    expect(t.widget<FilledButton>(find.byKey(const Key('ocr-apply'))).onPressed,
+        isNotNull);
+  });
+  for (final s in [
+    MockOcrScenario.permissionDenied,
+    MockOcrScenario.imageUnreadable,
+    MockOcrScenario.noText
+  ]) {
+    testWidgets('mock ${s.name} allows manual fallback without draft mutation',
+        (t) async {
+      final container = await start(t, scenario: s);
+      final c = container.read(billEditorProvider('new'));
+      final before = jsonEncode(c.input.toJson());
+      await scan(t, source: 'Chụp ảnh');
+      expect(find.text('Kiểm tra hóa đơn'), findsNothing);
+      expect(
+          find.textContaining(s == MockOcrScenario.permissionDenied
+              ? 'Chưa có quyền'
+              : s == MockOcrScenario.imageUnreadable
+                  ? 'Ảnh không đọc được'
+                  : 'Không tìm thấy văn bản'),
+          findsOneWidget);
+      expect(t.takeException(), isNull);
+      await tap(t, find.text('Chuyển sang nhập tay'));
+      expect(find.byKey(const Key('add-item')), findsOneWidget);
+      expect(jsonEncode(c.input.toJson()), before);
+    });
+  }
+  for (final code in ['camera_access_denied', 'invalid_image']) {
+    testWidgets('native picker $code is caught and can fall back to manual',
+        (t) async {
+      final picker = FakePicker(error: PlatformException(code: code));
+      await start(t, picker: picker);
+      await scan(t,
+          source:
+              code == 'camera_access_denied' ? 'Chụp ảnh' : 'Chọn từ thư viện');
+      expect(
+          picker.calls.single,
+          code == 'camera_access_denied'
+              ? ImageSource.camera
+              : ImageSource.gallery);
+      expect(
+          find.textContaining(code == 'camera_access_denied'
+              ? 'Chưa có quyền'
+              : 'Ảnh không đọc được'),
+          findsOneWidget);
+      await tap(t, find.text('Chuyển sang nhập tay'));
+      expect(find.byKey(const Key('add-item')), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+  testWidgets('cancel native picker does not enter review or mutate draft',
+      (t) async {
+    final c = await start(t, picker: FakePicker(path: null));
+    final editor = c.read(billEditorProvider('new'));
+    final before = jsonEncode(editor.input.toJson());
+    await scan(t, source: 'Chọn từ thư viện');
+    expect(find.text('Quét hóa đơn'), findsOneWidget);
+    expect(find.text('Kiểm tra hóa đơn'), findsNothing);
+    await tap(t, find.text('Hủy OCR'));
+    expect(jsonEncode(editor.input.toJson()), before);
+  });
+  testWidgets(
+      'existing GROUP draft loads and OCR cancellation preserves persisted snapshot',
+      (t) async {
+    final repo = SpyRepo();
+    final id = BillFixtures.h02.id;
+    final container = await start(t, repo: repo, draftId: id);
+    final c = container.read(billEditorProvider(id));
+    expect(c.loadFailed, false);
+    expect(c.scope, 'GROUP');
+    final before = jsonEncode(c.input.toJson());
+    await scan(t);
+    await tap(t, find.text('Hủy OCR'));
+    expect(jsonEncode(c.input.toJson()), before);
+    expect(repo.updates, 0);
+    expect(repo.confirms, 0);
+  });
+  test(
+      'review deletion removes missing row without synthesizing adjustment or mutating source',
+      () {
+    final source = MockOcrService.parseFixture(
+        jsonDecode(File('assets/ocr/hd05_3.json').readAsStringSync())
+            as Map<String, dynamic>);
+    final c = OcrReviewController(source);
+    expect(c.canApply, false);
+    c.remove(1);
+    expect(c.canApply, true);
+    expect(c.computedTotalVnd, 45000);
+    expect(c.discrepancyVnd, 40000);
+    expect(c.toDraftItems().length, 1);
+    expect(source.items.length, 2);
+    c.dispose();
+  });
+  testWidgets('render OCR review at phone width without overflow', (t) async {
+    await t.runAsync(() async {
+      final font = File('${Platform.environment['WINDIR']}/Fonts/arial.ttf');
+      if (font.existsSync()) {
+        final loader = FontLoader('Roboto')
+          ..addFont(
+              Future.value(ByteData.sublistView(await font.readAsBytes())));
+        await loader.load();
+      }
+      final icons = FontLoader('MaterialIcons')
+        ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+      await icons.load();
+    });
+    await start(t);
+    await scan(t);
+    expect(t.takeException(), isNull);
+    await t.runAsync(() async {
+      final boundary = t.renderObject<RenderRepaintBoundary>(
+          find.byKey(const Key('ocr-preview')));
+      final image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final file = File('../../tmp/fe6-review.png');
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+    expect(t.takeException(), isNull);
+  });
+}

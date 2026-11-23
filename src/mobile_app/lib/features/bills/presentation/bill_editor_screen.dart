@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
 import 'bill_item_dialog.dart';
+import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
 
 class BillEditorScreen extends ConsumerStatefulWidget {
@@ -209,6 +210,24 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           children: [
                             const Text(
                                 'Thêm món rồi chọn người sử dụng. Có thể lưu nháp khi chưa gán đủ phần.'),
+                            OutlinedButton.icon(
+                                key: const Key('scan-receipt'),
+                                onPressed: c.locked
+                                    ? null
+                                    : () async {
+                                        final result = await context
+                                            .push<List<BillItemInput>>(
+                                                '/bills/${widget.draftId}/ocr');
+                                        if (!mounted || result == null) return;
+                                        if (!c.appendOcrItems(result))
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(const SnackBar(
+                                                  content: Text(
+                                                      'Nháp đã thay đổi trạng thái. Chưa áp dụng kết quả OCR.')));
+                                      },
+                                icon:
+                                    const Icon(Icons.document_scanner_outlined),
+                                label: const Text('Quét hóa đơn')),
                             for (var i = 0; i < c.items.length; i++)
                               billCard(Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

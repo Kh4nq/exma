@@ -151,6 +151,17 @@ class BillEditorController extends ChangeNotifier {
     changed();
   }
 
+  bool appendOcrItems(List<BillItemInput> incoming) {
+    if (disposed || locked || incoming.isEmpty) return false;
+    final appended = incoming
+        .map((i) => _withIds(i, scope == 'PERSONAL' ? [ownerId] : const []))
+        .toList();
+    items = [...items, ...appended];
+    step = 1;
+    changed();
+    return true;
+  }
+
   void removeItem(int index) {
     if (!locked) {
       items = [...items]..removeAt(index);
@@ -167,10 +178,7 @@ class BillEditorController extends ChangeNotifier {
       if (result.isFromStaleCache)
         throw StateError('Cần kết nối để sửa hóa đơn');
       final b = result.data;
-      if (b.scope.jsonValue != scope ||
-          b.groupId != groupId ||
-          b.ownerId != ownerId ||
-          b.status != BillStatus.draft)
+      if (b.ownerId != ownerId || b.status != BillStatus.draft)
         throw StateError('Chỉ chủ được sửa bản nháp');
       saved = b;
       title = b.title;
