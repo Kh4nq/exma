@@ -1,0 +1,170 @@
+import '../../../core/domain/bill_splitter.dart';
+import 'bill_models.dart';
+
+class BillItemInput {
+  final String name, unit;
+  final int unitPriceVnd;
+  final ExactQuantity quantity;
+  final ItemCategory categoryCode;
+  final List<String> beneficiaryIds;
+  BillItemInput({
+    required this.name,
+    required this.unit,
+    required this.unitPriceVnd,
+    required this.quantity,
+    this.categoryCode = ItemCategory.uncategorized,
+    List<String> beneficiaryIds = const [],
+  }) : beneficiaryIds = List.unmodifiable(
+          beneficiaryIds.map(normalizeBeneficiaryId),
+        ) {
+    if (name.trim().isEmpty ||
+        name.trim().length > 200 ||
+        unit.trim().isEmpty ||
+        unit.trim().length > 50) throw ArgumentError('Invalid item name/unit');
+    quantity.lineTotalVnd(unitPriceVnd);
+    if (this.beneficiaryIds.toSet().length != this.beneficiaryIds.length)
+      throw ArgumentError('Duplicate beneficiary');
+  }
+  int get lineTotalVnd => quantity.lineTotalVnd(unitPriceVnd);
+  factory BillItemInput.fromJson(Map<String, dynamic> j) => BillItemInput(
+        name: j['name'] as String,
+        unit: j['unit'] as String,
+        unitPriceVnd: j['unit_price_vnd'] as int,
+        quantity: ExactQuantity.parse(j['quantity'] as String),
+        categoryCode: ItemCategory.fromJson(
+          j['category_code'] as String? ?? 'UNCATEGORIZED',
+        ),
+        beneficiaryIds: (j['beneficiary_ids'] as List? ?? []).cast<String>(),
+      );
+  Map<String, dynamic> toJson() => {
+        'name': name.trim(),
+        'unit': unit.trim(),
+        'unit_price_vnd': unitPriceVnd,
+        'quantity': quantity.toString(),
+        'category_code': categoryCode.toJson(),
+        'beneficiary_ids': beneficiaryIds,
+      };
+}
+
+class CreateBillInput {
+  final String title, purchaseDate;
+  final String? merchantName, groupId;
+  final String scope;
+  final List<BillItemInput> items;
+  const CreateBillInput({
+    required this.title,
+    this.merchantName,
+    required this.purchaseDate,
+    required this.scope,
+    this.groupId,
+    required this.items,
+  });
+
+  /// Empty PERSONAL beneficiaries are assigned by the repository on draft save.
+  void validate({
+    required String ownerId,
+    bool forConfirmation = false,
+    Set<String>? groupMemberIds,
+  }) {
+    BillScopeType.fromJson(scope);
+    if (title.trim().isEmpty) throw ArgumentError('Empty title');
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(purchaseDate) ||
+        DateTime.tryParse(purchaseDate)?.toIso8601String().substring(0, 10) !=
+            purchaseDate) throw ArgumentError('Invalid purchase date');
+    if ((scope == 'GROUP') != (groupId != null && groupId!.isNotEmpty) ||
+        (scope != 'GROUP' && groupId != null))
+      throw ArgumentError('Invalid group scope');
+    if (forConfirmation && items.isEmpty) throw ArgumentError('No items');
+    for (final item in items) {
+      if (scope == 'PERSONAL' &&
+          (item.beneficiaryIds.any((id) => id != ownerId) ||
+              (forConfirmation && item.beneficiaryIds.length != 1)))
+        throw ArgumentError('INVALID_BENEFICIARY_SCOPE');
+      if (scope == 'GROUP' &&
+          groupMemberIds != null &&
+          (!groupMemberIds.contains(ownerId) ||
+              !item.beneficiaryIds.every(groupMemberIds.contains)))
+        throw ArgumentError('INVALID_BENEFICIARY_SCOPE');
+      if (forConfirmation && item.beneficiaryIds.isEmpty)
+        throw ArgumentError('Missing beneficiary');
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'merchant_name': merchantName,
+        'purchase_date': purchaseDate,
+        'scope': scope,
+        'group_id': groupId,
+        'items': items.map((e) => e.toJson()).toList(),
+      };
+  factory CreateBillInput.fromJson(Map<String, dynamic> j) => CreateBillInput(
+        title: j['title'] as String,
+        merchantName: j['merchant_name'] as String?,
+        purchaseDate: j['purchase_date'] as String,
+        scope: j['scope'] as String,
+        groupId: j['group_id'] as String?,
+        items: (j['items'] as List)
+            .map((e) => BillItemInput.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class UpdateBillInput extends CreateBillInput {
+  final int expectedVersion;
+  const UpdateBillInput({
+    required this.expectedVersion,
+    required super.title,
+    super.merchantName,
+    required super.purchaseDate,
+    required super.scope,
+    super.groupId,
+    required super.items,
+  });
+  @override
+  Map<String, dynamic> toJson() => {
+        ...super.toJson(),
+        'expected_version': expectedVersion,
+      };
+  factory UpdateBillInput.fromJson(Map<String, dynamic> j) => UpdateBillInput(
+        expectedVersion: j['expected_version'] as int,
+        title: j['title'] as String,
+        merchantName: j['merchant_name'] as String?,
+        purchaseDate: j['purchase_date'] as String,
+        scope: j['scope'] as String,
+        groupId: j['group_id'] as String?,
+        items: (j['items'] as List)
+            .map((e) => BillItemInput.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class BillFilter {
+  final String view;
+  final String? fromDate, toDate, scope, groupId, participantId, paymentStatus;
+  final int limit, offset;
+  const BillFilter({
+    this.view = 'VAULT',
+    this.fromDate,
+    this.toDate,
+    this.scope,
+    this.groupId,
+    this.participantId,
+    this.paymentStatus,
+    this.limit = 50,
+    this.offset = 0,
+  });
+  Map<String, dynamic> toJson() => {
+        'view': view,
+        if (fromDate != null) 'from_date': fromDate,
+        if (toDate != null) 'to_date': toDate,
+        if (scope != null) 'scope': scope,
+        if (groupId != null) 'group_id': groupId,
+        if (participantId != null) 'participant_id': participantId,
+        if (paymentStatus != null) 'payment_status': paymentStatus,
+        'limit': limit,
+        'offset': offset,
+      };
+}
+
+typedef BillFilterQuery = BillFilter;
