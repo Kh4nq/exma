@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0.0",
+  "status": "PARTIAL_REVIEW_REQUIRED",
+  "merchant_guess": "Siêu thị Mini",
+  "purchase_date_guess": null,
+  "printed_total_vnd": 85000,
+  "computed_total_vnd": 45000,
+  "discrepancy_vnd": 40000,
+  "items": [
+    {
+      "name": "Sữa tươi",
+      "unit": "hộp",
+      "quantity": "1",
+      "unit_price_vnd": 45000,
+      "line_total_vnd": 45000,
+      "suggested_category_code": "GROCERIES",
+      "needs_review": false,
+      "review_reasons": [],
+      "raw_line": "Sua tuoi 1 45.000"
+    },
+    {
+      "name": "Bánh mì gói",
+      "unit": "gói",
+      "quantity": null,
+      "unit_price_vnd": null,
+      "line_total_vnd": null,
+      "suggested_category_code": "FOOD_DRINK",
+      "needs_review": true,
+      "review_reasons": [
+        "MISSING_QUANTITY",
+        "MISSING_UNIT_PRICE"
+      ],
+      "raw_line": "Banh mi goi ###"
+    }
+  ]
+}

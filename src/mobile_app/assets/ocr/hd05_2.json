@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "status": "PARTIAL_REVIEW_REQUIRED",
+  "merchant_guess": "Quán Nhà",
+  "purchase_date_guess": "2026-11-07",
+  "printed_total_vnd": 360000,
+  "computed_total_vnd": 330000,
+  "discrepancy_vnd": 30000,
+  "items": [
+    {
+      "name": "Pizza",
+      "unit": "phần",
+      "quantity": "1",
+      "unit_price_vnd": 180000,
+      "line_total_vnd": 180000,
+      "suggested_category_code": "FOOD_DRINK",
+      "needs_review": false,
+      "review_reasons": [],
+      "raw_line": "Pizza 1x180.000 180.000"
+    },
+    {
+      "name": "Mì",
+      "unit": "phần",
+      "quantity": "1",
+      "unit_price_vnd": 120000,
+      "line_total_vnd": 120000,
+      "suggested_category_code": "FOOD_DRINK",
+      "needs_review": false,
+      "review_reasons": [],
+      "raw_line": "Mi 1x120.000 120.000"
+    },
+    {
+      "name": "Nước",
+      "unit": "ly",
+      "quantity": "3",
+      "unit_price_vnd": 10000,
+      "line_total_vnd": 30000,
+      "suggested_category_code": "FOOD_DRINK",
+      "needs_review": true,
+      "review_reasons": [
+        "PRICE_LOW_CONFIDENCE",
+        "TOTAL_MISMATCH"
+      ],
+      "raw_line": "Nuoc 3x10.000 30.000"
+    }
+  ]
+}

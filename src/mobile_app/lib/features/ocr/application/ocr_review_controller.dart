@@ -1,0 +1,69 @@
+import 'package:flutter/foundation.dart';
+import '../../bills/domain/bill_repository.dart';
+import '../domain/ocr_contracts.dart';
+
+class OcrReviewController extends ChangeNotifier {
+  final OcrParseResult source;
+  List<ParsedReceiptItem> _items;
+  OcrReviewController(this.source) : _items = List.of(source.items);
+  List<ParsedReceiptItem> get items => List.unmodifiable(_items);
+  int? totalFor(ParsedReceiptItem i) {
+    try {
+      if (i.quantity == null || i.unitPriceVnd == null) return null;
+      return ExactQuantity.parse(i.quantity!).lineTotalVnd(i.unitPriceVnd!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  int get computedTotalVnd =>
+      _items.fold(0, (sum, i) => sum + (totalFor(i) ?? 0));
+  int? get discrepancyVnd => source.printedTotalVnd == null
+      ? null
+      : source.printedTotalVnd! - computedTotalVnd;
+  BillItemInput? validatedItem(ParsedReceiptItem i) {
+    try {
+      if (i.needsReview ||
+          i.name == null ||
+          i.quantity == null ||
+          i.unitPriceVnd == null ||
+          totalFor(i) != i.lineTotalVnd) return null;
+      return BillItemInput(
+          name: i.name!,
+          unit: i.unit,
+          unitPriceVnd: i.unitPriceVnd!,
+          quantity: ExactQuantity.parse(i.quantity!),
+          categoryCode: ItemCategory.fromJson(i.suggestedCategoryCode));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get canApply =>
+      _items.isNotEmpty && _items.every((i) => validatedItem(i) != null);
+  List<BillItemInput> toDraftItems() {
+    if (!canApply) throw StateError('Cần kiểm tra các dòng OCR');
+    return _items.map((i) => validatedItem(i)!).toList();
+  }
+
+  void update(int index, BillItemInput input) {
+    final old = _items[index];
+    _items = List.of(_items)
+      ..[index] = ParsedReceiptItem(
+          name: input.name.trim(),
+          unit: input.unit.trim(),
+          quantity: input.quantity.toString(),
+          unitPriceVnd: input.unitPriceVnd,
+          lineTotalVnd: input.lineTotalVnd,
+          suggestedCategoryCode: input.categoryCode.jsonValue,
+          needsReview: false,
+          reviewReasons: const [],
+          rawLine: old.rawLine);
+    notifyListeners();
+  }
+
+  void remove(int index) {
+    _items = List.of(_items)..removeAt(index);
+    notifyListeners();
+  }
+}

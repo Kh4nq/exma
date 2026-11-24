@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0.0",
+  "status": "FAILED_NO_ITEMS",
+  "merchant_guess": null,
+  "purchase_date_guess": null,
+  "printed_total_vnd": null,
+  "computed_total_vnd": 0,
+  "discrepancy_vnd": null,
+  "items": []
+}
