@@ -1,0 +1,104 @@
+name: ExMa CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect Changed Modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      flutter: ${{ steps.filter.outputs.flutter }}
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          filters: |
+            flutter:
+              - 'src/mobile_app/**'
+              - '.github/workflows/ci.yml'
+            backend:
+              - 'src/backend/**'
+              - '.github/workflows/ci.yml'
+
+  flutter:
+    name: Flutter Analyze & Test
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.flutter == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/mobile_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.x'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  backend:
+    name: FastAPI Lint & Test
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install, lint & test backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d src/backend ]; then
+            echo "src/backend does not exist yet; skipping."
+            exit 0
+          fi
+          cd src/backend
+
+          if [ -f pyproject.toml ]; then
+            python -m pip install --upgrade pip
+            pip install -e ".[dev]"
+          elif [ -f requirements.txt ]; then
+            python -m pip install --upgrade pip
+            pip install -r requirements.txt
+          else
+            echo "No backend manifest yet (waiting for BE1); skipping."
+            exit 0
+          fi
+
+          ruff check .
+          pytest
+
+  ci-success:
+    name: CI Success
+    needs: [changes, flutter, backend]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

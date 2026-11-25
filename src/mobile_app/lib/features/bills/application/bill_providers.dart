@@ -1,22 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/session/session_state.dart';
 import '../domain/bill_repository.dart';
 import '../../smart_ai/domain/suggestions.dart';
-
-enum AppMode { unauthenticated, guestOffline, authenticated }
-
-class SessionState {
-  final AppMode mode;
-  final String? userId, displayName, email;
-  final bool isNetworkOffline;
-  const SessionState(
-      {required this.mode,
-      this.userId,
-      this.displayName,
-      this.email,
-      this.isNetworkOffline = false});
-  String get scopeNamespace =>
-      mode == AppMode.authenticated ? 'user:$userId' : 'guest:local';
-}
+export '../../../core/session/session_state.dart' show AppMode, SessionState;
 
 class BillParticipant {
   final String id, name;
@@ -31,8 +17,8 @@ class BillGroup {
 
 final billRepositoryProvider = Provider<BillRepository>(
     (ref) => throw StateError('Inject account or guest BillRepository'));
-final billSessionProvider = Provider<SessionState>(
-    (ref) => const SessionState(mode: AppMode.unauthenticated));
+final billSessionProvider =
+    Provider<SessionState>((ref) => ref.watch(sessionProvider));
 final billParticipantsProvider =
     Provider<List<BillParticipant>>((ref) => const []);
 final billGroupsProvider = Provider<List<BillGroup>>((ref) => const []);
