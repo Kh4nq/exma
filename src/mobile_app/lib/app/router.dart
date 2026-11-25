@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../core/session/session_state.dart';
 import '../features/bills/application/bill_providers.dart';
 import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
