@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../storage/secure_token_store.dart';
 
 /// Authentication / offline operating mode of the app (HD02 §3).
 enum AppMode { unauthenticated, guestOffline, authenticated }
@@ -112,7 +113,8 @@ class SessionNotifier extends StateNotifier<SessionState> {
   }
 }
 
-final tokenStoreProvider = Provider<TokenStore>((ref) => InMemoryTokenStore());
+final tokenStoreProvider =
+    Provider<TokenStore>((ref) => const SecureTokenStore());
 
 final sessionProvider =
     StateNotifierProvider<SessionNotifier, SessionState>((ref) {
