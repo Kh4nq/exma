@@ -1,0 +1,33 @@
+flowchart TB
+  START["Yêu cầu đường dẫn"] --> AUTH{"Auth route?"}
+  AUTH -->|Có| AS{"Đã đăng nhập?"}
+  AS -->|Có| VAULT["Chuyển đến /bills"]
+  AS -->|Không| PUBLIC["/login<br/>/register<br/>/verify-otp"]
+  AUTH -->|Không| MODE{"Chế độ phiên"}
+  MODE -->|Chưa đăng nhập| GH{"/guest-home?"}
+  GH -->|Có| HOME["Kho khách /guest-home"]
+  GH -->|Không| LOGIN["Chuyển đến /login"]
+  MODE -->|Khách| ALLOW{"Whitelist hoặc nhánh bills<br/>trừ claims và cancel?"}
+  ALLOW -->|Không| REQUIRE["/guest-require-login"]
+  ALLOW -->|Có| GUEST["Cho qua route khách"]
+  MODE -->|Tài khoản| ACCOUNT["Cho qua route tài khoản<br/>Quyền tài nguyên kiểm tra riêng"]
+  subgraph COMMON["Route dùng chung"]
+    direction TB
+    BILLS["Kho và soạn hóa đơn<br/>/bills · /bills/new · /bills/trash<br/>/bills/:id · /bills/:id/edit"]
+    OCR["OCR /bills/:id/ocr<br/>Scan → review → sửa dòng<br/>Áp dụng hoặc hủy → về nháp"]
+    READ["Tra cứu và thống kê<br/>/search · /search/history · /stats"]
+    EXTRA["Điểm vào<br/>/guest-home · /guest-require-login<br/>/home → /bills"]
+    BILLS -->|Chọn ảnh| OCR
+  end
+  GUEST --> COMMON
+  ACCOUNT --> COMMON
+  subgraph PRIVATE["Route tài khoản — màn nghiệp vụ còn placeholder theo bảng 5.3"]
+    direction TB
+    GROUP["Nhóm và khai phần<br/>/groups · /groups/new · /groups/:id<br/>/bills/:id/claims · /claims/:requestId"]
+    MONEY["Công nợ và tất toán<br/>/debts · /settlements/new<br/>/settlements/:id · /bills/:id/cancel"]
+    PAY["Thông tin nhận và khoản chuyển<br/>/payment-profile · /transfers/:id<br/>/transfers/:id/qr"]
+    PROFILE["Tài khoản và thông báo<br/>/profile · /notifications"]
+  end
+  ACCOUNT --> PRIVATE
+  %% 29 route khác nhau, đối chiếu app/router.dart.
+  %% UI-09 là state trong OCR; UI-10 là MaterialPageRoute; UI-60 là state editor.
