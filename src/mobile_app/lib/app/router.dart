@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../features/auth/presentation/guest_require_login_screen.dart';
+import '../features/auth/presentation/login_screen.dart';
+import '../features/auth/presentation/profile_screen.dart';
+import '../features/auth/presentation/register_screen.dart';
+import '../features/auth/presentation/verify_otp_screen.dart';
 import '../features/bills/application/bill_providers.dart';
 import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
@@ -74,20 +79,15 @@ GoRouter createBillRouter({
       routes: [
         GoRoute(
           path: '/login',
-          builder: (_, __) =>
-              _placeholderScreen('Đăng nhập', 'Màn hình đăng nhập (DP3).'),
+          builder: (_, __) => const LoginScreen(),
         ),
         GoRoute(
           path: '/register',
-          builder: (_, __) =>
-              _placeholderScreen('Đăng ký', 'Màn hình đăng ký (DP3).'),
+          builder: (_, __) => const RegisterScreen(),
         ),
         GoRoute(
           path: '/verify-otp',
-          builder: (_, __) => _placeholderScreen(
-            'Xác minh OTP',
-            'Màn hình nhập mã email 6 số (DP3).',
-          ),
+          builder: (_, __) => const VerifyOtpScreen(),
         ),
         GoRoute(
           path: '/guest-home',
@@ -95,10 +95,7 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/guest-require-login',
-          builder: (_, __) => _placeholderScreen(
-            'Yêu cầu đăng nhập',
-            'Tính năng này chỉ khả dụng khi đăng nhập tài khoản.',
-          ),
+          builder: (_, __) => const GuestRequireLoginScreen(),
         ),
         GoRoute(path: '/home', redirect: (_, s) => '/bills'),
         GoRoute(path: '/bills', builder: (_, s) => const BillVaultScreen()),
@@ -199,8 +196,7 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/profile',
-          builder: (_, __) =>
-              _placeholderScreen('Hồ sơ', 'Thông tin tài khoản (DP3).'),
+          builder: (_, __) => const ProfileScreen(),
         ),
         GoRoute(
           path: '/notifications',

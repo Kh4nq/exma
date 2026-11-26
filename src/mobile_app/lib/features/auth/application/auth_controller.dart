@@ -1,0 +1,311 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/network/network_providers.dart';
+import '../../../core/session/session_state.dart';
+import '../../bills/application/bill_providers.dart';
+import '../data/remote_auth_repository.dart';
+import '../domain/auth_models.dart';
+import '../domain/auth_repository.dart';
+
+/// UI state for authentication, OTP verification, and session expiry notices.
+class AuthState {
+  final bool isLoading;
+  final OtpChallengeDto? pendingChallenge;
+  final String? errorMessage;
+  final String? errorCode;
+  final Map<String, String> fieldErrors;
+  final bool sessionExpiredNotice;
+
+  const AuthState({
+    this.isLoading = false,
+    this.pendingChallenge,
+    this.errorMessage,
+    this.errorCode,
+    this.fieldErrors = const {},
+    this.sessionExpiredNotice = false,
+  });
+
+  AuthState copyWith({
+    bool? isLoading,
+    OtpChallengeDto? pendingChallenge,
+    bool clearChallenge = false,
+    String? errorMessage,
+    bool clearError = false,
+    String? errorCode,
+    Map<String, String>? fieldErrors,
+    bool? sessionExpiredNotice,
+  }) =>
+      AuthState(
+        isLoading: isLoading ?? this.isLoading,
+        pendingChallenge:
+            clearChallenge ? null : (pendingChallenge ?? this.pendingChallenge),
+        errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+        errorCode: clearError ? null : (errorCode ?? this.errorCode),
+        fieldErrors: clearError ? const {} : (fieldErrors ?? this.fieldErrors),
+        sessionExpiredNotice:
+            sessionExpiredNotice ?? this.sessionExpiredNotice,
+      );
+}
+
+final authRepositoryProvider = Provider<AuthRepository>(
+  (ref) => RemoteAuthRepository(ref.watch(apiClientProvider)),
+);
+
+final authControllerProvider =
+    StateNotifierProvider<AuthController, AuthState>((ref) => AuthController(ref));
+
+/// Orchestrates registration, login, 6-digit OTP verification, session restore,
+/// guest mode entry, and isolated logout (HD04 §1 & HD02 §3).
+class AuthController extends StateNotifier<AuthState> {
+  final Ref _ref;
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  static final _otpPattern = RegExp(r'^\d{6}$');
+
+  AuthController(this._ref) : super(const AuthState());
+
+  AuthRepository get _repo => _ref.read(authRepositoryProvider);
+  SessionNotifier get _session => _ref.read(sessionProvider.notifier);
+
+  void clearError() {
+    state = state.copyWith(clearError: true);
+  }
+
+  /// Registers a new account and opens a 6-digit email OTP challenge.
+  Future<bool> register({
+    required String displayName,
+    required String email,
+    required String password,
+  }) async {
+    final trimmedName = displayName.trim();
+    final trimmedEmail = email.trim();
+    if (trimmedName.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Vui lòng nhập tên hiển thị.',
+        errorCode: 'VALIDATION_ERROR',
+      );
+      return false;
+    }
+    if (!_emailPattern.hasMatch(trimmedEmail)) {
+      state = state.copyWith(
+        errorMessage: 'Email không hợp lệ.',
+        errorCode: 'VALIDATION_ERROR',
+      );
+      return false;
+    }
+    if (password.length < 8) {
+      state = state.copyWith(
+        errorMessage: 'Mật khẩu phải có ít nhất 8 ký tự.',
+        errorCode: 'VALIDATION_ERROR',
+      );
+      return false;
+    }
+
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      sessionExpiredNotice: false,
+    );
+    try {
+      final challenge = await _repo.register(
+        displayName: trimmedName,
+        email: trimmedEmail,
+        password: password,
+      );
+      state = state.copyWith(isLoading: false, pendingChallenge: challenge);
+      return true;
+    } catch (e) {
+      _setError(e);
+      return false;
+    }
+  }
+
+  /// Starts step-1 login and opens a 6-digit email OTP challenge.
+  Future<bool> login({
+    required String email,
+    required String password,
+  }) async {
+    final trimmedEmail = email.trim();
+    if (!_emailPattern.hasMatch(trimmedEmail) || password.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Vui lòng nhập email và mật khẩu hợp lệ.',
+        errorCode: 'VALIDATION_ERROR',
+      );
+      return false;
+    }
+
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      sessionExpiredNotice: false,
+    );
+    try {
+      final challenge = await _repo.login(
+        email: trimmedEmail,
+        password: password,
+      );
+      state = state.copyWith(isLoading: false, pendingChallenge: challenge);
+      return true;
+    } catch (e) {
+      _setError(e);
+      return false;
+    }
+  }
+
+  /// Verifies the 6-digit OTP code; only grants authenticated session on success.
+  Future<bool> verifyOtp(String code) async {
+    final challenge = state.pendingChallenge;
+    if (challenge == null) {
+      state = state.copyWith(
+        errorMessage: 'Không tìm thấy phiên xác minh OTP. Vui lòng thử lại.',
+        errorCode: 'OTP_EXPIRED',
+      );
+      return false;
+    }
+    final trimmedCode = code.trim();
+    if (!_otpPattern.hasMatch(trimmedCode)) {
+      state = state.copyWith(
+        errorMessage: 'Mã xác minh phải gồm đúng 6 chữ số.',
+        errorCode: 'OTP_INVALID',
+      );
+      return false;
+    }
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final session = await _repo.verifyOtp(
+        challengeId: challenge.challengeId,
+        purpose: challenge.purpose,
+        code: trimmedCode,
+      );
+      await _session.setAuthenticated(
+        userId: session.user.id,
+        displayName: session.user.displayName,
+        email: session.user.email,
+        accessToken: session.accessToken,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        clearChallenge: true,
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      _setError(e);
+      return false;
+    }
+  }
+
+  /// Requests a fresh OTP challenge and invalidates the previous code.
+  Future<bool> resendOtp() async {
+    final challenge = state.pendingChallenge;
+    if (challenge == null) return false;
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final refreshed = await _repo.resendOtp(challengeId: challenge.challengeId);
+      state = state.copyWith(isLoading: false, pendingChallenge: refreshed);
+      return true;
+    } catch (e) {
+      _setError(e);
+      return false;
+    }
+  }
+
+  /// Restores an existing JWT session on startup; handles 401 expiry gracefully.
+  Future<bool> restoreSession() async {
+    final token = await _ref.read(tokenStoreProvider).readAccessToken();
+    if (token == null || token.isEmpty) return false;
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final user = await _repo.getCurrentUser();
+      await _session.setAuthenticated(
+        userId: user.id,
+        displayName: user.displayName,
+        email: user.email,
+        accessToken: token,
+      );
+      state = state.copyWith(isLoading: false, sessionExpiredNotice: false);
+      return true;
+    } on ApiError catch (e) {
+      if (e.statusCode == 401 ||
+          e.code == 'TOKEN_EXPIRED' ||
+          e.code == 'UNAUTHORIZED') {
+        await _session.logout();
+        state = state.copyWith(
+          isLoading: false,
+          sessionExpiredNotice: true,
+          errorCode: e.code,
+          errorMessage: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+        );
+        return false;
+      }
+      _setError(e);
+      return false;
+    } catch (e) {
+      _setError(e);
+      return false;
+    }
+  }
+
+  /// Enters offline Guest mode (`guest:local`) without touching server state.
+  void continueAsGuest() {
+    state = const AuthState();
+    _session.enterGuestMode();
+  }
+
+  /// Logs out of the account, clears JWT, and invalidates account providers
+  /// without touching `guest_*` local data (HD02 §3 & HD04 §1.2).
+  Future<void> logout() async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    await _repo.logout();
+    await _session.logout();
+    _ref.invalidate(billListProvider);
+    _ref.invalidate(billDetailProvider);
+    state = const AuthState();
+  }
+
+  void _setError(Object error) {
+    if (error is ApiError) {
+      state = state.copyWith(
+        isLoading: false,
+        errorCode: error.code,
+        errorMessage: _friendlyErrorMessage(error),
+        fieldErrors: error.fieldErrors,
+      );
+      return;
+    }
+    if (error is NetworkUncertainException) {
+      state = state.copyWith(
+        isLoading: false,
+        errorCode: 'NETWORK_UNCERTAIN',
+        errorMessage: error.message,
+      );
+      return;
+    }
+    state = state.copyWith(
+      isLoading: false,
+      errorCode: 'UNKNOWN_ERROR',
+      errorMessage: 'Đã xảy ra lỗi không xác định. Vui lòng thử lại.',
+    );
+  }
+
+  String _friendlyErrorMessage(ApiError error) {
+    switch (error.code) {
+      case 'OTP_INVALID':
+        return 'Mã xác minh 6 số không đúng. Vui lòng kiểm tra lại.';
+      case 'OTP_EXPIRED':
+        return 'Mã xác minh đã hết hạn. Vui lòng gửi lại mã mới.';
+      case 'OTP_MAX_ATTEMPTS':
+        return 'Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã mới.';
+      case 'RATE_LIMITED':
+        return 'Vui lòng chờ hết thời gian đếm ngược trước khi gửi lại mã.';
+      case 'INVALID_CREDENTIALS':
+        return 'Email hoặc mật khẩu không đúng.';
+      case 'EMAIL_ALREADY_EXISTS':
+        return 'Email này đã được đăng ký.';
+      default:
+        return error.message;
+    }
+  }
+}
