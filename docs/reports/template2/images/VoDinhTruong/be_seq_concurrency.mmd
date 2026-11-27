@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor Payee as Người nhận (to_user_id)
+    participant API as FastAPI Router + Idempotency
+    participant Svc as Settlements Service
+    participant DB as PostgreSQL (Transaction)
+    participant FCM as FcmSender (Post-Commit)
+
+    Payee->>API: POST /transfers/{id}/confirm-received (Idempotency-Key, expected_version)
+    API->>DB: check_idempotency(actor, method, path, key)
+    API->>Svc: confirm_received()
+    Svc->>DB: SELECT * FROM settlement_batches WHERE id=:batch_id FOR UPDATE
+    Svc->>DB: SELECT * FROM transfer_items WHERE id=:transfer_id FOR UPDATE
+    Svc->>Svc: Kiểm quyền, trạng thái (PENDING_CONFIRMATION/DISPUTED), version
+    Svc->>DB: SELECT obligation_ledger & settlement_batch_sources ORDER BY obligation_id ASC FOR UPDATE
+    Svc->>DB: INSERT payment_receipts (UNIQUE transfer_id)
+    Svc->>DB: UPDATE transfer_items (CONFIRMED) & obligation_ledger (paid_settled_vnd, SETTLED)
+    Svc->>DB: UPDATE settlement_batches (COMPLETED nếu hết transfer chờ)
+    API->>DB: save_idempotency_record(COMPLETED, response) & COMMIT
+    API->>FCM: dispatch_fcm_post_commit() (try/except, lỗi không rollback DB)
+    API-->>Payee: 200 OK {data, meta}

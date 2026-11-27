@@ -1,0 +1,16 @@
+flowchart TB
+    Client["Flutter App / HTTP Client<br/>(REST + JWT + Idempotency-Key)"] --> Proxy["Caddy Reverse Proxy<br/>(HTTPS / TLS)"]
+    Proxy --> Middleware["FastAPI Middleware<br/>(X-Request-ID + JSON Access Log + Error Envelope)"]
+
+    Middleware --> AuthDeps["Auth Guard & Idempotency<br/>(deps.py + idempotency.py)"]
+    AuthDeps --> ModAuth["auth<br/>(OTP 6 số, Argon2, JWT)"]
+    AuthDeps --> ModBills["bills<br/>(ExactQuantity, Chia đồng dư, Nháp/Xác nhận/Hủy)"]
+    AuthDeps --> ModGroups["groups<br/>(Nhóm, Lời mời, Khai/Duyệt phần)"]
+    AuthDeps --> ModSettle["settlements<br/>(Calculator 2 vòng, Batch/Transfer/Receipt)"]
+    AuthDeps --> ModSearch["search_stats<br/>(pg_trgm, Lịch sử giá theo đơn vị, Thống kê)"]
+    AuthDeps --> ModNotif["notifications<br/>(Payment Profile, QR Private, Dedup, FCM)"]
+
+    ModAuth & ModBills & ModGroups & ModSettle & ModSearch & ModNotif --> DB[("PostgreSQL 16<br/>(20 bảng, FOR UPDATE, Partial Unique Index)")]
+    ModAuth -. "Sau db.commit()" .-> Email["EmailSender Adapter<br/>(Console / SMTP)"]
+    ModBills & ModGroups & ModSettle -. "Sau db.commit()" .-> FCM["FcmSender Adapter<br/>(Console / Firebase Admin)"]
+    ModNotif --> QR[("Private QR Storage<br/>(/app/private_qr)")]

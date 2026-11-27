@@ -1,0 +1,14 @@
+stateDiagram-v2
+    state "SettlementBatch" as SB {
+        [*] --> ISSUED: Phát hành có transfer_items
+        [*] --> COMPLETED_BY_NETTING: Triệt tiêu 0đ (không tạo transfer/receipt)
+        ISSUED --> COMPLETED: Tất cả transfer CONFIRMED
+    }
+    state "TransferItem" as TI {
+        [*] --> UNREPORTED: Phát hành batch
+        UNREPORTED --> PENDING_CONFIRMATION: Bên trả báo chuyển (report-paid)
+        PENDING_CONFIRMATION --> DISPUTED: Bên nhận khiếu nại (dispute)
+        DISPUTED --> PENDING_CONFIRMATION: Bên trả báo chuyển lại
+        PENDING_CONFIRMATION --> CONFIRMED: Bên nhận xác nhận nhận đủ
+        DISPUTED --> CONFIRMED: Bên nhận xác nhận nhận đủ
+    }

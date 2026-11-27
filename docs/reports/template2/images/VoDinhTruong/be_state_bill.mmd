@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> DRAFT: Tạo nháp (version=1)
+    DRAFT --> DRAFT: Sửa nháp (đóng claim OPEN, SUPERSEDED pending)
+    DRAFT --> TRASHED: Bỏ thùng rác (đóng claim OPEN)
+    TRASHED --> DRAFT: Khôi phục nháp
+    DRAFT --> CONFIRMED: Xác nhận nguyên tử (sinh obligation_ledger, hết claim OPEN/PENDING)
+    CONFIRMED --> CANCELLED: Hủy có điều kiện (chưa giữ chỗ ACTIVE/đối trừ -> VOIDED nợ)
+    CANCELLED --> [*]

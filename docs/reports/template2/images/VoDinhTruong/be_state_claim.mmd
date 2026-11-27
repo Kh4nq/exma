@@ -1,0 +1,11 @@
+stateDiagram-v2
+    state "ClaimRequest" as CR {
+        [*] --> OPEN: Chủ hóa đơn mở đợt khai
+        OPEN --> CLOSED: Chủ đóng tay / Sửa nội dung / Bỏ nháp
+    }
+    state "ClaimSubmission" as CS {
+        [*] --> PENDING: Thành viên gửi đề nghị
+        PENDING --> SUPERSEDED: Thành viên gửi lại / Chủ sửa hoặc bỏ nháp
+        PENDING --> APPROVED: Chủ hóa đơn duyệt (chia lại allocation)
+        PENDING --> REJECTED: Chủ hóa đơn từ chối (kèm lý do)
+    }

@@ -1,0 +1,31 @@
+erDiagram
+    USER ||--o{ EMAIL_CHALLENGE : "1..N xác minh OTP"
+    USER ||--o{ GROUP_MEMBER : "tham gia"
+    GROUP ||--|{ GROUP_MEMBER : "1..N thành viên"
+    GROUP ||--o{ GROUP_INVITATION : "0..N lời mời"
+    USER ||--o{ GROUP_INVITATION : "mời / nhận mời"
+
+    USER ||--o{ BILL : "chủ / ứng tiền (1..N)"
+    GROUP ||--o{ BILL : "thuộc nhóm (0..N)"
+    BILL ||--|{ BILL_ITEM : "1..N dòng hàng"
+    BILL_ITEM ||--|{ ITEM_ALLOCATION : "1..N phần hưởng"
+    USER ||--o{ ITEM_ALLOCATION : "hưởng phần"
+
+    BILL ||--o{ CLAIM_REQUEST : "0..N đợt khai"
+    CLAIM_REQUEST ||--o{ CLAIM_SUBMISSION : "0..N đề nghị"
+    USER ||--o{ CLAIM_SUBMISSION : "khai phần"
+
+    BILL ||--o{ OBLIGATION_LEDGER : "sinh sau CONFIRM"
+    USER ||--o{ OBLIGATION_LEDGER : "debtor / creditor"
+
+    SETTLEMENT_BATCH ||--|{ SETTLEMENT_BATCH_SOURCE : "giữ chỗ ACTIVE/SETTLED"
+    OBLIGATION_LEDGER ||--o{ SETTLEMENT_BATCH_SOURCE : "tối đa 1 ACTIVE"
+    SETTLEMENT_BATCH ||--o{ TRANSFER_ITEM : "0..N lệnh chuyển"
+    TRANSFER_ITEM ||--|{ TRANSFER_SOURCE_ALLOCATION : "phân bổ nguồn"
+    OBLIGATION_LEDGER ||--o{ TRANSFER_SOURCE_ALLOCATION : "khấu trừ"
+    TRANSFER_ITEM ||--o| PAYMENT_RECEIPT : "0..1 nhận đủ"
+
+    USER ||--o| PAYMENT_PROFILE : "0..1 hồ sơ QR private"
+    USER ||--o{ DEVICE_TOKEN : "0..N thiết bị FCM"
+    USER ||--o{ NOTIFICATION : "0..N thông báo"
+    USER ||--o{ IDEMPOTENCY_RECORD : "0..N khóa chống trùng"
