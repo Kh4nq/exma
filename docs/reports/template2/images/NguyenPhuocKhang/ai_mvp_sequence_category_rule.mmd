@@ -1,0 +1,39 @@
+---
+config:
+  theme: neutral
+  fontFamily: Arial, sans-serif
+  themeVariables:
+    fontFamily: Arial, sans-serif
+    fontSize: 17px
+    noteBkgColor: '#eef4fc'
+    noteTextColor: '#172f49'
+  sequence:
+    actorMargin: 31
+    width: 120
+    messageFontSize: 16
+    noteFontSize: 15
+    mirrorActors: false
+---
+sequenceDiagram
+    actor U as Người dùng
+    participant F as Màn nhập / rà
+    participant G as Bộ gợi ý
+    participant K as Kho quy tắc cá nhân
+
+    Note over U,K: Đề xuất MVP — chưa triển khai<br/>Lần sửa phân loại
+    U->>F: Chủ động chọn phân loại khác
+    alt Xác nhận lưu quy tắc
+        U->>F: Lưu quy tắc
+        F->>K: Lưu theo namespace và tên chuẩn hóa
+    else Bỏ qua hoặc hủy
+        Note over F: Giữ quy tắc đã lưu
+    end
+
+    Note over U,K: Lần nhập sau
+    U->>F: Nhập tên món
+    F->>G: Tên món và namespace hiện hành
+    G->>K: Tra theo namespace và tên chuẩn hóa
+    K-->>G: Quy tắc hợp lệ hoặc không có
+    Note over G,K: Ưu tiên quy tắc hợp lệ<br/>Tra từ điển chung nếu không có
+    G-->>F: Phân loại gợi ý
+    F-->>U: Hiện gợi ý để giữ hoặc đổi
