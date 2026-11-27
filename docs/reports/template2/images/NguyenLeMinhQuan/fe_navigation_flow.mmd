@@ -13,7 +13,7 @@ flowchart TB
   MODE -->|Tài khoản| ACCOUNT["Cho qua route tài khoản<br/>Quyền tài nguyên kiểm tra riêng"]
   subgraph COMMON["Route dùng chung"]
     direction TB
-    BILLS["Kho và soạn hóa đơn<br/>/bills · /bills/new · /bills/trash<br/>/bills/:id · /bills/:id/edit"]
+    BILLS["Kho, soạn và thùng rác (FE2/FE8)<br/>/bills · /bills/new · /bills/trash<br/>/bills/:id · /bills/:id/edit"]
     OCR["OCR /bills/:id/ocr<br/>Scan → review → sửa dòng<br/>Áp dụng hoặc hủy → về nháp"]
     READ["Tra cứu và thống kê<br/>/search · /search/history · /stats"]
     EXTRA["Điểm vào<br/>/guest-home · /guest-require-login<br/>/home → /bills"]
@@ -21,12 +21,13 @@ flowchart TB
   end
   GUEST --> COMMON
   ACCOUNT --> COMMON
-  subgraph PRIVATE["Route tài khoản — màn nghiệp vụ còn placeholder theo bảng 5.3"]
+  subgraph PRIVATE["Route tài khoản — trạng thái theo bảng 5.3"]
     direction TB
-    GROUP["Nhóm và khai phần<br/>/groups · /groups/new · /groups/:id<br/>/bills/:id/claims · /claims/:requestId"]
-    MONEY["Công nợ và tất toán<br/>/debts · /settlements/new<br/>/settlements/:id · /bills/:id/cancel"]
-    PAY["Thông tin nhận và khoản chuyển<br/>/payment-profile · /transfers/:id<br/>/transfers/:id/qr"]
-    PROFILE["Tài khoản và thông báo<br/>/profile · /notifications"]
+    CANCEL["Hủy có điều kiện FE8<br/>/bills/:id/cancel<br/>Preview · chặn 2a/2b/2c · timeout"]
+    GROUP["Nhóm và khai phần (placeholder)<br/>/groups · /groups/new · /groups/:id<br/>/bills/:id/claims · /claims/:requestId"]
+    MONEY["Công nợ và tất toán (placeholder)<br/>/debts · /settlements/new<br/>/settlements/:id"]
+    PAY["Nhận tiền và khoản chuyển (placeholder)<br/>/payment-profile · /transfers/:id<br/>/transfers/:id/qr"]
+    PROFILE["Tài khoản và thông báo (placeholder)<br/>/profile · /notifications"]
   end
   ACCOUNT --> PRIVATE
   %% 29 route khác nhau, đối chiếu app/router.dart.

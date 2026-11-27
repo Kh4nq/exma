@@ -1,94 +1,481 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
 
-class BillDetailScreen extends ConsumerWidget {
+enum _DetailPendingAction { trash, restore }
+
+/// Displays bill details, lifecycle actions (edit/trash/restore/cancel), and
+/// cancelled audit trail (UC-04, UC-05, UC-20, UC-21).
+class BillDetailScreen extends ConsumerStatefulWidget {
   final String billId;
   const BillDetailScreen({super.key, required this.billId});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      ref.watch(billDetailProvider(billId)).when(
-          loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
-          error: (e, st) => BillPage(title: 'Chi tiết hóa đơn', children: [
-                const Text('Không tải được hóa đơn'),
-                TextButton(
-                    onPressed: () => ref.invalidate(billDetailProvider(billId)),
-                    child: const Text('Thử lại'))
-              ]),
-          data: (envelope) {
-            final b = envelope.data;
-            final names = {
-              for (final p in b.participantSummaries) p.userId: p.displayName,
-              for (final i in b.items)
-                for (final a in i.allocations) a.beneficiaryId: a.displayName
-            };
-            final payer = names[b.payerId] ?? b.payerId;
-            return BillPage(
+  ConsumerState<BillDetailScreen> createState() => _BillDetailScreenState();
+}
+
+class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
+  bool _busy = false;
+  String? _actionError;
+  NetworkUncertainException? _uncertain;
+  _DetailPendingAction? _pendingAction;
+  String? _pendingKey;
+  int? _pendingVersion;
+
+  Future<void> _confirmAndTrash(BillDetail b) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bỏ bản nháp vào thùng rác?'),
+        content: const Text(
+          'Bản nháp sẽ được chuyển vào thùng rác, ẩn khỏi thành viên khác và giữ nguyên ID cùng các món để bạn khôi phục sau.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            key: const Key('confirm-trash-draft'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Bỏ vào thùng rác'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _runTransition(b, _DetailPendingAction.trash);
+  }
+
+  Future<void> _runTransition(
+    BillDetail b,
+    _DetailPendingAction action,
+  ) async {
+    if (_busy || _uncertain != null) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+      _pendingAction = action;
+      _pendingVersion = b.version;
+      _pendingKey = const Uuid().v4();
+    });
+
+    try {
+      final repo = ref.read(billRepositoryProvider);
+      if (action == _DetailPendingAction.trash) {
+        await repo.trashDraft(
+          b.id,
+          expectedVersion: _pendingVersion!,
+          idempotencyKey: _pendingKey!,
+        );
+      } else {
+        await repo.restoreDraft(
+          b.id,
+          expectedVersion: _pendingVersion!,
+          idempotencyKey: _pendingKey!,
+        );
+      }
+      _clearPending();
+      if (!mounted) return;
+      _onTransitionSuccess(action);
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _uncertain = e;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'VERSION_CONFLICT') {
+        _recoverVersionConflict();
+      } else if (e.code == 'IDEMPOTENCY_IN_PROGRESS') {
+        setState(() {
+          _busy = false;
+          _uncertain = NetworkUncertainException(
+            idempotencyKey: _pendingKey!,
+            endpoint: action == _DetailPendingAction.trash
+                ? '/bills/${b.id}/trash'
+                : '/bills/${b.id}/restore',
+            message: e.message,
+          );
+        });
+      } else {
+        _clearPending();
+        setState(() {
+          _busy = false;
+          _actionError = '${e.message} (${e.code})';
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _clearPending();
+      setState(() {
+        _busy = false;
+        _actionError = 'Không thể cập nhật trạng thái bản nháp.';
+      });
+    }
+  }
+
+  Future<void> _checkUncertainStatus() async {
+    final action = _pendingAction;
+    final key = _pendingKey;
+    final version = _pendingVersion;
+    if (_busy || action == null || key == null || version == null) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      final repo = ref.read(billRepositoryProvider);
+      final fetched = await repo.getBillDetail(widget.billId);
+      if (!mounted) return;
+      if (fetched.isFromStaleCache) {
+        setState(() {
+          _busy = false;
+          _actionError = 'Đang ngoại tuyến, chưa thể kiểm tra trạng thái.';
+        });
+        return;
+      }
+      final targetStatus = action == _DetailPendingAction.trash
+          ? BillStatus.trashed
+          : BillStatus.draft;
+      if (fetched.data.status == targetStatus) {
+        _clearPending();
+        if (!mounted) return;
+        _onTransitionSuccess(action);
+        return;
+      }
+      if (fetched.data.version != version) {
+        _recoverVersionConflict();
+        return;
+      }
+      if (action == _DetailPendingAction.trash &&
+          fetched.data.status == BillStatus.draft) {
+        await repo.trashDraft(
+          widget.billId,
+          expectedVersion: version,
+          idempotencyKey: key,
+        );
+        _clearPending();
+        if (!mounted) return;
+        _onTransitionSuccess(action);
+        return;
+      }
+      if (action == _DetailPendingAction.restore &&
+          fetched.data.status == BillStatus.trashed) {
+        await repo.restoreDraft(
+          widget.billId,
+          expectedVersion: version,
+          idempotencyKey: key,
+        );
+        _clearPending();
+        if (!mounted) return;
+        _onTransitionSuccess(action);
+        return;
+      }
+      _clearPending();
+      setState(() {
+        _busy = false;
+        _uncertain = null;
+        _actionError = 'Trạng thái hóa đơn đã thay đổi. Vui lòng tải lại.';
+      });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _uncertain = e;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'VERSION_CONFLICT') {
+        _recoverVersionConflict();
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _actionError = '${e.message} (${e.code})';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionError = 'Chưa kiểm tra được trạng thái. Vui lòng thử lại.';
+      });
+    }
+  }
+
+  void _recoverVersionConflict() {
+    if (!mounted) return;
+    _clearPending();
+    setState(() {
+      _busy = false;
+      _uncertain = null;
+      _actionError =
+          'Bản nháp đã được cập nhật từ thiết bị khác. Vui lòng xem lại trước khi thao tác.';
+    });
+    ref.invalidate(billListProvider);
+    ref.invalidate(billTrashListProvider);
+    ref.invalidate(billDetailProvider(widget.billId));
+  }
+
+  void _onTransitionSuccess(_DetailPendingAction action) {
+    setState(() {
+      _busy = false;
+      _uncertain = null;
+    });
+    ref.invalidate(billListProvider);
+    ref.invalidate(billTrashListProvider);
+    ref.invalidate(billDetailProvider(widget.billId));
+    if (action == _DetailPendingAction.trash) {
+      context.go('/bills/trash');
+    }
+  }
+
+  void _clearPending() {
+    _pendingAction = null;
+    _pendingKey = null;
+    _pendingVersion = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_uncertain != null) {
+      return PopScope(
+          canPop: false,
+          child: BillPage(
+            title: 'Chưa rõ kết quả thao tác',
+            bottom: FilledButton(
+              key: const Key('detail-check-status'),
+              onPressed: _busy ? null : _checkUncertainStatus,
+              child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+            ),
+            children: [
+              billCard(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.hourglass_top_rounded,
+                      size: 44,
+                      color: Color(0xFF4A582C),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Yêu cầu có thể đã được ghi nhận. Hãy kiểm tra trạng thái trước khi thực hiện lại.',
+                    ),
+                    if (_actionError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_actionError!,
+                          style: const TextStyle(color: Colors.red)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ));
+    }
+
+    return PopScope(
+        canPop: !_busy,
+        child: ref.watch(billDetailProvider(widget.billId)).when(
+              skipLoadingOnRefresh: false,
+              loading: () => const Scaffold(
+                  body: Center(child: CircularProgressIndicator())),
+              error: (e, st) => BillPage(
                 title: 'Chi tiết hóa đơn',
-                bottom: OutlinedButton(
-                    onPressed: () => context.go('/bills'),
-                    child: const Text('Về kho hóa đơn')),
                 children: [
-                  if (envelope.isFromStaleCache)
-                    const Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
-                  billCard(Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(b.title,
-                            style: Theme.of(context).textTheme.headlineSmall),
-                        Text('${b.purchaseDate} • ${b.merchantName ?? ''}'),
-                        amountRow('Tổng hóa đơn', b.totalAmountVnd),
-                        Text(
-                            'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}'),
-                        Text(statusLabel(b.status),
-                            style: const TextStyle(
-                                color: Color(0xFF4A582C),
-                                fontWeight: FontWeight.bold))
-                      ])),
-                  if (b.status == BillStatus.draft &&
-                      b.ownerId == ref.watch(billSessionProvider).userId &&
-                      !envelope.isFromStaleCache)
-                    FilledButton(
-                        onPressed: () => context.push('/bills/${b.id}/edit'),
-                        child: const Text('Sửa bản nháp')),
-                  if (b.status == BillStatus.confirmed)
-                    const ListTile(
-                        leading: Icon(Icons.lock_outline),
-                        title: Text('Đã khóa chỉnh sửa tài chính'),
-                        subtitle: Text('Hóa đơn đã xác nhận được giữ nguyên.')),
+                  const Text('Không tải được hóa đơn'),
+                  TextButton(
+                    onPressed: () =>
+                        ref.invalidate(billDetailProvider(widget.billId)),
+                    child: const Text('Thử lại'),
+                  ),
+                ],
+              ),
+              data: (envelope) {
+                final b = envelope.data;
+                final session = ref.watch(billSessionProvider);
+                final isOwnerOnline =
+                    b.ownerId == session.userId && !envelope.isFromStaleCache;
+                final names = {
+                  for (final p in b.participantSummaries)
+                    p.userId: p.displayName,
                   for (final i in b.items)
-                    billCard(Column(
+                    for (final a in i.allocations)
+                      a.beneficiaryId: a.displayName,
+                };
+                final payer = names[b.payerId] ?? b.payerId;
+                return BillPage(
+                  title: 'Chi tiết hóa đơn',
+                  bottom: OutlinedButton(
+                    onPressed: _busy ? null : () => context.go('/bills'),
+                    child: const Text('Về kho hóa đơn'),
+                  ),
+                  children: [
+                    if (envelope.isFromStaleCache)
+                      const Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
+                    if (_actionError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          _actionError!,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    billCard(
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(i.name,
-                              style: Theme.of(context).textTheme.titleMedium),
                           Text(
-                              '${i.quantity} ${i.unit} × ${formatVnd(i.unitPriceVnd)} • ${categoryLabel(i.categoryCode)}'),
-                          amountRow('Thành tiền', i.lineTotalVnd),
-                          for (final a in i.allocations)
-                            amountRow(a.displayName, a.shareAmountVnd)
-                        ])),
-                  billCard(Column(children: [
-                    const Text('Phần sử dụng'),
-                    for (final p in b.participantSummaries)
-                      amountRow(p.displayName, p.consumedVnd)
-                  ])),
-                  billCard(Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text('Nghĩa vụ phát sinh',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
-                        if (b.obligations.isEmpty)
-                          const Text('Không phát sinh nợ'),
-                        for (final o in b.obligations)
-                          amountRow(
-                              '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
-                              o.remainingAmountVnd)
-                      ])),
-                ]);
-          });
+                            b.title,
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                          Text('${b.purchaseDate} • ${b.merchantName ?? ''}'),
+                          amountRow('Tổng hóa đơn', b.totalAmountVnd),
+                          Text(
+                            'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
+                          ),
+                          Text(
+                            statusLabel(b.status),
+                            style: TextStyle(
+                              color: b.status == BillStatus.cancelled
+                                  ? const Color(0xFF8C2D19)
+                                  : const Color(0xFF4A582C),
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (b.status == BillStatus.draft && isOwnerOnline) ...[
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : () => context.push('/bills/${b.id}/edit'),
+                        child: const Text('Sửa bản nháp'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: const Key('trash-draft-button'),
+                        onPressed: _busy ? null : () => _confirmAndTrash(b),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(_busy ? 'Đang xử lý…' : 'Bỏ vào thùng rác'),
+                      ),
+                    ],
+                    if (b.status == BillStatus.trashed && isOwnerOnline) ...[
+                      const ListTile(
+                        leading: Icon(Icons.delete_outline),
+                        title: Text('Bản nháp đang ở thùng rác'),
+                        subtitle: Text(
+                          'Bạn có thể khôi phục để tiếp tục chỉnh sửa hoặc xác nhận.',
+                        ),
+                      ),
+                      FilledButton.icon(
+                        key: const Key('restore-draft-button'),
+                        onPressed: _busy
+                            ? null
+                            : () =>
+                                _runTransition(b, _DetailPendingAction.restore),
+                        icon: const Icon(Icons.restore_from_trash_outlined),
+                        label: Text(
+                          _busy ? 'Đang khôi phục…' : 'Khôi phục bản nháp',
+                        ),
+                      ),
+                    ],
+                    if (b.status == BillStatus.confirmed) ...[
+                      const ListTile(
+                        leading: Icon(Icons.lock_outline),
+                        title: Text('Đã khóa chỉnh sửa tài chính'),
+                        subtitle: Text('Hóa đơn đã xác nhận được giữ nguyên.'),
+                      ),
+                      if (isOwnerOnline && !session.isGuest)
+                        OutlinedButton.icon(
+                          key: const Key('cancel-bill-button'),
+                          onPressed: () =>
+                              context.push('/bills/${b.id}/cancel'),
+                          icon: const Icon(Icons.cancel_outlined),
+                          label: const Text('Hủy hóa đơn'),
+                        ),
+                    ],
+                    if (b.status == BillStatus.cancelled)
+                      billCard(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Thông tin hủy hóa đơn',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 6),
+                            Text('Lý do: ${b.cancelReason ?? 'Không có'}'),
+                            Text(
+                              'Người hủy: ${names[b.cancelledBy] ?? b.cancelledBy ?? 'Chủ hóa đơn'}',
+                            ),
+                            if (b.cancelledAt != null)
+                              Text('Thời điểm: ${b.cancelledAt}'),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Bản gốc được giữ nguyên; các nghĩa vụ đã chuyển sang VOIDED và không tính vào thống kê chi tiêu.',
+                            ),
+                          ],
+                        ),
+                      ),
+                    for (final i in b.items)
+                      billCard(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              i.name,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Text(
+                              '${i.quantity} ${i.unit} × ${formatVnd(i.unitPriceVnd)} • ${categoryLabel(i.categoryCode)}',
+                            ),
+                            amountRow('Thành tiền', i.lineTotalVnd),
+                            for (final a in i.allocations)
+                              amountRow(a.displayName, a.shareAmountVnd),
+                          ],
+                        ),
+                      ),
+                    billCard(
+                      Column(
+                        children: [
+                          const Text('Phần sử dụng'),
+                          for (final p in b.participantSummaries)
+                            amountRow(p.displayName, p.consumedVnd),
+                        ],
+                      ),
+                    ),
+                    billCard(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Nghĩa vụ phát sinh',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          if (b.obligations.isEmpty)
+                            const Text('Không phát sinh nợ'),
+                          for (final o in b.obligations)
+                            amountRow(
+                              o.status == ObligationStatus.voided
+                                  ? '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (VOIDED)'
+                                  : '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
+                              o.status == ObligationStatus.voided
+                                  ? 0
+                                  : o.remainingAmountVnd,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ));
+  }
 }

@@ -42,6 +42,9 @@ final billFilterProvider =
     StateProvider<BillFilter>((ref) => const BillFilter(limit: 100));
 final billListProvider = FutureProvider((ref) =>
     ref.watch(billRepositoryProvider).listBills(ref.watch(billFilterProvider)));
+final billTrashListProvider = FutureProvider.autoDispose((ref) => ref
+    .watch(billRepositoryProvider)
+    .listBills(const BillFilter(view: 'TRASH', limit: 100)));
 final billDetailProvider = FutureProvider.autoDispose
     .family<DataEnvelope<BillDetail>, String>(
         (ref, id) => ref.watch(billRepositoryProvider).getBillDetail(id));

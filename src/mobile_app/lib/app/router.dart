@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../features/bills/application/bill_providers.dart';
+import '../features/bills/presentation/bill_cancel_screen.dart';
 import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
+import '../features/bills/presentation/bill_trash_screen.dart';
 import '../features/bills/presentation/bill_vault_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
 
@@ -105,10 +107,7 @@ GoRouter createBillRouter({
         GoRoute(path: '/bills/new', builder: (_, s) => const BillEditorScreen()),
         GoRoute(
           path: '/bills/trash',
-          builder: (_, s) => _placeholderScreen(
-            'Thùng rác',
-            'Thùng rác sẽ được tích hợp trong FE8.',
-          ),
+          builder: (_, s) => const BillTrashScreen(),
         ),
         GoRoute(path: '/bills/:id/ocr', builder: (_, s) => const OcrScanScreen()),
         GoRoute(
@@ -125,10 +124,8 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/bills/:id/cancel',
-          builder: (_, __) => _placeholderScreen(
-            'Hủy hóa đơn',
-            'Luồng hủy hóa đơn có điều kiện sẽ được tích hợp trong FE8.',
-          ),
+          builder: (_, s) =>
+              BillCancelScreen(billId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/bills/:id',

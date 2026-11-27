@@ -4,9 +4,9 @@ flowchart TB
     direction TB
     ROUTER["GoRouter + guardRoute<br/>app/router.dart"]
     SESSION["SessionNotifier<br/>core/session/session_state.dart"]
-    UI["Presentation hóa đơn<br/>Vault · Editor · Item dialog · Detail"]
+    UI["Presentation hóa đơn<br/>Vault · Editor · Item dialog · Detail<br/>Trash · Cancel"]
     OCR["Presentation OCR<br/>Scan · Review · Edit line"]
-    STATE["Riverpod / BillEditorController<br/>billEditorProvider<br/>billListProvider · billDetailProvider"]
+    STATE["Riverpod / Editor + Cancel controllers<br/>billEditorProvider · billCancelProvider<br/>List · Detail · Trash providers"]
     REVIEW["OcrReviewController<br/>Vùng rà/sửa tách khỏi nháp"]
     REPO["BillRepository / billRepositoryProvider<br/>9 thao tác; chọn theo phiên và demo"]
     REMOTE["RemoteBillRepository<br/>authenticated và không demo"]
@@ -37,6 +37,6 @@ flowchart TB
   DB["SQLite guest_* / account_read_cache<br/>Thiết kế DP4"]
   NET -.->|HTTPS / JSON| API
   GUEST -.-> DB
-  %% Đường liền: thành phần và quan hệ đã triển khai trên main f7ff315.
+  %% Đường liền: thành phần và quan hệ đã triển khai trên baseline c1ac43c + FE8.
   %% Đường nét đứt: điểm cắm DP4 hoặc tích hợp server thật chưa kiểm chứng.
   %% OCR ImagePicker, engine/parser và đường dẫn chi tiết: bảng mục 3.2.4.
