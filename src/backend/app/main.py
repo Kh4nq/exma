@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.envelope import AppError, error_response, ok_response
 from app.database import get_db
+from app.features.auth.router import auth_router, users_router
+from app.features.bills.router import bills_router
 
 app = FastAPI(
     title=settings.app_name,
@@ -98,3 +100,8 @@ def health_root(request: Request, db: Session = Depends(get_db)):
 @app.get(f"{settings.api_prefix}/health", tags=["Health"])
 def health_v1(request: Request, db: Session = Depends(get_db)):
     return _check_health(request, db)
+
+
+app.include_router(auth_router, prefix=settings.api_prefix)
+app.include_router(users_router, prefix=settings.api_prefix)
+app.include_router(bills_router, prefix=settings.api_prefix)

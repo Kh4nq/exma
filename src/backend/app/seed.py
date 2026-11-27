@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.features.auth.service import make_password_hash
 from app.models import (
     Bill,
     BillItem,
@@ -29,7 +30,8 @@ BILL_H01_ID = "01930000-0000-7000-8200-000000000001"
 BILL_H02_ID = "01930000-0000-7000-8200-000000000002"
 BILL_H05_ID = "01930000-0000-7000-8200-000000000005"
 
-DEMO_PASSWORD_HASH = "demo_pbkdf2_placeholder_replace_in_be2"
+DEMO_PASSWORD_PLAIN = "ExMaDemo@123"
+_LEGACY_PLACEHOLDER = "demo_pbkdf2_placeholder_replace_in_be2"
 
 
 def _upsert(db: Session, model: type, pk: str, **fields) -> None:
@@ -39,6 +41,7 @@ def _upsert(db: Session, model: type, pk: str, **fields) -> None:
 
 def seed_demo_data(db: Session) -> None:
     now = datetime(2026, 11, 7, 12, 0, 0, tzinfo=timezone.utc)
+    demo_hash = make_password_hash(DEMO_PASSWORD_PLAIN)
 
     # 1. Users (HD01 Section 7)
     for uid, email, name in [
@@ -47,15 +50,19 @@ def seed_demo_data(db: Session) -> None:
         (CHI_ID, "chi@example.com", "Chi"),
         (MAI_ID, "mai@example.com", "Mai"),
     ]:
-        _upsert(
-            db,
-            User,
-            uid,
-            email=email,
-            display_name=name,
-            password_hash=DEMO_PASSWORD_HASH,
-            is_verified=True,
-        )
+        existing = db.get(User, uid)
+        if existing is None:
+            db.add(
+                User(
+                    id=uid,
+                    email=email,
+                    display_name=name,
+                    password_hash=demo_hash,
+                    is_verified=True,
+                )
+            )
+        elif existing.password_hash == _LEGACY_PLACEHOLDER:
+            existing.password_hash = demo_hash
     db.flush()
 
     # 2. Group "Nhà chung" (Chi OWNER; An & Bình MEMBER)
