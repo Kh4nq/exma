@@ -49,7 +49,7 @@ def list_groups(
     current_user: User = Depends(get_current_user),
 ):
     data = service.list_my_groups(db, current_user_id=current_user.id)
-    return ok_response(data, request)
+    return ok_response({"items": data}, request)
 
 
 @groups_router.get("/{group_id}")
@@ -95,6 +95,7 @@ def invite_member(
     return ok_response(data, request, status_code=201)
 
 
+@invitations_router.get("/incoming")
 @invitations_router.get("")
 def list_invitations(
     request: Request,
@@ -102,7 +103,7 @@ def list_invitations(
     current_user: User = Depends(get_current_user),
 ):
     data = service.list_my_invitations(db, current_user_id=current_user.id)
-    return ok_response(data, request)
+    return ok_response({"items": data}, request)
 
 
 @invitations_router.post("/{invitation_id}/accept")

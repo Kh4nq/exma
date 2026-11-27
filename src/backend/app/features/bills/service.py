@@ -39,6 +39,7 @@ from app.models import (
     ItemAllocation,
     ObligationLedger,
     SettlementBatchSource,
+    TransferItem,
     TransferSourceAllocation,
     User,
 )
@@ -127,7 +128,7 @@ def _validate_scope_and_members(
         if scope == "PERSONAL":
             if any(b != owner_id for b in bids):
                 raise AppError(
-                    status_code=400,
+                    status_code=422,
                     code="INVALID_BENEFICIARY_SCOPE",
                     message="Hóa đơn cá nhân chỉ được gán cho chính chủ hóa đơn.",
                 )
@@ -292,7 +293,7 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
                 display_name=u.display_name if u else uid,
                 consumed_vnd=consumed,
                 paid_advance_vnd=paid_advance,
-                net_obligation_vnd=consumed - paid_advance,
+                net_obligation_vnd=paid_advance - consumed,
             )
         )
 
@@ -343,6 +344,10 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
 def _user_can_view_bill(db: Session, bill: Bill, user_id: str) -> bool:
     if bill.owner_id == user_id or bill.payer_id == user_id:
         return True
+    if bill.status == "TRASHED":
+        return False
+    if bill.status == "DRAFT" and bill.claim_status != "COLLECTING":
+        return False
     if bill.group_id:
         is_member = db.scalar(
             select(GroupMember.id).where(
@@ -500,9 +505,9 @@ def get_bill_detail(db: Session, *, bill_id: str, current_user_id: str) -> dict:
     bill = _get_bill_or_404(db, bill_id)
     if not _user_can_view_bill(db, bill, current_user_id):
         raise AppError(
-            status_code=403,
-            code="FORBIDDEN",
-            message="Bạn không có quyền xem hóa đơn này.",
+            status_code=404,
+            code="BILL_NOT_FOUND",
+            message="Không tìm thấy hóa đơn.",
         )
     return _build_bill_detail(db, bill)
 
@@ -827,7 +832,7 @@ def restore_draft(
 def _evaluate_cancel_state(
     db: Session, bill: Bill, obligations: list[ObligationLedger]
 ) -> tuple[bool, str | None, str | None, str | None]:
-    """Check whether bill obligations are free of settlement locks/payments."""
+    """Check whether bill obligations are free of settlement locks/payments (HD03 UC-21)."""
     if bill.status != "CONFIRMED":
         return False, "INVALID_BILL_STATUS", None, None
 
@@ -835,6 +840,44 @@ def _evaluate_cancel_state(
         return True, None, None, None
 
     ob_ids = [ob.id for ob in obligations]
+
+    # 1. Confirmed receipt / settled obligation -> BILL_HAS_CONFIRMED_RECEIPT
+    for ob in obligations:
+        if ob.paid_settled_vnd > 0 or ob.netted_settled_vnd > 0 or ob.status == "SETTLED":
+            alloc = db.scalar(
+                select(TransferSourceAllocation)
+                .where(TransferSourceAllocation.obligation_id == ob.id)
+                .limit(1)
+            )
+            return (
+                False,
+                "BILL_HAS_CONFIRMED_RECEIPT",
+                None,
+                alloc.transfer_id if alloc else None,
+            )
+
+    # 2. Pending / disputed transfer -> BILL_HAS_PENDING_TRANSFER
+    pending_transfer = db.scalar(
+        select(TransferItem)
+        .join(
+            TransferSourceAllocation,
+            TransferSourceAllocation.transfer_id == TransferItem.id,
+        )
+        .where(
+            TransferSourceAllocation.obligation_id.in_(ob_ids),
+            TransferItem.status.in_(["PENDING_CONFIRMATION", "DISPUTED"]),
+        )
+        .limit(1)
+    )
+    if pending_transfer is not None:
+        return (
+            False,
+            "BILL_HAS_PENDING_TRANSFER",
+            pending_transfer.batch_id,
+            pending_transfer.id,
+        )
+
+    # 3. Active settlement batch reservation -> BILL_LOCKED_IN_SETTLEMENT
     active_src = db.scalar(
         select(SettlementBatchSource)
         .where(
@@ -844,25 +887,11 @@ def _evaluate_cancel_state(
         .limit(1)
     )
     if active_src is not None:
-        return False, "ACTIVE_SETTLEMENT_BATCH", active_src.batch_id, None
+        return False, "BILL_LOCKED_IN_SETTLEMENT", active_src.batch_id, None
 
     for ob in obligations:
-        if (
-            ob.paid_settled_vnd > 0
-            or ob.netted_settled_vnd > 0
-            or ob.status in ("RESERVED", "SETTLED")
-        ):
-            alloc = db.scalar(
-                select(TransferSourceAllocation)
-                .where(TransferSourceAllocation.obligation_id == ob.id)
-                .limit(1)
-            )
-            return (
-                False,
-                "OBLIGATION_ALREADY_SETTLED",
-                None,
-                alloc.transfer_id if alloc else None,
-            )
+        if ob.status == "RESERVED":
+            return False, "BILL_LOCKED_IN_SETTLEMENT", None, None
 
     return True, None, None, None
 

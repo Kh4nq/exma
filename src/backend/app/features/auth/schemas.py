@@ -1,10 +1,4 @@
-"""Pydantic schemas cho Auth & Users (BE2).
-
-Convention:
-  - Request schemas: tên kết thúc bằng ...Request
-  - Response schemas: tên kết thúc bằng ...Out hoặc ...Response
-  - Mọi field tiền tệ dùng int (VND), không dùng float.
-"""
+"""Pydantic schemas cho Auth & Users (BE2), chuẩn HD04 §1."""
 
 from __future__ import annotations
 
@@ -35,7 +29,7 @@ class LoginRequest(BaseModel):
 
 
 class VerifyOtpRequest(BaseModel):
-    email: EmailStr = Field(..., description="Email đang xác minh")
+    challenge_id: str = Field(..., min_length=1, description="ID challenge OTP")
     purpose: str = Field(..., description="REGISTER hoặc LOGIN")
     code: str = Field(..., min_length=6, max_length=6, description="Mã OTP 6 chữ số")
 
@@ -56,37 +50,37 @@ class VerifyOtpRequest(BaseModel):
 
 
 class ResendOtpRequest(BaseModel):
-    email: EmailStr = Field(..., description="Email cần gửi lại OTP")
-    purpose: str = Field(..., description="REGISTER hoặc LOGIN")
-
-    @field_validator("purpose")
-    @classmethod
-    def validate_purpose(cls, v: str) -> str:
-        v = v.upper()
-        if v not in ("REGISTER", "LOGIN"):
-            raise ValueError("purpose phải là REGISTER hoặc LOGIN.")
-        return v
+    challenge_id: str = Field(..., min_length=1, description="ID challenge cần gửi lại OTP")
 
 
 # ---------------------------------------------------------------------------
-# Auth — Response bodies
+# Auth — Response bodies (HD04 §1)
 # ---------------------------------------------------------------------------
 
 
 class ChallengeOut(BaseModel):
     """Phản hồi sau register / login / resend-otp — KHÔNG chứa token."""
 
-    email: str
+    challenge_id: str
     purpose: str
-    message: str
+    masked_email: str
+    expires_in_seconds: int
+    resend_after_seconds: int
+
+
+class AuthUserOut(BaseModel):
+    id: str
+    email: str
+    display_name: str
 
 
 class TokenOut(BaseModel):
     """Phản hồi sau verify-otp thành công — chứa JWT."""
 
     access_token: str
-    token_type: str = "bearer"
-    expires_in: int  # giây
+    token_type: str = "Bearer"
+    expires_at: str
+    user: AuthUserOut
 
 
 # ---------------------------------------------------------------------------

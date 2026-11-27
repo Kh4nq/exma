@@ -68,7 +68,7 @@ def verify_otp(
 ):
     result = service.verify_otp(
         db=db,
-        email=str(body.email),
+        challenge_id=body.challenge_id,
         purpose=body.purpose,
         code=body.code,
     )
@@ -84,8 +84,7 @@ def resend_otp(
 ):
     result = service.resend_otp(
         db=db,
-        email=str(body.email),
-        purpose=body.purpose,
+        challenge_id=body.challenge_id,
         email_sender=email_sender,
     )
     return ok_response(ChallengeOut(**result).model_dump(), request)

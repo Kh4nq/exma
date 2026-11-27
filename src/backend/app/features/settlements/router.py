@@ -122,7 +122,7 @@ def list_batches(
     current_user: User = Depends(get_current_user),
 ):
     data = service.list_batches(db, current_user_id=current_user.id)
-    return ok_response(data, request)
+    return ok_response({"items": data}, request)
 
 
 @settlements_router.get("/{batch_id}")
