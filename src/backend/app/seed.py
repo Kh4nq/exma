@@ -1,6 +1,6 @@
 """Idempotent demo seed data matching HD01 Section 7 & HD03 fixtures."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -40,7 +40,7 @@ def _upsert(db: Session, model: type, pk: str, **fields) -> None:
 
 
 def seed_demo_data(db: Session) -> None:
-    now = datetime(2026, 11, 7, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 7, 12, 0, 0, tzinfo=UTC)
     demo_hash = make_password_hash(DEMO_PASSWORD_PLAIN)
 
     # 1. Users (HD01 Section 7)
@@ -110,14 +110,14 @@ def seed_demo_data(db: Session) -> None:
         content_version=1,
         created_at=now,
         updated_at=now,
-        confirmed_at=datetime(2026, 11, 7, 12, 10, 0, tzinfo=timezone.utc),
+        confirmed_at=datetime(2026, 11, 7, 12, 10, 0, tzinfo=UTC),
     )
     db.flush()
 
     h01_items = [
-        ("01930000-0000-7000-8210-000000000001", 0, "Pizza", "pizza", "phần", 180000, Decimal("1"), 180000),
-        ("01930000-0000-7000-8210-000000000002", 1, "Mì", "mi", "phần", 120000, Decimal("1"), 120000),
-        ("01930000-0000-7000-8210-000000000003", 2, "Nước", "nuoc", "ly", 20000, Decimal("3"), 60000),
+        ("01930000-0000-7000-8210-000000000001", 0, "Pizza", "pizza", "phần", 180000, Decimal(1), 180000),
+        ("01930000-0000-7000-8210-000000000002", 1, "Mì", "mi", "phần", 120000, Decimal(1), 120000),
+        ("01930000-0000-7000-8210-000000000003", 2, "Nước", "nuoc", "ly", 20000, Decimal(3), 60000),
     ]
     for iid, idx, name, norm, unit, price, qty, total in h01_items:
         _upsert(
@@ -204,7 +204,7 @@ def seed_demo_data(db: Session) -> None:
         normalized_name="noi lau lon",
         unit="nồi",
         unit_price_vnd=240000,
-        quantity=Decimal("1"),
+        quantity=Decimal(1),
         line_total_vnd=240000,
         category_code="FOOD_DRINK",
     )
@@ -248,7 +248,7 @@ def seed_demo_data(db: Session) -> None:
         normalized_name="thuc pham tuan",
         unit="gói",
         unit_price_vnd=500000,
-        quantity=Decimal("1"),
+        quantity=Decimal(1),
         line_total_vnd=500000,
         category_code="GROCERIES",
     )

@@ -6,7 +6,7 @@ import logging
 import os
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import delete, or_, select
@@ -37,14 +37,14 @@ logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(dt: datetime | None) -> str | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -491,7 +491,7 @@ def dispatch_fcm_post_commit(
                     "resource_id": ev.resource_id,
                 },
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Never propagate FCM errors; never log sensitive user/token details
             logger.warning(
                 "FCM dispatch failed (non-fatal) event_type=%s resource=%s:%s err=%s",

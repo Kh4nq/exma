@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import Request
@@ -51,7 +51,7 @@ def check_idempotency(
         )
 
     req_hash = compute_request_hash(payload)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     rec = db.scalar(
         select(IdempotencyRecord).where(
@@ -65,7 +65,7 @@ def check_idempotency(
     if rec is not None:
         expires_at = rec.expires_at
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expires_at = expires_at.replace(tzinfo=UTC)
         if expires_at <= now:
             db.delete(rec)
             db.flush()
@@ -116,6 +116,6 @@ def save_idempotency_record(
         status="COMPLETED",
         response_status_code=response.status_code,
         response_body=response.body.decode("utf-8"),
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=IDEMPOTENCY_TTL_HOURS),
+        expires_at=datetime.now(UTC) + timedelta(hours=IDEMPOTENCY_TTL_HOURS),
     )
     db.add(rec)

@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from passlib.context import CryptContext
@@ -49,7 +49,7 @@ JWT_EXPIRE_DAYS = 7
 # ---------------------------------------------------------------------------
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _hash_password(plain: str) -> str:
@@ -59,7 +59,7 @@ def _hash_password(plain: str) -> str:
 def _verify_password(plain: str, hashed: str) -> bool:
     try:
         return _pwd_ctx.verify(plain, hashed)
-    except Exception:
+    except (ValueError, TypeError):
         return False
 
 
@@ -115,7 +115,7 @@ def _create_challenge(
     db: Session, email: str, purpose: str, user_id: str | None
 ) -> str:
     """Tạo challenge mới, trả về mã OTP plaintext (để gửi email)."""
-    import uuid  # noqa: PLC0415
+    import uuid
 
     code = _generate_otp()
     ch = EmailChallenge(
@@ -169,7 +169,7 @@ def register(
         user_id = existing_user.id
     else:
         # Tạo user mới chưa verified
-        import uuid  # noqa: PLC0415
+        import uuid
         user_id = str(uuid.uuid4())
         new_user = User(
             id=user_id,
@@ -189,7 +189,7 @@ def register(
     # Gửi email sau khi commit (không rollback tiền nếu gửi lỗi)
     try:
         email_sender.send_otp(to_email=email, otp_code=code, purpose="REGISTER")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.error("Gửi email OTP thất bại (register): %s", exc)
         # Không raise — user đã được tạo, có thể resend
 
@@ -238,7 +238,7 @@ def login(
 
     try:
         email_sender.send_otp(to_email=email, otp_code=code, purpose="LOGIN")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.error("Gửi email OTP thất bại (login): %s", exc)
 
     return {
@@ -287,7 +287,7 @@ def verify_otp(
         )
 
     # Kiểm tra hết hạn TRƯỚC khi tăng attempts
-    if challenge.expires_at.replace(tzinfo=timezone.utc) < now:
+    if challenge.expires_at.replace(tzinfo=UTC) < now:
         raise AppError(
             status_code=400,
             code="OTP_EXPIRED",
@@ -390,7 +390,7 @@ def resend_otp(
     if last_challenge is not None:
         created = last_challenge.created_at
         if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
+            created = created.replace(tzinfo=UTC)
         elapsed = (now - created).total_seconds()
         if elapsed < OTP_COOLDOWN_SECONDS:
             wait = int(OTP_COOLDOWN_SECONDS - elapsed)
@@ -407,7 +407,7 @@ def resend_otp(
 
     try:
         email_sender.send_otp(to_email=email, otp_code=code, purpose=purpose)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.error("Gửi email OTP thất bại (resend): %s", exc)
 
     return {

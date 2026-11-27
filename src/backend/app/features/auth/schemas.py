@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-
 # ---------------------------------------------------------------------------
 # Auth — Request bodies
 # ---------------------------------------------------------------------------

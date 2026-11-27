@@ -9,16 +9,16 @@ from app.core.envelope import ok_response
 from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.groups import service
-from app.features.notifications.service import (
-    NotificationEvent,
-    dispatch_fcm_post_commit,
-    persist_notifications,
-)
 from app.features.groups.schemas import (
     CreateGroupRequest,
     InviteMemberRequest,
     RejectClaimRequest,
     SubmitClaimRequest,
+)
+from app.features.notifications.service import (
+    NotificationEvent,
+    dispatch_fcm_post_commit,
+    persist_notifications,
 )
 from app.models import User
 

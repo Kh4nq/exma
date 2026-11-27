@@ -119,7 +119,7 @@ def get_email_sender(app_env: str = "development") -> EmailSender:
     """Factory: trả adapter phù hợp với môi trường."""
     if app_env == "production":
         # Import settings ở đây để tránh circular import
-        from app.config import settings as s  # noqa: PLC0415
+        from app.config import settings as s
 
         return SmtpEmailAdapter(
             host=getattr(s, "smtp_host", "smtp.gmail.com"),

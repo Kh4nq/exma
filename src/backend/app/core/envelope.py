@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 def utc_now_z() -> str:
     """Return ISO-8601 UTC timestamp ending in Z per HD01."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def get_request_id(request: Request) -> str:

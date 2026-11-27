@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -110,7 +111,7 @@ async def handle_unhandled_error(request: Request, exc: Exception):
 def _check_health(request: Request, db: Session):
     try:
         db.execute(text("SELECT 1"))
-    except Exception:
+    except SQLAlchemyError:
         raise AppError(
             status_code=503,
             code="DATABASE_UNAVAILABLE",

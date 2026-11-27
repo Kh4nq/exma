@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -33,14 +33,14 @@ from app.models import (
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(dt: datetime | None) -> str | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -420,16 +420,19 @@ def get_claims(db: Session, *, bill_id: str, current_user_id: str) -> dict:
     bill = db.get(Bill, bill_id)
     if bill is None:
         raise AppError(status_code=404, code="BILL_NOT_FOUND", message="Không tìm thấy hóa đơn.")
-    if bill.owner_id != current_user_id:
-        if not bill.group_id or db.scalar(
+    if bill.owner_id != current_user_id and (
+        not bill.group_id
+        or db.scalar(
             select(GroupMember.id).where(
                 GroupMember.group_id == bill.group_id,
                 GroupMember.user_id == current_user_id,
             )
-        ) is None:
-            raise AppError(
-                status_code=403, code="FORBIDDEN", message="Bạn không có quyền xem khai phần."
-            )
+        )
+        is None
+    ):
+        raise AppError(
+            status_code=403, code="FORBIDDEN", message="Bạn không có quyền xem khai phần."
+        )
 
     cr = db.scalar(
         select(ClaimRequest)
