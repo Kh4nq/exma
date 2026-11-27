@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/session/session_state.dart';
 import '../../../core/network/network_providers.dart';
+import '../../../core/storage/storage_providers.dart';
+import '../../guest/data/guest_bill_repository.dart';
 import '../data/remote_bill_repository.dart';
 import '../domain/bill_repository.dart';
 import '../../smart_ai/domain/suggestions.dart';
@@ -20,11 +22,17 @@ class BillGroup {
 final remoteBillRepositoryProvider = Provider<RemoteBillRepository>(
     (ref) => RemoteBillRepository(ref.watch(apiClientProvider)));
 
+final guestBillRepositoryProvider = Provider<GuestBillRepository>(
+    (ref) => GuestBillRepository(ref.watch(exmaLocalDbProvider)));
+
 final billRepositoryProvider = Provider<BillRepository>((ref) {
   final demo = ref.watch(demoModeProvider);
   final session = ref.watch(billSessionProvider);
   if (!demo && session.mode == AppMode.authenticated) {
     return ref.watch(remoteBillRepositoryProvider);
+  }
+  if (!demo && session.mode == AppMode.guestOffline) {
+    return ref.watch(guestBillRepositoryProvider);
   }
   throw StateError(
       'Inject account or guest BillRepository for demo, guest or unauthenticated mode');

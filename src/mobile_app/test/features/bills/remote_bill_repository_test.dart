@@ -8,6 +8,7 @@ import 'package:exma_mobile/core/network/network_providers.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
 import 'package:exma_mobile/features/bills/data/remote_bill_repository.dart';
+import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 
 class ApiCall {
@@ -325,22 +326,33 @@ void main() {
       decoded((await repo.getBillDetail(billId)).data);
       request('GET', '/bills/$billId');
     });
-    for (final mode in [AppMode.guestOffline, AppMode.unauthenticated]) {
-      test(
-          '$mode requires explicit repository without instantiating the account client',
-          () {
-        final container = ProviderContainer(overrides: [
-          billSessionProvider.overrideWithValue(SessionState(mode: mode)),
-          apiClientProvider.overrideWith(
-              (ref) => throw StateError('Account client must not be read'))
-        ]);
-        addTearDown(container.dispose);
-        expect(
-            () => container.read(billRepositoryProvider),
-            throwsA(isA<StateError>().having((e) => e.message, 'message',
-                contains('Inject account or guest BillRepository'))));
-      });
-    }
+    test(
+        'AppMode.guestOffline selects GuestBillRepository without instantiating the account client',
+        () {
+      final container = ProviderContainer(overrides: [
+        billSessionProvider
+            .overrideWithValue(const SessionState(mode: AppMode.guestOffline)),
+        apiClientProvider.overrideWith(
+            (ref) => throw StateError('Account client must not be read'))
+      ]);
+      addTearDown(container.dispose);
+      expect(container.read(billRepositoryProvider), isA<GuestBillRepository>());
+    });
+    test(
+        'AppMode.unauthenticated requires explicit repository without instantiating the account client',
+        () {
+      final container = ProviderContainer(overrides: [
+        billSessionProvider.overrideWithValue(
+            const SessionState(mode: AppMode.unauthenticated)),
+        apiClientProvider.overrideWith(
+            (ref) => throw StateError('Account client must not be read'))
+      ]);
+      addTearDown(container.dispose);
+      expect(
+          () => container.read(billRepositoryProvider),
+          throwsA(isA<StateError>().having((e) => e.message, 'message',
+              contains('Inject account or guest BillRepository'))));
+    });
     test('demo needs explicit injection, even for an authenticated session',
         () {
       final container = ProviderContainer(overrides: [
@@ -381,10 +393,12 @@ void main() {
       addTearDown(container.dispose);
       expect(
           container.read(billRepositoryProvider), isA<RemoteBillRepository>());
-      for (final mode in [AppMode.guestOffline, AppMode.unauthenticated]) {
-        container.read(session.notifier).state = SessionState(mode: mode);
-        expect(() => container.read(billRepositoryProvider), throwsStateError);
-      }
+      container.read(session.notifier).state =
+          const SessionState(mode: AppMode.guestOffline);
+      expect(container.read(billRepositoryProvider), isA<GuestBillRepository>());
+      container.read(session.notifier).state =
+          const SessionState(mode: AppMode.unauthenticated);
+      expect(() => container.read(billRepositoryProvider), throwsStateError);
     });
   });
 }

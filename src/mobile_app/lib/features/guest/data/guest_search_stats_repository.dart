@@ -1,0 +1,222 @@
+import '../../../core/domain/vi_text_normalizer.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/storage/exma_local_db.dart';
+import '../../../shared/data_envelope.dart';
+import '../../search_stats/domain/search_stats_repository.dart';
+
+/// Offline Guest [SearchRepository] & [StatsRepository] backed by SQLite (HD07).
+class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
+  final ExmaLocalDb _localDb;
+  final String _guestOwnerId;
+
+  const GuestSearchStatsRepository(
+    this._localDb, {
+    String guestOwnerId = ExmaLocalDb.defaultGuestId,
+  }) : _guestOwnerId = guestOwnerId;
+
+  @override
+  Future<DataEnvelope<List<ItemSearchHitDto>>> searchItems(
+    ItemSearchQuery query,
+  ) async {
+    if (query.fromDate != null &&
+        query.toDate != null &&
+        query.fromDate!.compareTo(query.toDate!) > 0) {
+      throw const ApiError(
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Khoảng ngày tìm kiếm không hợp lệ.',
+      );
+    }
+    if (query.minUnitPriceVnd != null &&
+        query.maxUnitPriceVnd != null &&
+        query.minUnitPriceVnd! > query.maxUnitPriceVnd!) {
+      throw const ApiError(
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Khoảng đơn giá tìm kiếm không hợp lệ.',
+      );
+    }
+
+    final db = await _localDb.database;
+    final where = <String>["b.status = 'CONFIRMED'"];
+    final args = <Object?>[];
+
+    if (query.fromDate != null) {
+      where.add('b.purchase_date >= ?');
+      args.add(query.fromDate);
+    }
+    if (query.toDate != null) {
+      where.add('b.purchase_date <= ?');
+      args.add(query.toDate);
+    }
+    if (query.merchant != null && query.merchant!.trim().isNotEmpty) {
+      where.add('LOWER(b.merchant_name) LIKE ?');
+      args.add('%${query.merchant!.trim().toLowerCase()}%');
+    }
+    if (query.categoryCode != null) {
+      where.add('i.category_code = ?');
+      args.add(query.categoryCode);
+    }
+    if (query.minUnitPriceVnd != null) {
+      where.add('i.unit_price_vnd >= ?');
+      args.add(query.minUnitPriceVnd);
+    }
+    if (query.maxUnitPriceVnd != null) {
+      where.add('i.unit_price_vnd <= ?');
+      args.add(query.maxUnitPriceVnd);
+    }
+
+    final rows = await db.rawQuery('''
+      SELECT i.id AS bill_item_id, b.id AS bill_id, b.title AS bill_title,
+             i.name, i.normalized_name, i.unit, i.unit_price_vnd, i.quantity,
+             i.line_total_vnd, i.category_code, b.merchant_name, b.purchase_date
+      FROM guest_bill_items i
+      JOIN guest_bills b ON b.id = i.bill_id
+      WHERE ${where.join(' AND ')}
+    ''', args);
+
+    final q = normalizeVietnameseText(query.q ?? '');
+    final hits = <ItemSearchHitDto>[];
+
+    for (final r in rows) {
+      final target = r['normalized_name'] as String;
+      final match = _scoreMatch(q, target);
+      if (match == null) continue;
+      hits.add(ItemSearchHitDto(
+        billItemId: r['bill_item_id'] as String,
+        billId: r['bill_id'] as String,
+        billTitle: r['bill_title'] as String,
+        name: r['name'] as String,
+        normalizedName: target,
+        unit: r['unit'] as String?,
+        unitPriceVnd: r['unit_price_vnd'] as int,
+        quantity: r['quantity'] as String,
+        lineTotalVnd: r['line_total_vnd'] as int,
+        categoryCode: r['category_code'] as String,
+        merchantName: r['merchant_name'] as String?,
+        purchaseDate: r['purchase_date'] as String,
+        matchTier: match.$1,
+        similarityScore: match.$2,
+      ));
+    }
+
+    hits.sort((a, b) {
+      final tier = a.matchTier.compareTo(b.matchTier);
+      if (tier != 0) return tier;
+      final sim = b.similarityScore.compareTo(a.similarityScore);
+      if (sim != 0) return sim;
+      final date = b.purchaseDate.compareTo(a.purchaseDate);
+      if (date != 0) return date;
+      return a.billItemId.compareTo(b.billItemId);
+    });
+
+    final paged = hits.skip(query.offset).take(query.limit).toList();
+    return DataEnvelope(data: paged, fetchedAt: DateTime.now().toUtc());
+  }
+
+  (int, double)? _scoreMatch(String q, String target) {
+    if (q.isEmpty) return (1, 1.0);
+    if (target == q) return (1, 1.0);
+    if (target.startsWith(q)) return (2, 0.95);
+    if (target.contains(q)) return (3, 0.85);
+    final sim = trigramSimilarity(q, target);
+    if (sim >= fuzzyMatchThreshold) return (4, sim);
+    return null;
+  }
+
+  @override
+  Future<DataEnvelope<PriceHistoryDto>> getPriceHistory({
+    required String normalizedName,
+    String? unit,
+  }) async {
+    final db = await _localDb.database;
+    final where = <String>["b.status = 'CONFIRMED'", 'i.normalized_name = ?'];
+    final args = <Object?>[normalizeVietnameseText(normalizedName)];
+    if (unit != null) {
+      where.add('i.unit = ?');
+      args.add(unit);
+    }
+
+    final rows = await db.rawQuery('''
+      SELECT i.id AS bill_item_id, b.id AS bill_id, b.title AS bill_title,
+             b.purchase_date, b.merchant_name, i.name, i.quantity, i.unit,
+             i.unit_price_vnd, i.line_total_vnd
+      FROM guest_bill_items i
+      JOIN guest_bills b ON b.id = i.bill_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY b.purchase_date DESC, i.id ASC
+    ''', args);
+
+    final byUnit = <String, List<PriceHistoryEntryDto>>{};
+    String displayName = normalizedName;
+    for (final r in rows) {
+      displayName = r['name'] as String;
+      final u = r['unit'] as String;
+      byUnit.putIfAbsent(u, () => []).add(PriceHistoryEntryDto(
+            billItemId: r['bill_item_id'] as String,
+            billId: r['bill_id'] as String,
+            billTitle: r['bill_title'] as String,
+            purchaseDate: r['purchase_date'] as String,
+            merchantName: r['merchant_name'] as String?,
+            quantity: r['quantity'] as String,
+            unit: u,
+            unitPriceVnd: r['unit_price_vnd'] as int,
+            lineTotalVnd: r['line_total_vnd'] as int,
+          ));
+    }
+
+    final unitGroups = byUnit.entries.map((e) {
+      final latest = e.value.first;
+      return PriceHistoryUnitGroupDto(
+        unit: e.key,
+        latestUnitPriceVnd: latest.unitPriceVnd,
+        latestPurchaseDate: latest.purchaseDate,
+        latestMerchantName: latest.merchantName,
+        occurrencesCount: e.value.length,
+        history: e.value,
+      );
+    }).toList();
+
+    return DataEnvelope(
+      data: PriceHistoryDto(
+        normalizedName: normalizeVietnameseText(normalizedName),
+        displayName: displayName,
+        unitGroups: unitGroups,
+      ),
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<DataEnvelope<MonthlyStatsDto>> getMonthlyStats(
+    String yearMonth,
+  ) async {
+    final db = await _localDb.database;
+    final spentRows = await db.rawQuery('''
+      SELECT COALESCE(SUM(a.share_amount_vnd), 0) AS total_spent
+      FROM guest_item_allocations a
+      JOIN guest_bill_items i ON i.id = a.bill_item_id
+      JOIN guest_bills b ON b.id = i.bill_id
+      WHERE b.status = 'CONFIRMED'
+        AND substr(b.purchase_date, 1, 7) = ?
+        AND a.beneficiary_id = ?
+    ''', [yearMonth, _guestOwnerId]);
+
+    final advRows = await db.rawQuery('''
+      SELECT COALESCE(SUM(total_amount_vnd), 0) AS total_advanced
+      FROM guest_bills
+      WHERE status = 'CONFIRMED'
+        AND substr(purchase_date, 1, 7) = ?
+        AND payer_id = ?
+    ''', [yearMonth, _guestOwnerId]);
+
+    return DataEnvelope(
+      data: MonthlyStatsDto(
+        month: yearMonth,
+        totalSpentVnd: (spentRows.first['total_spent'] as int?) ?? 0,
+        totalAdvancedVnd: (advRows.first['total_advanced'] as int?) ?? 0,
+      ),
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+}
