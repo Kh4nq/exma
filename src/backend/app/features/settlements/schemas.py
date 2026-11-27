@@ -1,0 +1,125 @@
+"""Pydantic schemas for Debts, Settlements & Transfers per HD06."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class SourceSnapshotIn(BaseModel):
+    obligation_id: str
+    version: int = Field(..., ge=1)
+
+
+class SettlementPreviewRequest(BaseModel):
+    scope: Literal["PAIR", "GROUP"]
+    group_id: str | None = None
+    counterparty_id: str | None = None
+    bill_ids: list[str] | None = None
+    obligation_ids: list[str] | None = None
+
+
+class SettlementIssueRequest(BaseModel):
+    scope: Literal["PAIR", "GROUP"]
+    group_id: str | None = None
+    counterparty_id: str | None = None
+    source_snapshots: list[SourceSnapshotIn] | None = None
+    obligation_ids: list[str] | None = None
+    bill_ids: list[str] | None = None
+
+
+class TransferReportPaidRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class TransferDisputeRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class TransferConfirmRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+
+
+# ---------------------------------------------------------------------------
+# Response DTOs (HD06 Section 3)
+# ---------------------------------------------------------------------------
+
+
+class MemberBalanceOut(BaseModel):
+    user_id: str
+    display_name: str
+    net_balance_vnd: int
+
+
+class ActiveBatchSummaryOut(BaseModel):
+    batch_id: str
+    status: str
+    confirmed_transfer_count: int
+    total_transfer_count: int
+
+
+class DebtsSummaryOut(BaseModel):
+    scope: str
+    group_id: str | None
+    my_to_pay_vnd: int
+    my_to_receive_vnd: int
+    member_balances: list[MemberBalanceOut]
+    open_sources: list[dict]
+    active_batches: list[ActiveBatchSummaryOut]
+
+
+class SourceSnapshotOut(BaseModel):
+    obligation_id: str
+    version: int
+
+
+class ProposedTransferOut(BaseModel):
+    from_user_id: str
+    from_display_name: str
+    to_user_id: str
+    to_display_name: str
+    amount_vnd: int
+
+
+class SettlementPreviewOut(BaseModel):
+    scope: str
+    group_id: str | None
+    can_issue: bool
+    is_zero_netting: bool
+    selected_bills_count: int
+    selected_bills_total_vnd: int
+    total_transfer_amount_vnd: int
+    total_netted_vnd: int
+    source_snapshots: list[SourceSnapshotOut]
+    proposed_transfers: list[ProposedTransferOut]
+
+
+class TransferItemOut(BaseModel):
+    id: str
+    batch_id: str
+    from_user_id: str
+    from_display_name: str
+    to_user_id: str
+    to_display_name: str
+    amount_vnd: int
+    status: str
+    version: int
+    reported_at: str | None
+    confirmed_at: str | None
+
+
+class SettlementBatchOut(BaseModel):
+    id: str
+    scope: str
+    group_id: str | None
+    created_by: str
+    status: str
+    total_transfer_count: int
+    confirmed_transfer_count: int
+    version: int
+    created_at: str
+    completed_at: str | None
+    transfers: list[TransferItemOut]

@@ -1,0 +1,7 @@
+target-version = "py312"
+
+[lint]
+ignore = [
+  "B008",   # FastAPI Depends/Query/Header/File in function defaults
+  "EXE002", # Windows NTFS files may carry executable bit without shebang
+]
