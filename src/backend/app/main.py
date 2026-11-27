@@ -10,6 +10,9 @@ from app.core.envelope import AppError, error_response, ok_response
 from app.database import get_db
 from app.features.auth.router import auth_router, users_router
 from app.features.bills.router import bills_router
+from app.features.groups.router import claims_router, groups_router, invitations_router
+from app.features.search_stats.router import items_router, stats_router
+from app.features.settlements.router import obligations_router, settlements_router
 
 app = FastAPI(
     title=settings.app_name,
@@ -105,3 +108,10 @@ def health_v1(request: Request, db: Session = Depends(get_db)):
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(bills_router, prefix=settings.api_prefix)
+app.include_router(obligations_router, prefix=settings.api_prefix)
+app.include_router(settlements_router, prefix=settings.api_prefix)
+app.include_router(groups_router, prefix=settings.api_prefix)
+app.include_router(invitations_router, prefix=settings.api_prefix)
+app.include_router(claims_router, prefix=settings.api_prefix)
+app.include_router(items_router, prefix=settings.api_prefix)
+app.include_router(stats_router, prefix=settings.api_prefix)

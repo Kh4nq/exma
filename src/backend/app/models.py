@@ -85,6 +85,7 @@ class Group(Base):
 
     id: Mapped[str] = mapped_column(UUID_COL, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     owner_id: Mapped[str] = mapped_column(
         UUID_COL, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
