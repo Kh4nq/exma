@@ -61,6 +61,14 @@ void main() {
       'guest_02:33333',
       'guest_03:33333',
     ]);
+
+    final confirmed = await guestRepo.confirmBill(
+      draft.id,
+      expectedVersion: 1,
+      idempotencyKey: 'k1_confirm',
+    );
+    final preview = await guestRepo.getCancelPreview(confirmed.id);
+    expect(preview.ownerStatsReductionVnd, 0);
   });
 
   test('Case 4: offline draft -> trash -> restore -> confirm & cache isolation',
