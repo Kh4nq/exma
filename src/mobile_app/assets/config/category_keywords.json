@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0.0",
+  "categories": [
+    {"code": "TRAVEL", "display_name": "Du lịch", "keywords": ["vé máy bay", "khách sạn", "homestay", "resort", "tour du lịch", "tàu du lịch"]},
+    {"code": "HEALTH", "display_name": "Sức khỏe", "keywords": ["nhà thuốc", "khám bệnh", "khẩu trang y tế", "xét nghiệm", "vitamin", "paracetamol"]},
+    {"code": "UTILITIES", "display_name": "Sinh hoạt", "keywords": ["tiền nước", "tiền điện", "điện sinh hoạt", "phí internet", "internet", "bình gas", "nước giặt", "nước rửa chén", "giấy vệ sinh"]},
+    {"code": "TRANSPORT", "display_name": "Di chuyển", "keywords": ["vé xe buýt", "xe buýt", "taxi", "xăng", "gửi xe", "vé tàu", "vé metro", "phí cầu đường"]},
+    {"code": "ENTERTAINMENT", "display_name": "Giải trí", "keywords": ["vé xem phim", "vé phim", "rạp phim", "karaoke", "vé hòa nhạc", "bảo tàng", "khu vui chơi"]},
+    {"code": "SHOPPING", "display_name": "Mua sắm", "keywords": ["áo khoác", "áo thun", "quần jean", "giày", "tai nghe", "ốp lưng", "balo", "túi xách"]},
+    {"code": "GROCERIES", "display_name": "Đi chợ", "keywords": ["cà phê hạt", "sữa tươi", "sữa chua", "gạo", "trứng gà", "thịt heo", "rau cải", "cà chua", "cà rốt", "dầu ăn", "đường cát", "ổi", "táo", "bí đỏ", "bột mì", "đậu hũ", "chuối", "cá hồi", "yến mạch"]},
+    {"code": "FOOD_DRINK", "display_name": "Ăn uống", "keywords": ["bánh mì gói", "bánh mì", "nước suối", "nước ép", "nước ngọt", "nước", "mì", "pizza", "cơm", "phở", "bún", "trà", "cà phê", "bánh flan", "gỏi cuốn", "sinh tố", "súp", "soda"]},
+    {"code": "UNCATEGORIZED", "display_name": "Chưa phân loại", "keywords": []}
+  ]
+}

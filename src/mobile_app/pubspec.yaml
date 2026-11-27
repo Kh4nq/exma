@@ -21,3 +21,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/ocr/
+    - assets/config/category_keywords.json
