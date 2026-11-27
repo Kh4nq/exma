@@ -20,9 +20,9 @@ td:first-child { overflow-wrap: normal; word-break: normal; min-width: 54pt; }
 
 # ExMa – Expense Management
 
-Bản **RP1 của Nguyễn Lê Minh Quân (24120219), vai FE**, lập ngày 26/11/2026. Phần FE mô tả sâu kiến trúc Flutter, cơ chế bảo toàn dữ liệu và giao diện; phần BE/DP/AI giữ khung chung để ghép RP2. Nguồn chuẩn là `docs/tasks/HD01.md`–`HD07.md` và `docs/tasks/template2-work-packages.md`; mã ứng dụng nằm tại `src/mobile_app/`.
+Bản **RP1 của Nguyễn Lê Minh Quân (24120219), vai FE**, lập ngày 26/11/2026 và cập nhật **thiết kế chi tiết các luồng MVP còn lại (FE3/FE4/FE5/FE7/FE8)** cùng **thiết kế mở rộng tiếp thu nhận xét Template 1** ngày 27/11/2026. Phần FE đã bàn giao gồm FE1, FE2, khung mock FE6 và adapter RemoteBillRepository; FE8 thuộc MVP dự kiến triển khai, không tính trong phần đã hoàn thành hoặc kết quả kiểm thử của bản báo cáo này. Nguồn chuẩn là `docs/tasks/HD01.md`–`HD07.md` và `docs/tasks/template2-work-packages.md`; mã ứng dụng nằm tại `src/mobile_app/`.
 
-**Mốc đối chiếu:** `origin/main`, commit `f7ff315e9777fa7fe432ebd7d876d527bb431c15`, ngày 26/11/2026. Kết quả unit/widget test và phạm vi kiểm chứng được tổng hợp tại Phụ lục B.1.
+**Mốc đối chiếu:** nhánh tài liệu `docs/24120219-rp1-final`, tạo từ baseline `c1ac43c` (ngày 27/11/2026). Phạm vi mã nguồn đối chiếu giữ tại commit này, không bao gồm các thay đổi mới hơn trên `origin/main`. Kết quả 94 test của phần đã bàn giao và phạm vi kiểm chứng được tổng hợp tại Phụ lục B.1; bảng commit cá nhân nằm tại B.3.
 
 # 1. Bảng đánh giá thành viên {#chuong-1}
 
@@ -112,9 +112,9 @@ Ranh giới container là ứng dụng Flutter; các thành phần dưới đây
 
 | Tầng / thành phần | Đường dẫn thực tế tính từ `src/mobile_app/lib/` | Trách nhiệm và quan hệ |
 | --- | --- | --- |
-| Presentation hóa đơn | `features/bills/presentation/bill_vault_screen.dart`, `bill_editor_screen.dart`, `bill_item_dialog.dart`, `bill_detail_screen.dart` | Kho/bộ lọc; ba bước thông tin → dòng/phần hưởng → xem lại; dialog sửa món; chi tiết khóa sửa sau CONFIRMED. Widget đọc provider, không gọi Dio trực tiếp. |
+| Presentation hóa đơn | `features/bills/presentation/bill_vault_screen.dart`, `bill_editor_screen.dart`, `bill_item_dialog.dart`, `bill_detail_screen.dart` | Kho/bộ lọc; ba bước thông tin → dòng/phần hưởng → xem lại; dialog sửa món; chi tiết khóa sửa sau CONFIRMED. Widget đọc provider, không gọi Dio trực tiếp. Thùng rác và hủy có điều kiện thuộc MVP — Backlog (FE8). |
 | Presentation OCR | `features/ocr/presentation/ocr_scan_screen.dart`, `ocr_review_screen.dart`, `ocr_edit_line_screen.dart` | Chọn ảnh, hiển thị lỗi/quyền, rà tổng và sửa dòng. Scan thay nội dung bằng review trong cùng route; sửa dòng dùng MaterialPageRoute. |
-| State hóa đơn | `features/bills/application/bill_editor_controller.dart`, `bill_providers.dart` | `billEditorProvider` là ChangeNotifierProvider.autoDispose.family; inject BillRepository, phiên, người và nhóm vào BillEditorController. `billRepositoryProvider` chọn remote cho phiên authenticated khi demoModeProvider=false; các chế độ khác dùng repository được inject rõ ràng. `billListProvider` và `billDetailProvider` giữ trạng thái đọc bất đồng bộ. |
+| State hóa đơn | `features/bills/application/bill_editor_controller.dart`, `bill_providers.dart` | `billEditorProvider` là ChangeNotifierProvider.autoDispose.family; inject BillRepository, phiên, người và nhóm. `billRepositoryProvider` chọn remote cho phiên authenticated khi demoModeProvider=false; các chế độ khác dùng repository được inject rõ ràng. `billListProvider` và `billDetailProvider` giữ trạng thái đọc bất đồng bộ. Controller bỏ/khôi phục/hủy hóa đơn thuộc MVP — Backlog (FE8). |
 | State OCR | `features/ocr/application/ocr_review_controller.dart`, `ocr_providers.dart` | `OcrReviewController` sao chép danh sách nguồn, tính lại tổng, xác thực từng dòng và trả danh sách để FE2 nối vào nháp. Instance `review` do OcrScanScreen quản lý và dispose. Các provider OCR inject engine/parser/picker. |
 | Core điều hướng / phiên | `app/router.dart`, `core/session/session_state.dart` | GoRouter gọi `guardRoute`; `billRouterProvider` watch phiên để dựng lại router và dispose router cũ. SessionNotifier quản lý unauthenticated/guestOffline/authenticated, JWT qua TokenStore và namespace. Store mặc định mới là InMemoryTokenStore; secure storage chờ DP3. |
 | Core mạng / lỗi | `core/network/api_client.dart`, `dio_api_client.dart`, `network_providers.dart`, `api_error.dart`, `api_response.dart` | `apiClientProvider` inject DioApiClient, token và AppConfig. Client gắn JWT, parse data/meta và lỗi; 401 gọi logout; timeout ghi ném NetworkUncertainException. FE dùng chung ApiError/NetworkUncertainException của DP2. |
@@ -367,12 +367,12 @@ Nguồn sơ đồ: [fe_navigation_flow.mmd](../images/NguyenLeMinhQuan/fe_naviga
 | `/home` | redirect /bills |
 | `/bills` | BillVaultScreen |
 | `/bills/new` | BillEditorScreen |
-| `/bills/trash` | Placeholder FE8 |
+| `/bills/trash` | MVP — Placeholder (FE8); route hiện có, nghiệp vụ thùng rác chờ triển khai |
 | `/bills/:id/ocr` | OcrScanScreen → review → sửa dòng |
 | `/bills/:id/edit` | BillEditorScreen(draftId) |
 | `/bills/:id/claims` | Placeholder FE3 |
-| `/bills/:id/cancel` | Placeholder FE8 |
-| `/bills/:id` | BillDetailScreen |
+| `/bills/:id/cancel` | MVP — Placeholder (FE8); route hiện có, nghiệp vụ hủy có điều kiện chờ triển khai |
+| `/bills/:id` | BillDetailScreen (FE2); bỏ/khôi phục/hủy thuộc MVP — Backlog (FE8) |
 | `/groups` | Placeholder FE3 |
 | `/groups/new` | Placeholder FE3 |
 | `/groups/:id` | Placeholder FE3 |
@@ -389,13 +389,13 @@ Nguồn sơ đồ: [fe_navigation_flow.mmd](../images/NguyenLeMinhQuan/fe_naviga
 | `/profile` | Placeholder DP3 |
 | `/notifications` | Placeholder DP5 |
 
-Luồng FE2 đã nối: Kho → Tạo hóa đơn → ba bước → chi tiết; nháp từ chi tiết → `/bills/:id/edit`. Từ editor push `/bills/<id hoặc new>/ocr`, chọn ảnh → review trong cùng route → sửa dòng qua MaterialPageRoute → trả kết quả có kiểu về editor. Hộp thoại món/bộ lọc, bước xem lại và UI-60 là state/dialog, không đăng ký thêm URL.
+Luồng FE2 đã nối: Kho → Tạo hóa đơn → ba bước → chi tiết; nháp từ chi tiết → `/bills/:id/edit`. Từ editor push `/bills/<id hoặc new>/ocr`, chọn ảnh → review trong cùng route → sửa dòng qua MaterialPageRoute → trả kết quả có kiểu về editor. Hộp thoại món/bộ lọc, bước xem lại và UI-60 là state/dialog, không đăng ký thêm URL. Luồng MVP dự kiến của FE8: Kho → Thùng rác → Khôi phục nháp giữ nguyên ID; Chi tiết → Bỏ nháp hoặc xem trước và hủy hóa đơn có điều kiện theo HD03. Hai điểm vào thùng rác/hủy hiện là placeholder, chưa tính là đã triển khai nghiệp vụ.
 
 ## 5.3. Ánh xạ nhóm màn hình, trạng thái UI và tình trạng triển khai
 
-Nguồn là `src/mobile_app/docs/screen-map.md` trên baseline. Bảng này giữ đủ **82 ID UI-01–UI-82**, nhưng 82 mẫu prototype không tương ứng 82 route/widget độc lập. UI-81/UI-82 là tham chiếu MR-01 ngoài MVP. FR-044 hoãn, MR-01–MR-07 chỉ được nêu để xác định ranh giới, không đưa vào nghiệm thu MVP.
+Nguồn là `src/mobile_app/docs/screen-map.md` trên baseline. Bảng này giữ đủ **82 ID UI-01–UI-82**, nhưng 82 mẫu prototype không tương ứng 82 route/widget độc lập. UI-81/UI-82 là tham chiếu MR-01 ngoài MVP; các mở rộng tiếp thu nhận xét Template 1 (gồm cả `MR-07`) được thiết kế bổ sung cho lộ trình sau 28/11 tại mục **5.6**.
 
-Nhóm FE2 đã có màn nhập tay/gán phần/xem lại/kho/chi tiết; FE6 có khung OCR fixture; DP1/DP2 có router và nền API. FE3/FE4/FE5/FE7/FE8 cùng DP3/DP4/DP5 còn các màn placeholder hoặc backlog. Bản đồ nguồn còn một số câu cũ ghi “chưa có route” ở UI-57/UI-59/UI-78: router main hiện đã đăng ký các URL đó; cột dưới hiệu chỉnh thành “route có, nghiệp vụ chưa hoàn tất”.
+Nhóm FE2 đã có màn nhập tay/gán phần/xem lại/kho/chi tiết; FE6 có khung OCR fixture; DP1/DP2 có router và nền API. FE3/FE4/FE5/FE7/FE8 cùng DP3/DP4/DP5 trên baseline `c1ac43c` còn ở dạng placeholder/backlog về code. Thiết kế chi tiết các luồng MVP còn lại (FE3/FE4/FE5/FE7/FE8) được bổ sung tại mục **5.5**. Bản đồ nguồn còn một số câu cũ ghi “chưa có route” ở UI-57/UI-59: router đã đăng ký các URL đó; cột dưới hiệu chỉnh thành “route có, nghiệp vụ chưa hoàn tất”.
 
 **Quy ước cột Route:** “Soạn hóa đơn” gồm tạo tại `/bills/new` và sửa nháp từ `/bills/:id` qua `/bills/:id/edit`; “Khai / duyệt phần” gồm route chủ `/bills/:id/claims` và route thành viên `/claims/:requestId`. Các bước, dialog và trạng thái trong cùng luồng dùng chung route.
 
@@ -418,9 +418,9 @@ Nhóm FE2 đã có màn nhập tay/gán phần/xem lại/kho/chi tiết; FE6 có
 | UI-15 | UC-11 | Khai / duyệt phần | MVP — Backlog (FE3) |
 | UI-16 | UC-12 | Khai / duyệt phần | MVP — Backlog (FE3) |
 | UI-17 | UC-12 | Khai / duyệt phần | MVP — Backlog (FE3) |
-| UI-18 | UC-08 | `/groups` | MVP — Backlog (FE3) — Rời/gỡ/bàn giao/lưu trữ nhóm: Ngoài MVP (MR-07). |
-| UI-19 | UC-08 | `/groups/new` | MVP — Backlog (FE3) |
-| UI-20 | UC-09 | `/groups/:id` | MVP — Backlog (FE3) — Rời/gỡ/bàn giao/lưu trữ nhóm: Ngoài MVP (MR-07). |
+| UI-18 | UC-08 | `/groups` | MVP — Backlog (FE3); thiết kế giao diện tại mục 5.5.1. Mở rộng rời/lưu trữ (`MR-07`) đề xuất bổ sung tại mục 5.6. |
+| UI-19 | UC-08 | `/groups/new` | MVP — Backlog (FE3); thiết kế giao diện tại mục 5.5.1. |
+| UI-20 | UC-09 | `/groups/:id` | MVP — Backlog (FE3); thiết kế giao diện tại mục 5.5.1. Mở rộng rời/gỡ/bàn giao (`MR-07`) đề xuất bổ sung tại mục 5.6. |
 | UI-21 | UC-09 | `/groups/:id` | MVP — Backlog (FE3) |
 | UI-22 | UC-13 | `/debts` | MVP — Backlog (FE4) |
 | UI-23 | UC-14 | `/settlements/new` | MVP — Backlog (FE4) |
@@ -468,19 +468,19 @@ Nhóm FE2 đã có màn nhập tay/gán phần/xem lại/kho/chi tiết; FE6 có
 | UI-65 | UC-09, từ chối. FR-023 | `/groups/:id` | MVP — Backlog (FE3) |
 | UI-66 | UC-12, nhập lý do. FR-026 | Khai / duyệt phần | MVP — Backlog (FE3) |
 | UI-67 | UC-12, kết quả từ chối. FR-026 | Khai / duyệt phần | MVP — Backlog (FE3) |
-| UI-68 | UC-20 bước 1. FR-045 | `/bills/:id` | MVP — Backlog (FE8) — Xem/sửa nháp đã có ở FE2; thao tác bỏ nháp của UC-20 chưa có UI. |
-| UI-69 | UC-20 bước 2. FR-045 | `/bills/:id` (hộp thoại bỏ nháp) | MVP — Backlog (FE8) — Mock/remote có trashDraft; nút và hộp thoại FE8 chưa hoàn thiện. |
-| UI-70 | UC-20 bước 4. FR-045 | `/bills/trash` | MVP — Placeholder (FE8) — Chỉ có điểm vào và Scaffold thông báo FE8; chưa hiển thị danh sách nháp đã bỏ. |
-| UI-71 | UC-20 bước 5. FR-045 | `/bills/:id` | MVP — Backlog (FE8) — Mock/remote có restoreDraft; thao tác khôi phục trong UI chưa hoàn thiện. |
-| UI-72 | UC-21 bước 2. FR-046 | `/bills/:id/cancel` | MVP — Backlog (FE8) |
-| UI-73 | UC-21 bước 3. FR-046 | `/bills/:id/cancel` | MVP — Backlog (FE8) |
-| UI-74 | UC-21 bước 5. FR-046 | `/bills/:id` | MVP — Backlog (FE8) — Chi tiết chung đã có nhưng chưa dựng đầy đủ kết quả hủy/lý do/nhật ký FE8. |
-| UI-75 | UC-21 hậu điều kiện. FR-046 | `/bills` | MVP — Backlog (FE8) — Kho/chi tiết chung có sẵn; chưa hoàn thiện luồng hủy và hiển thị nghĩa vụ sau hủy. |
-| UI-76 | UC-21 hậu điều kiện. FR-046 | `/profile` | MVP — Backlog (FE8) — Hậu điều kiện UC-21 chưa có UI; phụ thuộc công nợ FE4 và thống kê FE7. |
-| UI-77 | UC-21 hậu điều kiện. FR-046 | `/stats` | MVP — Backlog (FE7) — Thống kê sau hủy chưa có; phụ thuộc FE8. |
-| UI-78 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Route hủy có nhưng là placeholder; chưa có màn bị chặn FE8. |
-| UI-79 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Chưa có màn chặn hủy/điểm mở đợt FE8. |
-| UI-80 | UC-21 nhánh 2b. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Chưa có màn chặn hủy/đối chiếu khoản chuyển FE8/FE5. |
+| UI-68 | UC-20 bước 1. FR-045 | `/bills/:id` | MVP — Backlog (FE8) — Thiết kế dự kiến: Nút Bỏ vào thùng rác và hộp thoại xác nhận trên BillDetailScreen (mock/remote; SQLite khách chờ DP4, API chờ BE3). |
+| UI-69 | UC-20 bước 2. FR-045 | `/bills/:id` (hộp thoại bỏ nháp) | MVP — Backlog (FE8) — Thiết kế dự kiến: Xác nhận bỏ nháp và đối chiếu timeout idempotent trong BillDetailScreen. |
+| UI-70 | UC-20 bước 4. FR-045 | `/bills/trash` | MVP — Placeholder (FE8) — Điểm vào hiện có; danh sách thùng rác và thao tác khôi phục chờ triển khai. |
+| UI-71 | UC-20 bước 5. FR-045 | `/bills/:id` | MVP — Backlog (FE8) — Thiết kế dự kiến: Khôi phục từ thùng rác hoặc chi tiết nháp, giữ nguyên ID và các món. |
+| UI-72 | UC-21 bước 2. FR-046 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Thiết kế dự kiến: BillCancelScreen kiểm tra bắt buộc nhập lý do hủy và giữ key khi timeout. |
+| UI-73 | UC-21 bước 3. FR-046 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Thiết kế dự kiến: Hiển thị giảm chi tiêu thống kê và từng nghĩa vụ chuyển 0đ. |
+| UI-74 | UC-21 bước 5. FR-046 | `/bills/:id` | MVP — Backlog (FE8) — Thiết kế dự kiến: BillDetailScreen hiển thị thông tin hủy (lý do, người hủy, thời điểm), giữ tổng gốc và nghĩa vụ VOIDED. |
+| UI-75 | UC-21 hậu điều kiện. FR-046 | `/bills` | MVP — Backlog (FE8) — Thiết kế dự kiến: Kho vẫn mở được hóa đơn đã hủy với nghĩa vụ VOIDED 0đ (chờ BE3/BE4 tích hợp thật). |
+| UI-76 | UC-21 hậu điều kiện. FR-046 | `/profile` | MVP — Backlog (FE8/FE4/FE7) — Hậu điều kiện UC-21 phụ thuộc màn công nợ FE4 và thống kê FE7. |
+| UI-77 | UC-21 hậu điều kiện. FR-046 | `/stats` | MVP — Backlog (FE7) — Thống kê sau hủy chờ FE7 và BE6. |
+| UI-78 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Thiết kế dự kiến: Hiển thị màn chặn `BILL_LOCKED_IN_SETTLEMENT` và liên kết mở đợt tất toán. |
+| UI-79 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Thiết kế dự kiến: Chặn hủy nguồn trong đợt; điều hướng `/settlements/:id` (đích chờ FE4). |
+| UI-80 | UC-21 nhánh 2b. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Thiết kế dự kiến: Hiển thị màn chặn `BILL_HAS_PENDING_TRANSFER` và liên kết `/transfers/:id` (đích chờ FE5); nhánh 2c `BILL_HAS_CONFIRMED_RECEIPT` chặn không mở MR-01. |
 | UI-81 | UC-MR01 · mở rộng. MR-01 | — (HD02 không có route hoàn tiền) | Ngoài MVP (MR-01) — Không cài đặt xem trước hoàn tiền sau thực nhận. |
 | UI-82 | UC-MR01 · mở rộng. MR-01 | — (HD02 không có route hoàn tiền) | Ngoài MVP (MR-01) — Không cài đặt hủy có hoàn hoặc trạng thái chờ hoàn. |
 
@@ -494,7 +494,7 @@ Nhóm FE2 đã có màn nhập tay/gán phần/xem lại/kho/chi tiết; FE6 có
 | error | Thông báo dễ hiểu; Thử lại kho hoặc Tải lại bản nháp; không ghi nháp rỗng thay dữ liệu tải lỗi | FE1 state_view, FE2 flow test |
 | offline / stale | Nhãn ngoại tuyến; DataEnvelope.isFromStaleCache; không dùng cache đối soát confirm/sửa nháp | OfflineBanner có sẵn; cache bền thật chờ DP4 |
 | timeout UI-60 | “Yêu cầu có thể đã được ghi nhận”; Kiểm tra trạng thái; giữ snapshot/key/version, khóa sửa và back | Hai widget test timeout trước/sau commit |
-| CONFIRMED | Chi tiết chỉ đọc; không cho editor load và không biến thành tạo mới | Widget test chặn edit route; hủy có điều kiện còn FE8 |
+| CONFIRMED | Chi tiết chỉ đọc; không cho editor load và không biến thành tạo mới; luồng hủy có điều kiện thuộc MVP — Backlog (FE8) | Widget test FE2 chặn edit route; kiểm chứng luồng hủy chờ FE8 |
 | OCR cần rà / lỗi ảnh | Cảnh báo chênh tổng và cờ từng dòng; thiếu dữ liệu để trống; chọn ảnh khác/nhập tay | Fixture HD05 và mock lỗi quyền/ảnh; không phải ML Kit |
 
 ## 5.4. Thiết kế tương tác cho bốn kịch bản rủi ro phía client
@@ -530,6 +530,113 @@ Hai ca trước/sau commit đã chạy qua mock widget test. Chưa chạy server
 Chọn fixture lệch tổng: tổng in 360.000đ, các dòng đọc được 330.000đ; UI-09 báo Lệch 30.000đ và đánh dấu dòng Nước cần kiểm tra. Mở UI-10, sửa Nước thành 3 × 20.000đ = 60.000đ. Controller tính lại 360.000đ, hết chênh và hết cờ khi dòng hợp lệ. Bấm Đưa vào nháp & gán người hưởng mới nối dòng vào FE2, chuyển bước gán; vẫn chưa save/chốt.
 
 Nếu giá/số lượng thiếu, ô để trống và chặn áp dụng đến khi sửa hoặc xóa dòng lỗi. Xóa không tạo dòng bù; chênh tổng còn thì tiếp tục cảnh báo như mục 3.3.4. Nếu Hủy OCR/back hoặc hủy native picker, nháp ban đầu giữ metadata, dòng, phân loại sửa tay và người hưởng. Test có cả nháp GROUP đã lưu để kiểm chứng vùng làm việc OCR không ghi đè snapshot cũ. Lỗi quyền/ảnh không đọc được/không có chữ đưa ra chọn ảnh khác hoặc nhập tay; nhận dạng ảnh thật còn chờ AI2.
+
+## 5.5. Thiết kế giao diện và tương tác cho các luồng MVP còn lại (FE3, FE4, FE5, FE7, FE8)
+
+Trên baseline `c1ac43c`, các route thuộc **FE3, FE4, FE5, FE7 và FE8** đã đăng ký trong `router.dart` dưới dạng placeholder (đã áp dụng guard phiên cho `guestOffline` / `authenticated`). Phần dưới đây trình bày **thiết kế giao diện, state và ràng buộc hợp đồng** để triển khai đủ phạm vi MVP ở giai đoạn code tiếp theo (**chưa tính là đã cài đặt code hay kiểm chứng trong bản báo cáo này**).
+
+### 5.5.1. FE3 — Nhóm, lời mời, khai phần và duyệt đề nghị (`HD04`, `UI-14`–`UI-21`, `UI-42`–`UI-43`, `UI-52`–`UI-53`, `UI-65`–`UI-67`)
+
+* **Danh sách & Tạo nhóm (`/groups`, `/groups/new` — `UC-08`):** Hiển thị danh sách nhóm qua `GET /api/v1/groups` kèm vai trò (`OWNER` / thành viên) và số lời mời chờ; form `/groups/new` kiểm tra tên nhóm không rỗng trước khi gọi `POST /api/v1/groups` kèm `Idempotency-Key`.
+* **Chi tiết nhóm & Lời mời (`/groups/:id` — `UC-09`):** Chỉ hiển thị danh sách lời mời đang `PENDING` và thao tác sửa tên/mô tả (`PATCH /api/v1/groups/{id}` với `expected_version`), mời thành viên (`POST /api/v1/groups/{id}/invitations`) khi người xem là `OWNER`. Lời mời đến hiển thị tại hộp thư/thông báo (`GET /api/v1/invitations/incoming`), thao tác `ACCEPT`/`DECLINE` gọi `POST /api/v1/invitations/{id}/respond` với khóa nút chống gửi lặp; chỉ `ACCEPT` mới đưa vào danh sách thành viên.
+* **Khai phần thành viên (`/claims/:requestId` — `UC-11`, `UI-14`–`UI-15`, `UI-67`):** Thành viên tick các dòng đã dùng hoặc chọn `not_used`, xem số tiền dự kiến (ghi chú rõ *"Ước tính, chưa tạo nợ trước khi chủ chốt"*) rồi gửi `POST /api/v1/claim-requests/{id}/proposals` kèm `expected_content_version`. Nếu nhận `409 CONTENT_VERSION_CONFLICT`, hiển thị hộp thoại bắt buộc tải lại danh sách món mới thay vì tự gửi đè. Nếu bị từ chối (`REJECTED`), hiển thị nổi bật `reject_reason` để thành viên chọn lại.
+* **Chủ hóa đơn mở/đóng & duyệt phần (`/bills/:id/claims` — `UC-10`, `UC-12`, `UI-16`–`UI-17`, `UI-42`–`UI-43`, `UI-66`):** Chủ gửi yêu cầu khai (`claim-requests`), đóng yêu cầu (`claim-requests/close`), và duyệt từng đề nghị (`claim-proposals/{id}/review`) với **cả `expected_version` và `expected_content_version`**. Khi từ chối (`REJECT`), form bắt buộc nhập `reject_reason` không rỗng. Màn hình khóa nút Xác nhận hóa đơn nếu còn đề nghị `PENDING` chưa xử lý.
+* **Các trạng thái UI bắt buộc:** `loading` khóa nút gửi/duyệt; `empty` hiển thị CTA tạo nhóm hoặc "Chưa có đề nghị khai phần"; `error` hiện thông báo kèm nút Tải lại; `offline` hiển thị banner ngoại tuyến và chặn mọi thao tác ghi nhóm/khai phần; `guestOffline` bị guard chuyển sang `/guest-require-login`.
+
+### 5.5.2. FE4 — Công nợ và tất toán tối ưu (`HD06`, `UI-22`–`UI-25`)
+
+* **Tổng hợp công nợ (`/debts` — `UC-13`, `UI-22`):** Đọc `GET /api/v1/debts/summary` (lọc `PAIR` hoặc `GROUP`), tách rõ `my_to_pay_vnd` / `my_to_receive_vnd`, bảng `member_balances`, danh sách nguồn đang `OPEN` (cho phép bấm mở về chi tiết hóa đơn nguồn) và các đợt tất toán đang mở (`active_batches` kèm tiến độ `confirmed_transfer_count / total_transfer_count`).
+* **Chọn nguồn, xem trước & phát hành tất toán (`/settlements/new`, `/settlements/:id` — `UC-14`, `UI-23`–`UI-25`):**
+  * Bước 1: Chọn phạm vi (`PAIR` hoặc `GROUP` — chỉ `OWNER` nhóm mới bật nút tạo tất toán nhóm theo `GT-01`) và tick các hóa đơn nguồn còn `OPEN`.
+  * Bước 2 (Xem trước): Gọi `POST /api/v1/settlements/preview`, hiển thị đối chiếu **Tổng giá trị hóa đơn nguồn (`selected_bills_total_vnd`)** và **Tổng tiền cần chuyển sau bù trừ (`total_transfer_amount_vnd`)**, danh sách khoản chuyển đề xuất; nếu `is_zero_netting = true`, giải thích rõ *"Nợ chéo triệt tiêu hoàn toàn (0đ), không cần chuyển khoản"*.
+  * Bước 3 (Phát hành): Gửi `POST /api/v1/settlements` kèm `Idempotency-Key` và `source_snapshots` (`obligation_id`, `version`). Nếu gặp `409 SOURCE_ALREADY_RESERVED` hoặc lệch version, thông báo nguồn đã bị khóa ở đợt khác/đã thay đổi và yêu cầu xem trước lại; nếu timeout, giữ `Idempotency-Key` đối soát theo cơ chế `UI-60`.
+* **Các trạng thái UI bắt buộc:** Hỗ trợ `empty` ("Không còn khoản nợ mở"), `offline` (chỉ đọc cache công nợ cũ kèm cảnh báo stale, khóa xem trước/phát hành), `loading` và `error` tải lại.
+
+### 5.5.3. FE5 — Thông tin nhận tiền, QR private và đối soát chuyển khoản (`HD06`, `UI-26`–`UI-35`, `UI-49`–`UI-51`, `UI-61`–`UI-62`, `UI-64`)
+
+* **Hồ sơ nhận tiền (`/payment-profile` — `UC-15`, `UI-26`–`UI-28`):** Chỉ cho phép chủ tài khoản xem/cập nhật (`GET`/`PUT /api/v1/users/me/payment-profile`), upload ảnh QR PNG/JPEG ($\le 5\text{ MB}$) qua `postMultipart` và xóa QR qua `DELETE`. Ảnh QR xem trước tải qua `getBytes` có JWT (không cache công khai ra thư viện ảnh chung).
+* **Thông tin chuyển khoản & mở ngân hàng (`/transfers/:id/qr` — `UC-16`, `UI-29`–`UI-32`):** Bên phải trả xem STK (`GET /api/v1/transfers/{id}/payment-info`), nút sao chép nhanh STK có snackbar phản hồi, xem ảnh QR tải qua `getBytes` (`recipient-qr`), và nút mở app ngân hàng bên ngoài. **Bất biến giao diện:** khi người dùng từ app ngân hàng quay lại ExMa, màn hình **không tự đổi trạng thái** sang đã chuyển hoặc đã nhận; người dùng phải bấm xác nhận báo chuyển chủ động.
+* **Báo chuyển, xác nhận nhận đủ & cần đối chiếu (`/transfers/:id` — `UC-17`, `UC-18`, `UI-33`–`UI-35`, `UI-49`–`UI-51`, `UI-61`–`UI-62`):**
+  * **Bên trả (`from_user_id`):** Ở trạng thái `UNREPORTED` hoặc `DISPUTED`, hiển thị nút *Báo đã chuyển* (`report-paid` với `expected_version` và `Idempotency-Key`); khi chuyển sang `PENDING_CONFIRMATION`, hiển thị nhãn chờ bên nhận kiểm tra và ghi rõ số dư chưa khấu trừ (`UI-33`).
+  * **Bên nhận (`to_user_id`):** Ở trạng thái `PENDING_CONFIRMATION` hoặc `DISPUTED`, hiển thị hai hành động tách biệt: *Đã nhận đủ* (`confirm-received`) và *Cần đối chiếu* (`dispute` kèm lý do bắt buộc). Luồng `confirm-received` áp dụng khóa thao tác + đối soát timeout `UI-61`/`UI-62` bằng đúng `Idempotency-Key` cũ, tránh nhấn lặp hai lần. Khi thành công, cập nhật tiến độ `m/n` của đợt và số dư ròng tức thì theo `GT-10`.
+
+### 5.5.4. FE7 — Tra cứu thông minh, lịch sử giá và thống kê (`HD07`, `UI-36`–`UI-39`, `UI-44`–`UI-45`, `UI-76`–`UI-77`)
+
+* **Tra cứu mặt hàng & 4 bộ lọc (`/search` — `UC-06`, `UI-36`, `UI-44`–`UI-45`):** Ô tìm kiếm hỗ trợ có dấu/không dấu tiếng Việt (debounce truy vấn `GET /api/v1/items/search` ở chế độ tài khoản hoặc gọi `GuestSearchStatsRepository` ở chế độ khách). Sheet bộ lọc kết hợp 4 tiêu chí (`from_date..to_date`, `merchant`, `category_code`, `min_unit_price_vnd..max_unit_price_vnd`), validate `from_date <= to_date` và `min <= max` ngay tại form trước khi gửi; có nút Xóa lọc để khôi phục toàn bộ kết quả.
+* **Lịch sử giá tách đơn vị (`/search/history` — `UC-06`, `UI-37`):** Gọi `GET /api/v1/items/price-history` theo `normalized_name`, render **tách riêng từng nhóm `unit_groups`** (ví dụ `ly` tách biệt với `túi`, không gộp biểu đồ/chuỗi giá khác đơn vị); mỗi dòng lịch sử cho phép chạm mở về `/bills/:id` của hóa đơn nguồn.
+* **Thống kê chi tiêu cá nhân (`/stats` — `UC-07`, `UI-39`, `UI-77`):** Gọi `GET /api/v1/stats/monthly?month=YYYY-MM` (hoặc truy vấn SQLite khách), tách rõ thẻ **Tổng chi tiêu theo phần sử dụng (`total_spent_vnd`)** khỏi **Tổng tiền đã ứng hộ (`total_advanced_vnd`)** để người dùng không nhầm tiền ứng hộ với chi tiêu thật; hiển thị phân rã theo `category_code` và cho phép drill-down xem danh sách món. Hóa đơn `CANCELLED` tự động không xuất hiện trong số liệu.
+* **Các trạng thái UI bắt buộc:** `loading` khi lọc/đổi tháng; `empty` ("Không tìm thấy mặt hàng phù hợp" / "Chưa có chi tiêu trong tháng"); `error` kèm thử lại; `offline` đối với khách chạy SQLite hoàn toàn bình thường, còn với tài khoản hiển thị banner ngoại tuyến và chỉ đọc cache hợp lệ (ghi chú rõ nếu dữ liệu có thể đã cũ).
+
+### 5.5.5. FE8 — Thùng rác nháp và hủy hóa đơn có điều kiện (`HD03`, `HD06`, `UI-68`–`UI-80`)
+
+* **Bỏ nháp & Thùng rác (`/bills/:id`, `/bills/trash` — `UC-20`, `FR-045`, `UI-68`–`UI-71`):**
+  * Từ chi tiết bản nháp (`DRAFT`), chủ hóa đơn bấm *Bỏ vào thùng rác* $\to$ hộp thoại xác nhận $\to$ gọi `POST /api/v1/bills/{id}/trash` (hoặc kho SQLite khách) với `expected_version` và `Idempotency-Key`. Nếu là nháp `GROUP` đang `COLLECTING`, hiển thị cảnh báo thao tác bỏ nháp sẽ đóng yêu cầu khai phần và vô hiệu các đề nghị `PENDING`.
+  * Màn `/bills/trash` tải danh sách `view=TRASH` (chỉ chứa bản nháp `TRASHED`), hỗ trợ cả Khách offline lẫn Tài khoản; bấm *Khôi phục* (`restore` kèm `expected_version` + `Idempotency-Key`) đưa hóa đơn về `DRAFT` với nguyên `id`, các dòng hàng và phần đã duyệt (`SUPERSEDED` không khôi phục theo `HD04` §3.4).
+* **Hủy hóa đơn có điều kiện (`/bills/:id/cancel` — `UC-21`, `FR-046`, `FR-047`, `UI-72`–`UI-80`):**
+  * Chỉ cho phép tài khoản đã đăng nhập (chủ hóa đơn ở `CONFIRMED`); khách bấm `/bills/:id/cancel` bị guard chuyển sang `/guest-require-login`.
+  * Khi mở màn hủy, gọi `GET /api/v1/bills/{id}/cancel-preview` để hiển thị mức giảm chi tiêu thống kê của chủ (`owner_stats_reduction_vnd`), danh sách nghĩa vụ sẽ bị vô hiệu về `0đ` (`VOIDED`) và **lý do hủy bắt buộc** (không rỗng).
+  * **Xử lý 3 nhánh chặn (`FR-047`):** Nếu hóa đơn đã là nguồn trong đợt tất toán hiệu lực (`2a` — `BILL_LOCKED_IN_SETTLEMENT`), có khoản báo chuyển đang chờ (`2b` — `BILL_HAS_PENDING_TRANSFER`), hoặc đã có khoản thực nhận (`2c` — `BILL_HAS_CONFIRMED_RECEIPT`), màn hình khóa nút Xác nhận hủy, giải thích nguyên nhân và điều hướng xem đợt (`/settlements/:id`) hoặc khoản chuyển (`/transfers/:id`); **tuyệt đối không mở luồng hoàn tiền `MR-01`**.
+  * Khi bấm Xác nhận hủy (`POST /api/v1/bills/{id}/cancel`), khóa nút + khóa Back (`PopScope`) trong lúc đang gửi và khi chưa rõ kết quả; nếu gặp timeout, đối soát lại bằng đúng `Idempotency-Key`; nếu nhận `409 VERSION_CONFLICT`, yêu cầu tải lại preview/version mới; khi thành công, quay về chi tiết giữ nguyên tổng gốc kèm thông tin kiểm toán hủy (`cancel_reason`, `cancelled_by`, `cancelled_at`) và nghĩa vụ `VOIDED`.
+* **Các trạng thái UI bắt buộc:** `loading` khi tải preview/thùng rác hoặc đang gửi lệnh; `empty` ("Thùng rác trống"); `error` kèm nút Thử lại hoặc Tải lại; `offline` khóa thao tác bỏ/khôi phục/hủy trên tài khoản (trong khi Khách offline vẫn dùng được thùng rác cục bộ).
+
+---
+
+## 5.6. Thiết kế bổ sung tiếp thu nhận xét Template 1 (lộ trình sau mốc 28/11)
+
+Tiếp thu các góp ý chuyên môn từ giảng viên ở đợt đánh giá Template 1, phần thiết kế FE (phối hợp BE và AI) bổ sung phương án mở rộng cho 5 hạng mục dưới đây để thống nhất triển khai ở các Sprint kế tiếp sau mốc 28/11. **Lưu ý phạm vi:** đây là **phương án thiết kế đề xuất**, chưa phải tính năng đã triển khai và chưa đưa vào code freeze ngày 26/11 để giữ ổn định bộ hợp đồng `HD01`–`HD07` hiện tại.
+
+| Hạng mục góp ý | Phương án thiết kế mở rộng đề xuất (FE + BE/AI) | Ảnh hưởng tới kiến trúc & dữ liệu |
+| --- | --- | --- |
+| **1. Chia theo tỷ lệ / phần trăm** | Mở rộng `BillItemDialog` (`UI-11`/`UI-12`) thêm bộ chọn chế độ chia `split_mode`: `EQUAL` (mặc định), `RATIO` (trọng số nguyên dương) và `PERCENTAGE` (nhập phần trăm tới 2 số lẻ, quy thành điểm cơ bản `basis points` $100{,}00\% = 10\,000$). Dùng chung thuật toán chia nguyên theo trọng số và phân phối phần dư `1đ` theo thứ tự `user_id` ASCII tăng dần (đặc tả chi tiết ở 5.6.1). | Bổ sung `split_mode VARCHAR(16) NOT NULL DEFAULT 'EQUAL'` và **một trường thống nhất** `share_weight BIGINT NOT NULL DEFAULT 1` (`CHECK > 0`) trên `item_allocations` (`HD03`), trong đó `PERCENTAGE` lưu giá trị `basis points` ($\sum w_i = 10\,000$). |
+| **2. Hỗ trợ đa tiền tệ** | **Chốt 1 phương án duy nhất — Sổ nguồn VND quy đổi tại thời điểm xác nhận (Base-Currency VND Ledger):** người dùng chọn `currency_code` (ISO 4217, mặc định `VND`) và nhập/chọn `exchange_rate_to_vnd` tại bước 1 của `BillEditorScreen` (`UI-05`). Tại thời điểm bấm **Xác nhận (`CONFIRMED`)**, hệ thống **khóa cứng tỷ giá** và quy đổi sang VND nguyên để ghi `obligation_ledger`. | Bổ sung trên `bills`: `currency_code`, `minor_unit`, `original_total_amount_minor BIGINT`, `exchange_rate_to_vnd NUMERIC(18,6)` bên cạnh `total_amount_vnd BIGINT`; và trên `bill_items`: `original_unit_price_minor`, `original_line_total_minor` bên cạnh `unit_price_vnd`, `line_total_vnd` (đặc tả làm tròn ở 5.6.2). |
+| **3. Rời / gỡ thành viên & bàn giao nhóm** | Nâng `MR-07` thành luồng chuẩn trên `UI-18`/`UI-20` (`/groups/:id`): thêm thao tác **Rời nhóm**, **Gỡ thành viên** (chỉ `OWNER`) và **Bàn giao quyền chủ nhóm**. Phía FE hiển thị xem trước khoản vướng; phía **BE bắt buộc kiểm tra lại toàn bộ điều kiện chặn trong cùng DB transaction** trước khi đổi trạng thái thành viên sang `LEFT`/`REMOVED` (đặc tả điều kiện chặn ở 5.6.3). | Bổ sung `POST /groups/{id}/leave`, `DELETE /groups/{id}/members/{userId}`, `POST /groups/{id}/transfer-ownership` (`HD04`); giữ nguyên bản ghi lịch sử `obligation_ledger` và `bill_items` đã `CONFIRMED`. |
+| **4. Nhận dạng nhiều hóa đơn (Batch OCR)** | Mở rộng luồng `OcrScanScreen` (`FE6`) cho phép chọn nhiều ảnh từ thư viện hoặc chụp liên tiếp vào hàng đợi `OcrBatchQueue`. Pipeline ML Kit + `ReceiptParser` chạy tuần tự trên thiết bị, sinh danh sách nháp OCR để người dùng rà soát từng tờ (`needs_review`, chênh tổng in) trước khi đưa vào kho/xác nhận. | Giữ nguyên nguyên tắc on-device và vùng cách ly `HT-01` (không tự xác nhận hóa đơn hàng loạt khi chưa qua màn rà soát). |
+| **5. Học từ chỉnh sửa người dùng (On-device)** | Bổ sung bảng phản hồi cục bộ trong `exma_local.db` (`user_ai_corrections`) cách ly theo `(scope_namespace, group_id)` để ghi nhận chỉnh sửa tay: (a) sửa tên OCR; (b) sửa danh mục `AI4`; (c) sửa người hưởng `AI5`. Kết quả học **chỉ đóng vai trò gợi ý** ở bước rà soát/chọn món, không tự áp dụng hay ghi đè lựa chọn tay (đặc tả ranh giới ở 5.6.4). | Hoàn toàn chạy cục bộ (SQLite + Dart), tách biệt giữa `guest:local` và từng `user:<id>`/`group_id`, không gửi ảnh hay dữ liệu học lên đám mây. |
+
+### 5.6.1. Thuật toán chia có trọng số xác định (`RATIO` / `PERCENTAGE`)
+
+Áp dụng đồng nhất trên Dart (`FE2`/`DP4`) và PostgreSQL/Python (`BE3`) cho một dòng hàng có thành tiền $T \ge 0$ (nguyên VND) và tập $n \ge 1$ người hưởng hợp lệ, sắp tăng dần theo `user_id` ASCII ($u_0 < u_1 < \dots < u_{n-1}$), mỗi người có trọng số nguyên dương $w_i \ge 1$ (đọc từ `share_weight`):
+
+1. Đặt tổng trọng số $W = \sum_{j=0}^{n-1} w_j$. Với `EQUAL`: mọi $w_i = 1$ ($W = n$). Với `PERCENTAGE`: $w_i \in [1, 10\,000]$ và bắt buộc $W = 10\,000$ (nếu $W \ne 10\,000$, chặn ở validation với lỗi `422 INVALID_SPLIT_WEIGHT`).
+2. Tính phần sàn nguyên cho từng người dùng số học nguyên độ chính xác tùy ý (`BigInt`/Python `int`, PostgreSQL `NUMERIC`) để tránh tràn khi nhân $T \times w_i$, cấm `float`/`double`:
+   $$q_i = (T \times w_i) \mathbin{/\!/} W$$
+3. Tính phần dư $r = T - \sum_{i=0}^{n-1} q_i$ ($0 \le r < n$).
+4. Cộng thêm `1đ` cho $r$ người hưởng đầu tiên theo thứ tự `user_id` ASCII tăng dần: $\text{share}_i = q_i + 1$ nếu $i < r$, ngược lại $\text{share}_i = q_i$. Tổng kiểm chứng $\sum_{i=0}^{n-1} \text{share}_i = T$.
+
+* **Ví dụ kiểm chứng 1 (`RATIO`):** $T = 100.000\text{đ}$, An (`id=01`, $w=2$), Bình (`id=02`, $w=1$), Chi (`id=03`, $w=1$), $W = 4 \implies q = (50.000, 25.000, 25.000)$, $r = 0 \implies$ **An `50.000đ`, Bình `25.000đ`, Chi `25.000đ`** (tổng `100.000đ`).
+* **Ví dụ kiểm chứng 2 (`PERCENTAGE` có dư):** $T = 100.001\text{đ}$, An (`id=01`, $33{,}34\% \Rightarrow w=3334$), Bình (`id=02`, $33{,}33\% \Rightarrow w=3333$), Chi (`id=03`, $33{,}33\% \Rightarrow w=3333$), $W = 10\,000 \implies$ $q_0 = 33.340$, $q_1 = 33.330$, $q_2 = 33.330$; tổng sàn `100.000đ`, dư $r = 1\text{đ}$ cộng cho `id=01` $\implies$ **An `33.341đ`, Bình `33.330đ`, Chi `33.330đ`** (tổng đúng `100.001đ`).
+
+### 5.6.2. Chốt kiến trúc đa tiền tệ (Base-Currency VND Ledger)
+
+* **Kiến trúc chọn:** Toàn bộ `obligation_ledger`, bù trừ `settlement_batches` (`HD06`), thống kê (`HD07`) và chia đồng dư vẫn chạy duy nhất trên **VND nguyên (`BIGINT`)**. Ngoại tệ được lưu nguyên vẹn trên hóa đơn/dòng hàng làm **nguồn chuẩn của hóa đơn ngoại tệ**, còn nghĩa vụ nợ và tất toán dùng giá trị quy đổi VND đã chốt tại thời điểm xác nhận.
+* **Nguồn chuẩn nguyên tệ & thay đổi validation / DTO tương ứng (`HD03`, `BillItemInput`, `BillItem`):**
+  1. **Khi `currency_code == 'VND'`:** Giữ nguyên 100% bất biến `HD03`/`GT-07`: `original_*_minor == *_vnd`, `minor_unit = 0`, `exchange_rate_to_vnd = 1`, và bắt buộc `line_total_vnd == unit_price_vnd × quantity` là số nguyên VND.
+  2. **Khi `currency_code != 'VND'`:** Nguồn chuẩn là nguyên tệ theo đơn vị nhỏ nhất ISO 4217 (`original_unit_price_minor`, `original_line_total_minor`, `original_total_amount_minor` kiểu `BIGINT`; ví dụ `12.50 USD` có `minor_unit = 2` lưu `1250`, `1500 JPY` có `minor_unit = 0` lưu `1500`). `BillItemInput` và validator phía BE (`HD03`) chuyển từ kiểm tra tích nguyên VND sang kiểm tra tích **nguyên `minor_unit`**: $\text{original\_line\_total\_minor} = \text{original\_unit\_price\_minor} \times \text{quantity}$ phải là số nguyên $\ge 0$.
+  3. **Bỏ bất biến `line_total_vnd == unit_price_vnd × quantity` cho hóa đơn ngoại tệ:** Lý do: ví dụ đơn giá `0,01 USD` (`1` cent), số lượng `2`, tỷ giá `25.450` thì `unit_price_vnd = round_half_up(254,5) = 255đ`, trong khi tổng dòng quy đổi từ nguyên tệ là `line_total_vnd = round_half_up(0,02 × 25.450) = 509đ` ($\ne 255 \times 2 = 510\text{đ}$). Do đó trên `BillItem` (và payload API `HD03`), `unit_price_vnd` chỉ là giá trị quy đổi tham chiếu hiển thị; giá trị quy đổi ban đầu của `line_total_vnd` được tính trực tiếp từ `original_line_total_minor` theo công thức dưới đây; thành tiền VND cuối cùng còn bao gồm phần điều chỉnh làm tròn ở bước 3 và là đầu vào để chia cho người hưởng.
+* **Quy đổi, khóa tỷ giá & phân bổ chênh lệch làm tròn an toàn:**
+  1. Tỷ giá `exchange_rate_to_vnd` (`NUMERIC(18, 6) > 0`, biểu thị số VND trên 1 đơn vị tiền tệ chính, ví dụ `25450.000000`) được cập nhật tự do khi hóa đơn còn `DRAFT` và **khóa cứng vĩnh viễn tại thời điểm `CONFIRMED`** (tỷ giá thị trường thay đổi sau đó không làm biến động công nợ hay thống kê của hóa đơn đã chốt).
+  2. Quy đổi tổng hóa đơn và từng dòng từ nguyên tệ bằng `round_half_up`:
+     $$\text{total\_amount\_vnd} = \text{round\_half\_up}\!\left(\frac{\text{original\_total\_amount\_minor} \times \text{exchange\_rate\_to\_vnd}}{10^{\text{minor\_unit}}}\right)$$
+     $$\text{line\_total\_vnd}_k = \text{round\_half\_up}\!\left(\frac{\text{original\_line\_total\_minor}_k \times \text{exchange\_rate\_to\_vnd}}{10^{\text{minor\_unit}}}\right)$$
+  3. Tính phần chênh lệch $\Delta = \text{total\_amount\_vnd} - \sum_k \text{line\_total\_vnd}_k$:
+     * Nếu $\Delta > 0$: cộng `1đ` vào từng dòng theo thứ tự dòng tăng dần (lặp vòng nếu $|\Delta|$ lớn hơn số dòng) đến khi hết $\Delta$.
+     * Nếu $\Delta < 0$: chỉ trừ `1đ` trên các dòng đang có `line_total_vnd > 0` (**bỏ qua các dòng `0đ` để tuyệt đối không tạo thành tiền âm**), lặp theo thứ tự dòng tăng dần đến khi hết $|\Delta|$. Kết quả bảo đảm mọi `line_total_vnd >= 0` và $\sum_k \text{line\_total\_vnd}_k = \text{total\_amount\_vnd}$, sau đó chạy thuật toán chia 5.6.1 trên `line_total_vnd`.
+
+### 5.6.3. Điều kiện chặn rời / gỡ thành viên (`MR-07`)
+
+Khi gọi `POST /groups/{id}/leave` hoặc `DELETE /groups/{id}/members/{userId}`, **BE phải khóa bản ghi nhóm/thành viên liên quan và kiểm tra lại toàn bộ điều kiện dưới đây trong cùng DB transaction** (FE chỉ hiển thị xem trước, không thay thế kiểm tra của server):
+
+1. **Còn nghĩa vụ hoặc khoản chuyển chưa xong:** Chặn nếu thành viên còn dòng `obligation_ledger` trạng thái `OPEN` hoặc `RESERVED` thuộc bất kỳ hóa đơn `GROUP` nào của nhóm (`remaining_amount_vnd > 0`), hoặc còn `transfer_items` chưa `CONFIRMED` (`UNREPORTED` / `PENDING_CONFIRMATION` / `DISPUTED`) trong nhóm đó.
+2. **Còn hóa đơn đang khai phần (`COLLECTING` / `PENDING`):** Chặn nếu thành viên là chủ của hóa đơn `GROUP` đang ở `DRAFT` với `claim_status = 'COLLECTING'` (phải đóng yêu cầu hoặc bỏ/xác nhận hóa đơn trước), hoặc đang có `claim_submissions` trạng thái `PENDING` cần xử lý.
+3. **Chủ nhóm duy nhất (`OWNER`):** Nếu người rời là `OWNER` và nhóm vẫn còn ít nhất một thành viên khác ở trạng thái `ACTIVE`, chặn rời nhóm và yêu cầu thực hiện `POST /groups/{id}/transfer-ownership` trước.
+4. **Hậu điều kiện khi hợp lệ:** Đổi trạng thái thành viên thành `LEFT` hoặc `REMOVED`, thu hồi quyền xem dữ liệu mới và khóa khả năng được mời/khai phần mới trừ khi gia nhập lại; **không xóa cứng** dữ liệu lịch sử của các hóa đơn/đợt đã `CONFIRMED`/`SETTLED`.
+
+### 5.6.4. Ranh giới dữ liệu học và quyền áp dụng gợi ý (`AI`)
+
+* **Cách ly namespace & phạm vi nhóm:** Bảng `user_ai_corrections` trong `exma_local.db` bắt buộc mang khóa `(scope_namespace, group_id_key, correction_type, source_key)` trong đó `scope_namespace` là `'guest:local'` hoặc `'user:<user_id>'`, còn `group_id_key` là `''` (ngoài nhóm) hoặc `group_id` (trong nhóm). Khi đọc/ghi dữ liệu học, repo chỉ truy vấn đúng `scope_namespace` của phiên hiện hành; đổi tài khoản, đăng xuất hoặc chuyển chế độ Khách **tuyệt đối không đọc chéo hay trộn dữ liệu học** giữa các tài khoản và không đọc dữ liệu học của nhóm khác.
+* **Quyền áp dụng (Human-in-the-loop):**
+  * **Sửa lỗi OCR (`raw_ocr_name → corrected_name`):** Chỉ tự động điền giá trị đề xuất trên màn hình rà soát `OcrReviewScreen` (`UI-09`/`UI-10`) kèm cờ đánh dấu đã tự chỉnh sửa theo lịch sử để người dùng kiểm tra; **không tự động ghi vào nháp hoặc tự xác nhận hóa đơn**.
+  * **Gợi ý danh mục (`AI4`) và người hưởng (`AI5`):** Giữ nguyên quy tắc `FR-011`/`FR-013` — chỉ hiển thị nhãn đề xuất / nút *"Dùng gợi ý"* và chỉ áp dụng khi người dùng chủ động chọn; **không tự ghi đè** danh mục hoặc `beneficiary_ids` mà người dùng đã chọn tay.
 
 # Phụ lục A. Endpoint, State Machine và Sequence Diagram {#phu-luc-a}
 
@@ -578,24 +685,24 @@ Nếu giá/số lượng thiếu, ô để trống và chặn áp dụng đến 
 
 ## B.1. Baseline và mức bằng chứng
 
-Baseline: `origin/main`, commit `f7ff315e9777fa7fe432ebd7d876d527bb431c15`, ngày 26/11/2026. Chạy toàn bộ `flutter test -r expanded` tại `src/mobile_app/` đạt **94/94 test pass, 0 fail**, mã thoát 0. Bộ test gồm 50 ca FE1/FE2/FE6/DP1/DP2 và 44 ca adapter remote/provider đã merge trong PR #6.
+Baseline kiểm chứng của phần đã bàn giao: commit `c1ac43c`, được giữ trên nhánh tài liệu `docs/24120219-rp1-final`. Kết quả đã ghi nhận trên baseline này là **94/94 test pass, 0 fail**, gồm FE1/FE2/FE6/DP1/DP2/RemoteBillRepository. Nguồn minh chứng đã lưu: `docs/git_history/template2/rp1_fe_report_verification.md`. FE8 thuộc MVP — Backlog, không nằm trong bộ test hoặc số liệu hoàn thành dưới đây.
 
-| Hạng mục | Minh chứng trên main | Kết quả và phạm vi |
+| Hạng mục | Minh chứng (baseline `c1ac43c`) | Kết quả và phạm vi |
 | --- | --- | --- |
-| FE1 | bills_test.dart 10 ca + state_view_test.dart 1 ca | 11 unit/widget pass: DTO, số học VND, fixture và trạng thái UI |
-| FE2 | fe2_flow_test.dart 15 ca | 15 widget pass: nhập tay, PERSONAL, chia dư, timeout, kho/bộ lọc và khóa sửa |
-| FE6 | ocr_flow_test.dart 14 ca | 14 unit/widget pass: fixture, sửa lệch 30.000đ, null, lỗi picker và hủy giữ nháp |
-| DP1 | app/router_guard_test.dart 3 ca | 3 guard test pass: chưa đăng nhập, khách và tài khoản |
-| DP2 | core/network/dio_api_client_test.dart 7 ca | 7 test pass qua transport double: JWT, envelope, key, timeout, 401, multipart/bytes và lỗi |
-| RemoteBillRepository | features/bills/remote_bill_repository_test.dart 44 ca | 44 test pass với FakeApiClient: 9 thao tác, query/body/key, DTO và fetchedAt, truyền nguyên exception, chọn provider và cách ly phiên/demo |
-| Tổng | 11 + 15 + 14 + 3 + 7 + 44 | **94/94 unit và widget test pass** |
-| DP3/DP4 | TokenStore in-memory; chưa có SQLite guest repository | Đăng nhập/OTP, secure storage và lưu offline qua restart chưa được kiểm chứng tích hợp |
+| FE1 | bills_test.dart 10 ca + state_view_test.dart 1 ca (baseline `c1ac43c`) | 11 unit/widget pass: DTO, số học VND, fixture và trạng thái UI |
+| FE2 | fe2_flow_test.dart 15 ca (baseline `c1ac43c`) | 15 widget pass: nhập tay, PERSONAL, chia dư, timeout, kho/bộ lọc và khóa sửa |
+| FE6 | ocr_flow_test.dart 14 ca (baseline `c1ac43c`) | 14 unit/widget pass: fixture, sửa lệch 30.000đ, null, lỗi picker và hủy giữ nháp |
+| DP1 | app/router_guard_test.dart 3 ca (baseline `c1ac43c`) | 3 guard test pass: chưa đăng nhập, khách và tài khoản |
+| DP2 | core/network/dio_api_client_test.dart 7 ca (baseline `c1ac43c`) | 7 test pass qua transport double: JWT, envelope, key, timeout, 401, multipart/bytes và lỗi |
+| RemoteBillRepository | features/bills/remote_bill_repository_test.dart 44 ca (baseline `c1ac43c`) | 44 test pass với FakeApiClient: 9 thao tác, query/body/key, DTO và fetchedAt, truyền nguyên exception, chọn provider và cách ly phiên/demo |
+| Tổng | 11 + 15 + 14 + 3 + 7 + 44 | **94/94 unit và widget test pass** trên baseline `c1ac43c`; không tính FE8 |
+| DP3/DP4 | Baseline `c1ac43c` chưa gộp PR #8 (DP3); chưa có SQLite guest repository DP4 | Đăng nhập/OTP đã merge ở PR #8 trên `origin/main` sau baseline; secure storage và lưu offline qua restart chưa kiểm chứng tích hợp trong bản này |
 | BE thật | Adapter remote đã có, test sử dụng FakeApiClient | Chưa chạy server thật, DB concurrency hoặc E2E; transaction, quyền tài nguyên và ledger cần kiểm chứng ở BE |
 | AI thật | Engine/parser fixture; classifier/suggester stub | Chưa gắn ML Kit và chưa đo accuracy/p95 trên thiết bị |
 
 Các đường dẫn test tính từ `src/mobile_app/test/`. `main.dart` hiện khởi chạy demo; cấu hình tài khoản không demo chọn RemoteBillRepository qua provider. Unit/widget test xác minh hợp đồng client và hành vi giao diện; kiểm chứng server, SQLite và ML Kit được thực hiện trong các đợt tích hợp tương ứng.
 
-**Lệnh tái lập:**
+**Lệnh tái lập bộ test trên baseline `c1ac43c` (minh chứng lịch sử tại file kiểm chứng RP1):**
 
 ```powershell
 Set-Location E:/exma/src/mobile_app
@@ -652,6 +759,23 @@ Nguồn tên yêu cầu và UC: Template 1 mục 3.2.1; nguồn hợp đồng/ta
 | FR-042 | Hệ thống kiểm tra quyền tài nguyên tại API, đồng bộ, tra cứu, liên kết hóa đơn và thông tin nhận tiền. | UC-03, UC-05, UC-06, UC-09, UC-13, UC-16, UC-19 | HD02, HD03, HD04, HD06, HD07; BE2 và mọi API/client | Guard DP1, JWT/401 DP2 và chọn remote theo phiên có test; quyền tài nguyên server/cache chưa kiểm chứng. |
 | FR-043 | Hệ thống lưu các thay đổi tài chính nguyên tử, kiểm tra phiên bản và trả lại trạng thái bền vững khi người dùng tải lại. | UC-04, UC-12, UC-14, UC-18 | HD01, HD03, HD04, HD06; BE3/BE4/BE5, DP2/DP6, FE | FE2 UI-60, DP2 và remote truyền key/lỗi có test; transaction và replay server chưa kiểm chứng. |
 | FR-044 | Hệ thống có thể gợi ý mặt hàng thường mua từ lịch sử được phép xem khi chưa có từ khóa. | UC-06 | HD07; BE6, FE7, DP4 (Defer) | Defer FR-044; ngoài nghiệm thu mốc 28/11, không triển khai trong RP1. |
-| FR-045 | Chủ bản nháp được bỏ và khôi phục từ Thùng rác; nháp chưa được xác nhận. | UC-20 | HD02, HD03; BE3, DP4, FE8 | Mock/remote có thao tác và test adapter; UI FE8 placeholder/backlog; server và SQLite thật chưa kiểm chứng. |
-| FR-046 | Chủ hóa đơn được hủy có lý do khi đã xác nhận nhưng chưa từng là nguồn của đợt đã phát hành và chưa có khoản chờ hoặc thực nhận. | UC-21 | HD03, HD06; BE3/BE4, FE8 | Mock/remote có thao tác và test adapter; UI FE8 placeholder/backlog; server và SQLite thật chưa kiểm chứng. |
-| FR-047 | Kiểm tra quyền, phiên bản và trạng thái tiền tại thời điểm xác nhận hủy. | UC-21 | HD03, HD06; BE3/BE4, FE8 | Mock/remote có thao tác và test adapter; UI FE8 placeholder/backlog; server và SQLite thật chưa kiểm chứng. |
+| FR-045 | Chủ bản nháp được bỏ và khôi phục từ Thùng rác; nháp chưa được xác nhận. | UC-20 | HD02, HD03; BE3, DP4, FE8 | MVP — Backlog (FE8); thiết kế theo hợp đồng, chưa tính là đã cài đặt hay kiểm chứng trong bản bàn giao này. |
+| FR-046 | Chủ hóa đơn được hủy có lý do khi đã xác nhận nhưng chưa từng là nguồn của đợt đã phát hành và chưa có khoản chờ hoặc thực nhận. | UC-21 | HD03, HD06; BE3/BE4, FE8 | MVP — Backlog (FE8); thiết kế theo hợp đồng, chưa tính là đã cài đặt hay kiểm chứng trong bản bàn giao này. |
+| FR-047 | Kiểm tra quyền, phiên bản và trạng thái tiền tại thời điểm xác nhận hủy. | UC-21 | HD03, HD06; BE3/BE4, FE8 | MVP — Backlog (FE8); thiết kế theo hợp đồng, chưa tính là đã cài đặt hay kiểm chứng trong bản bàn giao này. |
+
+## B.3. Thống kê commit cá nhân trên `origin/main`
+
+Theo lịch sử `origin/main` local (`git log --no-merges --author="leminhquan0301@gmail.com"`), tác giả **Nguyễn Lê Minh Quân** hiện có **21 commit không tính merge** (gồm **12 commit** trong giai đoạn Template 0–1 và **9 commit** trong đợt Template 2 từ ngày 23/11/2026); mỗi commit tương ứng một đầu ra hoàn chỉnh, không chia nhỏ commit nhân tạo:
+
+| Hash | Ngày | Nội dung commit | Minh chứng / Phạm vi |
+| --- | --- | --- | --- |
+| `fe80155` | 2026-11-26 | `docs: complete Nguyen Le Minh Quan RP1 frontend design report` | Báo cáo RP1 FE (`NguyenLeMinhQuan_report.md`) và sơ đồ `fe_c4_l3_flutter`, `fe_navigation_flow` |
+| `b9d31b2` | 2026-11-26 | `[Nguyen Le Minh Quan - 24120219] feat: connect FE2 to DP2 remote bill API` | `RemoteBillRepository`, chọn provider theo phiên và 44 test (`PR #6`) |
+| `10f5bc3` | 2026-11-26 | `docs(report): add Template 2 report skeleton (FE0)` | Khung báo cáo dùng chung `docs/reports/template2/submission/report.md` (`PR #5`) |
+| `138e9de` | 2026-11-26 | `docs(contracts): patch HD01-HD04 to v1.0.1` | Chuẩn hóa hợp đồng `HD01`–`HD04` v1.0.1 (`PR #5`) |
+| `f4b0da5` | 2026-11-24 | `[Nguyen Le Minh Quan - 24120219] docs: update screen map and add FE test verification` | Đối chiếu `screen-map.md` (82 UI) và log test FE (`PR #3`) |
+| `fe07493` | 2026-11-24 | `[Nguyen Le Minh Quan - 24120219] feat: implement FE6 OCR review scaffold` | `OcrScanScreen`, `OcrReviewController` và 14 test `ocr_flow_test.dart` (`PR #3`) |
+| `351d3b2` | 2026-11-24 | `[Nguyen Le Minh Quan - 24120219] feat: implement FE2 manual bill flow` | Luồng nhập tay/chia món/UI-60/kho và 15 test `fe2_flow_test.dart` (`PR #3`) |
+| `f993bef` | 2026-11-23 | `[Nguyen Le Minh Quan - 24120219] feat: implement FE1 bill domain and mock fixtures` | `ExactQuantity`, `splitAmountVnd`, fixture `H01`/`H02` và 11 test (`PR #3`) |
+| `0400f5e` | 2026-11-23 | `docs: add template 2 tasks and technical contracts` | `template2-work-packages.md` và bộ hợp đồng `HD01`–`HD07` v1.0 |
+| `dcbf755`..`b3fbbb6` | 29/10–14/11 | 12 commit giai đoạn Template 0 & Template 1 (`b3fbbb6`, `086eaf1`, `9bf5229`, `a1c4e22`, `2831c99`, `ede3e12`, `333d7bf`, `8aeb2aa`, `a5ff715`, `d462505`, `602ebfb`, `dcbf755`) | Đề xuất Template 0, báo cáo & AI log Template 1, công cụ render PDF và lịch sử Git |
