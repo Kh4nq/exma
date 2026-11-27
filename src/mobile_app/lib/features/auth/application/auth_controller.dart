@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/session/session_state.dart';
+import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
 import '../data/remote_auth_repository.dart';
 import '../domain/auth_models.dart';
@@ -257,10 +258,19 @@ class AuthController extends StateNotifier<AuthState> {
   /// Logs out of the account, clears JWT, and invalidates account providers
   /// without touching `guest_*` local data (HD02 §3 & HD04 §1.2).
   Future<void> logout() async {
+    final prevUserId = _ref.read(sessionProvider).userId;
     state = state.copyWith(isLoading: true, clearError: true);
     await _repo.logout();
     await _session.logout();
+    if (prevUserId != null && prevUserId.isNotEmpty) {
+      try {
+        await _ref.read(accountReadCacheProvider).clearForUser(prevUserId);
+      } catch (_) {
+        // Non-fatal if local SQLite is unavailable (e.g. widget tests without sqflite).
+      }
+    }
     _ref.invalidate(billListProvider);
+    _ref.invalidate(billTrashListProvider);
     _ref.invalidate(billDetailProvider);
     state = const AuthState();
   }

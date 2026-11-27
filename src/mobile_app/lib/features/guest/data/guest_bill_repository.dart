@@ -242,11 +242,14 @@ class GuestBillRepository implements BillRepository {
   @override
   Future<CancelPreviewDto> getCancelPreview(String billId) async {
     final bill = (await getBillDetail(billId)).data;
+    final ownerConsumedVnd = bill.participantSummaries
+        .where((p) => p.userId == bill.ownerId)
+        .fold<int>(0, (sum, p) => sum + p.consumedVnd);
     return CancelPreviewDto(
       billId: billId,
       version: bill.version,
       canCancel: bill.status == BillStatus.confirmed,
-      ownerStatsReductionVnd: bill.totalAmountVnd,
+      ownerStatsReductionVnd: ownerConsumedVnd,
       voidedObligations: const [],
     );
   }
