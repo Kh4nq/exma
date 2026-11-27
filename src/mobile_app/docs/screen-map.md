@@ -77,19 +77,19 @@ Trang chủ UI-04 và UI-57 được ghi đúng chủ sở hữu DP1/DP4 theo HD
 | UI-65 | UC-09, từ chối. FR-023 | `/groups/:id` | MVP — Backlog (FE3) | Lời mời bị từ chối; người nhận chưa gia nhập nhóm. |
 | UI-66 | UC-12, nhập lý do. FR-026 | `/bills/:id/claims`; thành viên: `/claims/:requestId` | MVP — Backlog (FE3) | Chủ nhập lý do và gửi yêu cầu chọn lại phần dùng. |
 | UI-67 | UC-12, kết quả từ chối. FR-026 | `/bills/:id/claims`; thành viên: `/claims/:requestId` | MVP — Backlog (FE3) | Thành viên nhận yêu cầu chọn lại cùng lý do. |
-| UI-68 | UC-20 bước 1. FR-045 | `/bills/:id` | MVP — Backlog (FE8) — Xem/sửa nháp đã có ở FE2; thao tác bỏ nháp của UC-20 chưa có UI. | Mở bản nháp H05 trước khi bỏ. |
-| UI-69 | UC-20 bước 2. FR-045 | `/bills/:id` (hộp thoại bỏ nháp) | MVP — Backlog (FE8) — Repository mock có trashDraft, chưa có nút/hộp thoại FE8. | Xác nhận bỏ nháp; chưa tác động công nợ và chi tiêu. |
-| UI-70 | UC-20 bước 4. FR-045 | `/bills/trash` | MVP — Placeholder (FE8) — Chỉ có điểm vào và Scaffold thông báo FE8; chưa hiển thị danh sách nháp đã bỏ. | Thùng rác chỉ giữ bản nháp đã bỏ. |
-| UI-71 | UC-20 bước 5. FR-045 | `/bills/:id` | MVP — Backlog (FE8) — Repository mock có restoreDraft, chưa có thao tác khôi phục trong UI. | Khôi phục trở về chính bản nháp H05 để tiếp tục soạn. |
-| UI-72 | UC-21 bước 2. FR-046 | `/bills/:id/cancel` | MVP — Backlog (FE8) | Chủ hóa đơn nhập lý do hủy H01. |
-| UI-73 | UC-21 bước 3. FR-046 | `/bills/:id/cancel` | MVP — Backlog (FE8) | Xem trước Bình 180.000đ và Chi 90.000đ về 0đ. |
-| UI-74 | UC-21 bước 5. FR-046 | `/bills/:id` | MVP — Backlog (FE8) — Chi tiết chung đã có nhưng chưa dựng đầy đủ kết quả hủy/lý do/nhật ký FE8. | Hóa đơn đã hủy giữ tổng gốc, lý do, người thao tác và thời điểm. |
-| UI-75 | UC-21 hậu điều kiện. FR-046 | `/bills` | MVP — Backlog (FE8) — Kho/chi tiết chung có sẵn; chưa hoàn thiện luồng hủy và hiển thị nghĩa vụ sau hủy. | Kho vẫn mở được H01 đã hủy với nghĩa vụ 0đ. |
-| UI-76 | UC-21 hậu điều kiện. FR-046 | `/profile` | MVP — Backlog (FE8) — Hậu điều kiện UC-21 chưa có UI; phụ thuộc công nợ FE4 và thống kê FE7. | Cá nhân sau hủy có Cần nhận 0đ và chi tiêu tháng 60.000đ. |
-| UI-77 | UC-21 hậu điều kiện. FR-046 | `/stats` | MVP — Backlog (FE7) — Thống kê sau hủy chưa có; phụ thuộc FE8. | Chi tiêu giữ Cà phê 60.000đ, loại phần tự dùng H01 90.000đ. |
-| UI-78 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Chưa có route hủy hoặc màn bị chặn; không suy từ API mock. | H01 đã có đợt hiệu lực phải kiểm tra đợt trước. |
-| UI-79 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Chưa có màn chặn hủy/điểm mở đợt FE8. | Chặn hủy nguồn trong đợt; giữ nghĩa vụ và mở đợt tất toán. |
-| UI-80 | UC-21 nhánh 2b. FR-047 | `/bills/:id/cancel` | MVP — Backlog (FE8) — Chưa có màn chặn hủy/đối chiếu khoản chuyển FE8/FE5. | Có báo chuyển đang chờ thì đối chiếu trước, chưa hủy H01. |
+| UI-68 | UC-20 bước 1. FR-045 | `/bills/:id` | MVP — Đã cài đặt (FE8) — Nút Bỏ vào thùng rác và hộp thoại xác nhận trên BillDetailScreen (mock/remote; SQLite khách chờ DP4, API chờ BE3). | Mở bản nháp H05 trước khi bỏ. |
+| UI-69 | UC-20 bước 2. FR-045 | `/bills/:id` (hộp thoại bỏ nháp) | MVP — Đã cài đặt (FE8) — Xác nhận bỏ nháp và xử lý timeout idempotent trong BillDetailScreen. | Xác nhận bỏ nháp; chưa tác động công nợ và chi tiêu. |
+| UI-70 | UC-20 bước 4. FR-045 | `/bills/trash` | MVP — Đã cài đặt (FE8) — BillTrashScreen hiển thị danh sách view=TRASH, hỗ trợ loading/empty/error/offline. | Thùng rác chỉ giữ bản nháp đã bỏ. |
+| UI-71 | UC-20 bước 5. FR-045 | `/bills/:id` | MVP — Đã cài đặt (FE8) — Khôi phục từ thùng rác hoặc chi tiết nháp, giữ nguyên ID và các món. | Khôi phục trở về chính bản nháp H05 để tiếp tục soạn. |
+| UI-72 | UC-21 bước 2. FR-046 | `/bills/:id/cancel` | MVP — Đã cài đặt (FE8) — BillCancelScreen kiểm tra bắt buộc nhập lý do hủy và giữ key khi timeout. | Chủ hóa đơn nhập lý do hủy H01. |
+| UI-73 | UC-21 bước 3. FR-046 | `/bills/:id/cancel` | MVP — Đã cài đặt (FE8) — Hiển thị giảm chi tiêu thống kê và từng nghĩa vụ chuyển 0đ. | Xem trước Bình 180.000đ và Chi 90.000đ về 0đ. |
+| UI-74 | UC-21 bước 5. FR-046 | `/bills/:id` | MVP — Đã cài đặt (FE8) — BillDetailScreen hiển thị thông tin hủy (lý do, người hủy, thời điểm), giữ tổng gốc và nghĩa vụ VOIDED. | Hóa đơn đã hủy giữ tổng gốc, lý do, người thao tác và thời điểm. |
+| UI-75 | UC-21 hậu điều kiện. FR-046 | `/bills` | MVP — Đã cài đặt (FE8) — Kho vẫn mở được hóa đơn đã hủy với nghĩa vụ VOIDED 0đ (chờ BE3/BE4 tích hợp thật). | Kho vẫn mở được H01 đã hủy với nghĩa vụ 0đ. |
+| UI-76 | UC-21 hậu điều kiện. FR-046 | `/profile` | MVP — Backlog (FE8/FE4/FE7) — Hậu điều kiện UC-21 phụ thuộc màn công nợ FE4 và thống kê FE7. | Cá nhân sau hủy có Cần nhận 0đ và chi tiêu tháng 60.000đ. |
+| UI-77 | UC-21 hậu điều kiện. FR-046 | `/stats` | MVP — Backlog (FE7) — Thống kê sau hủy chờ FE7 và BE6. | Chi tiêu giữ Cà phê 60.000đ, loại phần tự dùng H01 90.000đ. |
+| UI-78 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Đã cài đặt (FE8) — Hiển thị màn chặn `BILL_LOCKED_IN_SETTLEMENT` và liên kết mở đợt tất toán. | H01 đã có đợt hiệu lực phải kiểm tra đợt trước. |
+| UI-79 | UC-21 nhánh 2a. FR-047 | `/bills/:id/cancel` | MVP — Đã cài đặt (FE8) — Chặn hủy nguồn trong đợt; điều hướng `/settlements/:id` (đích chờ FE4). | Chặn hủy nguồn trong đợt; giữ nghĩa vụ và mở đợt tất toán. |
+| UI-80 | UC-21 nhánh 2b. FR-047 | `/bills/:id/cancel` | MVP — Đã cài đặt (FE8) — Hiển thị màn chặn `BILL_HAS_PENDING_TRANSFER` và liên kết `/transfers/:id` (đích chờ FE5); nhánh 2c `BILL_HAS_CONFIRMED_RECEIPT` chặn không mở MR-01. | Có báo chuyển đang chờ thì đối chiếu trước, chưa hủy H01. |
 | UI-81 | UC-MR01 · mở rộng. MR-01 | — (HD02 không có route hoàn tiền) | Ngoài MVP (MR-01) — Không cài đặt xem trước hoàn tiền sau thực nhận. | Hủy sau nhận đủ cần xem trước hoàn An trả Bình 180.000đ, trả Chi 90.000đ. |
 | UI-82 | UC-MR01 · mở rộng. MR-01 | — (HD02 không có route hoàn tiền) | Ngoài MVP (MR-01) — Không cài đặt hủy có hoàn hoặc trạng thái chờ hoàn. | Đã hủy và chờ hoàn; giữ lịch sử thực nhận ban đầu. |
 
