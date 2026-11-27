@@ -56,7 +56,7 @@ def list_bills(
         limit=limit,
         offset=offset,
     )
-    return ok_response(data, request)
+    return ok_response({"items": data}, request)
 
 
 @bills_router.get("/{bill_id}")
@@ -111,6 +111,7 @@ def create_draft(
     return resp
 
 
+@bills_router.put("/{bill_id}")
 @bills_router.patch("/{bill_id}")
 def update_draft(
     bill_id: str,

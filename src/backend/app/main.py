@@ -14,7 +14,13 @@ from app.core.envelope import AppError, error_response, ok_response, utc_now_z
 from app.database import get_db
 from app.features.auth.router import auth_router, users_router
 from app.features.bills.router import bills_router
-from app.features.groups.router import claims_router, groups_router, invitations_router
+from app.features.groups.router import (
+    claim_proposals_router,
+    claim_requests_router,
+    claims_router,
+    groups_router,
+    invitations_router,
+)
 from app.features.notifications.router import (
     devices_router,
     notifications_router,
@@ -147,6 +153,8 @@ app.include_router(transfers_router, prefix=settings.api_prefix)
 app.include_router(groups_router, prefix=settings.api_prefix)
 app.include_router(invitations_router, prefix=settings.api_prefix)
 app.include_router(claims_router, prefix=settings.api_prefix)
+app.include_router(claim_requests_router, prefix=settings.api_prefix)
+app.include_router(claim_proposals_router, prefix=settings.api_prefix)
 app.include_router(items_router, prefix=settings.api_prefix)
 app.include_router(stats_router, prefix=settings.api_prefix)
 app.include_router(payment_profiles_router, prefix=settings.api_prefix)

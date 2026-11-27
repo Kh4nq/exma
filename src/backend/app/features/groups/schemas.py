@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
@@ -82,6 +84,11 @@ class RejectClaimRequest(BaseModel):
         if not s:
             raise ValueError("Lý do từ chối không được để trống.")
         return s
+
+
+class ReviewProposalRequest(BaseModel):
+    action: Literal["APPROVE", "REJECT"]
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class ClaimSubmissionOut(BaseModel):

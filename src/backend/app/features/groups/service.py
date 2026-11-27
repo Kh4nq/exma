@@ -717,3 +717,25 @@ def close_claim_request(db: Session, *, bill_id: str, current_user_id: str) -> d
     bill.updated_at = now
     db.flush()
     return _serialize_claim_request(db, cr)
+
+
+def get_bill_id_for_claim_request(db: Session, claim_request_id: str) -> str:
+    cr = db.get(ClaimRequest, claim_request_id)
+    if cr is None:
+        raise AppError(
+            status_code=404,
+            code="CLAIM_REQUEST_NOT_FOUND",
+            message="Không tìm thấy yêu cầu khai phần.",
+        )
+    return cr.bill_id
+
+
+def get_bill_id_for_submission(db: Session, submission_id: str) -> str:
+    sub = db.get(ClaimSubmission, submission_id)
+    if sub is None:
+        raise AppError(
+            status_code=404,
+            code="SUBMISSION_NOT_FOUND",
+            message="Không tìm thấy đề nghị khai phần.",
+        )
+    return sub.bill_id

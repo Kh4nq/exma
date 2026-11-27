@@ -32,6 +32,8 @@ from app.features.bills.splitter import (
 from app.models import (
     Bill,
     BillItem,
+    ClaimRequest,
+    ClaimSubmission,
     Group,
     GroupMember,
     ItemAllocation,
@@ -554,6 +556,37 @@ def create_draft(
     return _build_bill_detail(db, bill)
 
 
+def _close_open_claims_and_supersede_pending(
+    db: Session, bill: Bill, now: datetime
+) -> None:
+    """Close any OPEN claim_request and supersede PENDING claim_submissions atomically."""
+    open_reqs = list(
+        db.scalars(
+            select(ClaimRequest).where(
+                ClaimRequest.bill_id == bill.id,
+                ClaimRequest.status == "OPEN",
+            )
+        ).all()
+    )
+    for cr in open_reqs:
+        cr.status = "CLOSED"
+        cr.closed_at = now
+
+    pending_subs = list(
+        db.scalars(
+            select(ClaimSubmission).where(
+                ClaimSubmission.bill_id == bill.id,
+                ClaimSubmission.status == "PENDING",
+            )
+        ).all()
+    )
+    for sub in pending_subs:
+        sub.status = "SUPERSEDED"
+
+    if bill.claim_status == "COLLECTING":
+        bill.claim_status = "CLOSED"
+
+
 def update_draft(
     db: Session,
     *,
@@ -599,6 +632,9 @@ def update_draft(
         resolved_beneficiaries=resolved_bids,
     )
 
+    now = _now()
+    _close_open_claims_and_supersede_pending(db, bill, now)
+
     bill.scope = body.scope
     bill.group_id = body.group_id if body.scope == "GROUP" else None
     bill.title = body.title
@@ -607,7 +643,7 @@ def update_draft(
     bill.total_amount_vnd = total_vnd
     bill.version += 1
     bill.content_version += 1
-    bill.updated_at = _now()
+    bill.updated_at = now
     db.flush()
 
     return _build_bill_detail(db, bill)
@@ -629,6 +665,23 @@ def confirm_bill(
             status_code=400,
             code="INVALID_BILL_STATUS",
             message="Chỉ có thể xác nhận hóa đơn ở trạng thái nháp (DRAFT).",
+        )
+
+    has_open_claim = db.scalar(
+        select(ClaimRequest.id).where(
+            ClaimRequest.bill_id == bill.id, ClaimRequest.status == "OPEN"
+        )
+    )
+    has_pending_sub = db.scalar(
+        select(ClaimSubmission.id).where(
+            ClaimSubmission.bill_id == bill.id, ClaimSubmission.status == "PENDING"
+        )
+    )
+    if has_open_claim is not None or has_pending_sub is not None:
+        raise AppError(
+            status_code=409,
+            code="CLAIM_PENDING_OR_OPEN",
+            message="Vui lòng đóng yêu cầu khai phần và duyệt hết các đề nghị đang chờ trước khi xác nhận.",
         )
 
     items = list(
@@ -733,6 +786,7 @@ def trash_draft(
         )
 
     now = _now()
+    _close_open_claims_and_supersede_pending(db, bill, now)
     bill.status = "TRASHED"
     bill.trashed_at = now
     bill.updated_at = now
