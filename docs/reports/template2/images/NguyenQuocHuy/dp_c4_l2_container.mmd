@@ -1,0 +1,18 @@
+flowchart TB
+  subgraph DEVICE["Thiết bị Android (8.0+)"]
+    APP["Mobile App (Flutter)<br/>Riverpod, GoRouter, Dio, ML Kit OCR"]
+    TOKEN["Secure Storage<br/>JWT (flutter_secure_storage)"]
+    SQLITE["SQLite (exma_local.db)<br/>guest_*, local_bill_images, account_read_cache"]
+    APP -->|"Đọc/ghi JWT"| TOKEN
+    APP -->|"Kho Khách & Cache đọc"| SQLITE
+  end
+
+  subgraph SERVER["Server (Docker Compose)"]
+    API["Backend API (FastAPI Modular Monolith)<br/>expense, group, settlement, notification"]
+    PG["PostgreSQL 16<br/>Dữ liệu chuẩn & idempotency_records"]
+    QR["Private QR Storage"]
+    API -->|"SQL / FOR UPDATE"| PG
+    API -->|"Đọc/ghi ảnh QR có kiểm quyền"| QR
+  end
+
+  APP -->|"REST HTTPS /api/v1 (JWT, Idempotency-Key)"| API

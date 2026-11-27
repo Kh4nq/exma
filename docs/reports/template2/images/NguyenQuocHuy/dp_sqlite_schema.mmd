@@ -1,0 +1,56 @@
+erDiagram
+  guest_participants {
+    TEXT id PK
+    TEXT display_name
+    TEXT created_at
+  }
+  guest_bills {
+    TEXT id PK
+    TEXT owner_id
+    TEXT payer_id
+    TEXT scope
+    TEXT title
+    TEXT merchant_name
+    TEXT purchase_date
+    INTEGER total_amount_vnd
+    TEXT status
+    INTEGER version
+    INTEGER content_version
+    TEXT created_at
+    TEXT confirmed_at
+  }
+  guest_bill_items {
+    TEXT id PK
+    TEXT bill_id FK
+    INTEGER sort_order
+    TEXT name
+    TEXT normalized_name
+    TEXT unit
+    INTEGER unit_price_vnd
+    TEXT quantity
+    INTEGER line_total_vnd
+    TEXT category_code
+  }
+  guest_item_allocations {
+    TEXT bill_item_id PK,FK
+    TEXT beneficiary_id PK
+    INTEGER share_amount_vnd
+  }
+  local_bill_images {
+    TEXT scope_namespace PK
+    TEXT bill_id PK
+    TEXT local_file_path
+    TEXT captured_at
+  }
+  account_read_cache {
+    TEXT user_id PK
+    TEXT entity_type PK
+    TEXT entity_id PK
+    TEXT payload_json
+    INTEGER version
+    TEXT fetched_at
+  }
+
+  guest_bills ||--o{ guest_bill_items : "contains"
+  guest_bill_items ||--o{ guest_item_allocations : "splits into"
+  guest_participants ||--o{ guest_item_allocations : "receives"
