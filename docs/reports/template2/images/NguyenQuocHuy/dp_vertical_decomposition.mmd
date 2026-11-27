@@ -1,0 +1,19 @@
+flowchart TD
+  ROOT["Hệ thống ExMa (Expense Management)"]
+  ROOT --> MOB["Ứng dụng Flutter (Android 8.0+)"]
+  ROOT --> BE["Backend Modular Monolith (FastAPI)"]
+  ROOT --> DATA["Lưu trữ & Hạ tầng"]
+
+  MOB --> MOB_CORE["Core Platform (DP1–DP4)<br/>env, SessionState, GoRouter, DioApiClient, ExmaLocalDb"]
+  MOB --> MOB_FEAT["Nghiệp vụ Flutter<br/>Auth (DP3), Guest (DP4), Bills/OCR (FE2/6/8), Groups (FE3), Settlement (FE4/5), Search/Stats (FE7), Notif (DP5)"]
+  MOB --> MOB_AI["AI On-Device (AI2–AI5)<br/>ML Kit OCR, ReceiptParser, Classifier, Suggester"]
+
+  BE --> BE_AUTH["Auth & RBAC<br/>OTP 6 số, JWT HS256, can_view_bill"]
+  BE --> BE_EXP["Module expense<br/>Bills, Items, Split BR-02, Search/Stats"]
+  BE --> BE_GRP["Module group<br/>Groups, Invitations, Claims/Proposals"]
+  BE --> BE_SET["Module settlement<br/>Ledger, Netting, Transfers, QR Private"]
+  BE --> BE_NOTIF["Module notification<br/>DB Notifications & FCM"]
+
+  DATA --> PG["PostgreSQL 16 (Dữ liệu chuẩn)"]
+  DATA --> SQLITE["SQLite exma_local.db (guest_*, local_bill_images, account_read_cache)"]
+  DATA --> CI["GitHub Actions CI (DP7)"]

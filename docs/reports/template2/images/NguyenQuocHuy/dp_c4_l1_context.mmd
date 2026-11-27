@@ -1,0 +1,15 @@
+flowchart LR
+  GUEST["Khách ngoại tuyến (Guest)<br/>Dùng trên thiết bị, không cần tài khoản"]
+  USER["Người dùng đã xác thực<br/>(Chủ HĐ, Thành viên/Chủ nhóm, Bên trả/nhận)"]
+
+  EXMA["Hệ thống ExMa<br/>(Flutter Android + FastAPI + PostgreSQL + SQLite)"]
+
+  EMAIL["Email Provider<br/>(SMTP / MockEmailSender)"]
+  FCM["Firebase Cloud Messaging<br/>(FCM Push)"]
+  BANK["Ứng dụng Ngân hàng<br/>(Mở ngoài qua url_launcher / QR)"]
+
+  GUEST -->|"Quản lý hóa đơn, chia VND, tra cứu offline"| EXMA
+  USER -->|"Đăng nhập OTP, đồng bộ HĐ, nhóm & tất toán"| EXMA
+  EXMA -->|"Gửi mã OTP 6 số"| EMAIL
+  EXMA -->|"Đẩy thông báo sau commit"| FCM
+  EXMA -.->|"Mở app ngân hàng (không tự xác nhận tiền)"| BANK
