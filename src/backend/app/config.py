@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     database_url: str = "postgresql://admin:exmapostgres@localhost:5432/fastapidb"
     jwt_secret: str = "change_me_dev_secret_key"
+    firebase_credentials_path: str = ""
 
 
 settings = Settings()

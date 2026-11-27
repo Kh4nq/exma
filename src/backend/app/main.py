@@ -1,3 +1,6 @@
+import json
+import logging
+import time
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -6,13 +9,27 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.envelope import AppError, error_response, ok_response
+from app.core.envelope import AppError, error_response, ok_response, utc_now_z
 from app.database import get_db
 from app.features.auth.router import auth_router, users_router
 from app.features.bills.router import bills_router
 from app.features.groups.router import claims_router, groups_router, invitations_router
+from app.features.notifications.router import (
+    devices_router,
+    notifications_router,
+    payment_profiles_router,
+    transfer_payment_router,
+    user_payment_profile_router,
+)
 from app.features.search_stats.router import items_router, stats_router
-from app.features.settlements.router import obligations_router, settlements_router
+from app.features.settlements.router import (
+    debts_router,
+    settlements_router,
+    transfers_router,
+)
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+_access_logger = logging.getLogger("exma.access")
 
 app = FastAPI(
     title=settings.app_name,
@@ -23,8 +40,23 @@ app = FastAPI(
 @app.middleware("http")
 async def attach_request_id(request: Request, call_next):
     request.state.request_id = request.headers.get("X-Request-ID") or f"req_{uuid4().hex[:12]}"
+    start = time.perf_counter()
     response = await call_next(request)
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
     response.headers["X-Request-ID"] = request.state.request_id
+    _access_logger.info(
+        json.dumps(
+            {
+                "ts": utc_now_z(),
+                "request_id": request.state.request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": duration_ms,
+            },
+            ensure_ascii=False,
+        )
+    )
     return response
 
 
@@ -108,10 +140,16 @@ def health_v1(request: Request, db: Session = Depends(get_db)):
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(bills_router, prefix=settings.api_prefix)
-app.include_router(obligations_router, prefix=settings.api_prefix)
+app.include_router(debts_router, prefix=settings.api_prefix)
 app.include_router(settlements_router, prefix=settings.api_prefix)
+app.include_router(transfers_router, prefix=settings.api_prefix)
 app.include_router(groups_router, prefix=settings.api_prefix)
 app.include_router(invitations_router, prefix=settings.api_prefix)
 app.include_router(claims_router, prefix=settings.api_prefix)
 app.include_router(items_router, prefix=settings.api_prefix)
 app.include_router(stats_router, prefix=settings.api_prefix)
+app.include_router(payment_profiles_router, prefix=settings.api_prefix)
+app.include_router(user_payment_profile_router, prefix=settings.api_prefix)
+app.include_router(transfer_payment_router, prefix=settings.api_prefix)
+app.include_router(devices_router, prefix=settings.api_prefix)
+app.include_router(notifications_router, prefix=settings.api_prefix)

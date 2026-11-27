@@ -1,4 +1,4 @@
-"""Settlements & Obligation Ledger service (BE4)."""
+"""Settlements & Obligation Ledger service per HD06."""
 
 from __future__ import annotations
 
@@ -13,12 +13,15 @@ from sqlalchemy.orm import Session
 from app.core.envelope import AppError
 from app.features.settlements.calculator import ObligationInput, compute_settlement_plan
 from app.features.settlements.schemas import (
-    BalancesSummaryOut,
-    NetBalanceOut,
-    PlannedTransferOut,
+    ActiveBatchSummaryOut,
+    DebtsSummaryOut,
+    MemberBalanceOut,
+    ProposedTransferOut,
     SettlementBatchOut,
+    SettlementIssueRequest,
     SettlementPreviewOut,
-    SettlementRequest,
+    SettlementPreviewRequest,
+    SourceSnapshotOut,
     TransferItemOut,
 )
 from app.models import (
@@ -60,18 +63,22 @@ def _select_candidate_obligations(
     db: Session,
     *,
     current_user_id: str,
-    body: SettlementRequest,
+    scope: str,
+    group_id: str | None,
+    counterparty_id: str | None,
+    bill_ids: list[str] | None = None,
+    obligation_ids: list[str] | None = None,
     lock: bool = False,
 ) -> list[ObligationLedger]:
-    """Select OPEN obligations matching scope (PAIR or GROUP) with optional locking."""
-    if body.scope == "PAIR":
-        if not body.counterparty_id:
+    """Select OPEN obligations matching scope (PAIR or GROUP) ordered by id ASC."""
+    if scope == "PAIR":
+        if not counterparty_id:
             raise AppError(
                 status_code=400,
                 code="MISSING_COUNTERPARTY",
                 message="Phạm vi PAIR bắt buộc phải có counterparty_id.",
             )
-        if body.counterparty_id == current_user_id:
+        if counterparty_id == current_user_id:
             raise AppError(
                 status_code=400,
                 code="INVALID_COUNTERPARTY",
@@ -83,21 +90,21 @@ def _select_candidate_obligations(
                 ObligationLedger.status == "OPEN",
                 or_(
                     (ObligationLedger.debtor_id == current_user_id)
-                    & (ObligationLedger.creditor_id == body.counterparty_id),
-                    (ObligationLedger.debtor_id == body.counterparty_id)
+                    & (ObligationLedger.creditor_id == counterparty_id),
+                    (ObligationLedger.debtor_id == counterparty_id)
                     & (ObligationLedger.creditor_id == current_user_id),
                 ),
             )
             .order_by(ObligationLedger.id.asc())
         )
     else:  # GROUP
-        if not body.group_id:
+        if not group_id:
             raise AppError(
                 status_code=400,
                 code="MISSING_GROUP_ID",
                 message="Phạm vi GROUP bắt buộc phải có group_id.",
             )
-        group = db.get(Group, body.group_id)
+        group = db.get(Group, group_id)
         if group is None:
             raise AppError(
                 status_code=404,
@@ -106,7 +113,7 @@ def _select_candidate_obligations(
             )
         is_member = db.scalar(
             select(GroupMember.id).where(
-                GroupMember.group_id == body.group_id,
+                GroupMember.group_id == group_id,
                 GroupMember.user_id == current_user_id,
             )
         )
@@ -120,32 +127,21 @@ def _select_candidate_obligations(
             select(ObligationLedger)
             .join(Bill, Bill.id == ObligationLedger.bill_id)
             .where(
-                Bill.group_id == body.group_id,
+                Bill.group_id == group_id,
                 ObligationLedger.status == "OPEN",
             )
             .order_by(ObligationLedger.id.asc())
         )
 
-    if body.obligation_ids:
-        stmt = stmt.where(ObligationLedger.id.in_(body.obligation_ids))
+    if bill_ids:
+        stmt = stmt.where(ObligationLedger.bill_id.in_(bill_ids))
+    if obligation_ids:
+        stmt = stmt.where(ObligationLedger.id.in_(obligation_ids))
 
     if lock:
         stmt = stmt.with_for_update(of=ObligationLedger)
 
-    obligations = list(db.scalars(stmt).all())
-
-    if body.obligation_ids:
-        found_ids = {ob.id for ob in obligations}
-        missing = set(body.obligation_ids) - found_ids
-        if missing:
-            raise AppError(
-                status_code=409,
-                code="SOURCE_ALREADY_RESERVED",
-                message="Một số khoản nợ đã được giữ chỗ hoặc không ở trạng thái OPEN.",
-                details={"unavailable_obligation_ids": sorted(missing)},
-            )
-
-    return obligations
+    return list(db.scalars(stmt).all())
 
 
 def _serialize_batch(db: Session, batch: SettlementBatch) -> dict:
@@ -162,14 +158,20 @@ def _serialize_batch(db: Session, batch: SettlementBatch) -> dict:
         user_ids.add(t.payee_id)
     users_map = _load_users_map(db, user_ids)
 
+    confirmed_count = sum(1 for t in transfers if t.status == "CONFIRMED")
+
     transfer_dtos = [
         TransferItemOut(
             id=t.id,
             batch_id=t.batch_id,
-            payer_id=t.payer_id,
-            payer_name=users_map[t.payer_id].display_name if t.payer_id in users_map else t.payer_id,
-            payee_id=t.payee_id,
-            payee_name=users_map[t.payee_id].display_name if t.payee_id in users_map else t.payee_id,
+            from_user_id=t.payer_id,
+            from_display_name=users_map[t.payer_id].display_name
+            if t.payer_id in users_map
+            else t.payer_id,
+            to_user_id=t.payee_id,
+            to_display_name=users_map[t.payee_id].display_name
+            if t.payee_id in users_map
+            else t.payee_id,
             amount_vnd=t.amount_vnd,
             status=t.status,
             version=t.version,
@@ -185,6 +187,8 @@ def _serialize_batch(db: Session, batch: SettlementBatch) -> dict:
         group_id=batch.group_id,
         created_by=batch.created_by,
         status=batch.status,
+        total_transfer_count=len(transfers),
+        confirmed_transfer_count=confirmed_count,
         version=batch.version,
         created_at=_iso(batch.created_at) or "",
         completed_at=_iso(batch.completed_at),
@@ -193,81 +197,143 @@ def _serialize_batch(db: Session, batch: SettlementBatch) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Public service functions
+# Public service functions (HD06 §3)
 # ---------------------------------------------------------------------------
 
 
-def get_balances(
+def get_debts_summary(
     db: Session,
     *,
     current_user_id: str,
+    scope: str = "PERSONAL",
     group_id: str | None = None,
+    counterparty_id: str | None = None,
 ) -> dict:
-    stmt = (
-        select(ObligationLedger)
-        .where(
-            ObligationLedger.status.in_(["OPEN", "RESERVED"]),
-            or_(
-                ObligationLedger.debtor_id == current_user_id,
-                ObligationLedger.creditor_id == current_user_id,
-            ),
+    scope = scope.upper()
+    if scope not in ("PERSONAL", "PAIR", "GROUP"):
+        raise AppError(
+            status_code=400,
+            code="INVALID_SCOPE",
+            message="scope phải là PERSONAL, PAIR hoặc GROUP.",
         )
-        .order_by(ObligationLedger.created_at.desc())
+
+    stmt = select(ObligationLedger).where(
+        ObligationLedger.status.in_(["OPEN", "RESERVED"])
     )
-    if group_id:
+    user_ids: set[str] = {current_user_id}
+
+    if scope == "GROUP":
+        if not group_id:
+            raise AppError(status_code=400, code="MISSING_GROUP_ID", message="Cần group_id.")
+        is_member = db.scalar(
+            select(GroupMember.id).where(
+                GroupMember.group_id == group_id,
+                GroupMember.user_id == current_user_id,
+            )
+        )
+        if is_member is None:
+            raise AppError(status_code=403, code="FORBIDDEN", message="Không thuộc nhóm.")
+        group_members = list(
+            db.scalars(
+                select(GroupMember.user_id).where(GroupMember.group_id == group_id)
+            ).all()
+        )
+        user_ids.update(group_members)
         stmt = stmt.join(Bill, Bill.id == ObligationLedger.bill_id).where(
             Bill.group_id == group_id
         )
+    elif scope == "PAIR":
+        if not counterparty_id:
+            raise AppError(
+                status_code=400, code="MISSING_COUNTERPARTY", message="Cần counterparty_id."
+            )
+        user_ids.add(counterparty_id)
+        stmt = stmt.where(
+            or_(
+                (ObligationLedger.debtor_id == current_user_id)
+                & (ObligationLedger.creditor_id == counterparty_id),
+                (ObligationLedger.debtor_id == counterparty_id)
+                & (ObligationLedger.creditor_id == current_user_id),
+            )
+        )
+    else:  # PERSONAL
+        stmt = stmt.where(
+            or_(
+                ObligationLedger.debtor_id == current_user_id,
+                ObligationLedger.creditor_id == current_user_id,
+            )
+        )
 
-    obligations = list(db.scalars(stmt).all())
-    net_by_peer: dict[str, int] = defaultdict(int)
-    user_ids: set[str] = set()
-    total_receivable = 0
-    total_payable = 0
+    obligations = list(db.scalars(stmt.order_by(ObligationLedger.id.asc())).all())
+    net_by_user: dict[str, int] = defaultdict(int)
+    my_to_pay = 0
+    my_to_receive = 0
+    open_sources: list[dict] = []
 
     for ob in obligations:
-        if ob.creditor_id == current_user_id:
-            total_receivable += ob.remaining_amount_vnd
-            net_by_peer[ob.debtor_id] += ob.remaining_amount_vnd
-            user_ids.add(ob.debtor_id)
-        else:
-            total_payable += ob.remaining_amount_vnd
-            net_by_peer[ob.creditor_id] -= ob.remaining_amount_vnd
-            user_ids.add(ob.creditor_id)
+        user_ids.add(ob.debtor_id)
+        user_ids.add(ob.creditor_id)
+        net_by_user[ob.creditor_id] += ob.remaining_amount_vnd
+        net_by_user[ob.debtor_id] -= ob.remaining_amount_vnd
+        if ob.debtor_id == current_user_id:
+            my_to_pay += ob.remaining_amount_vnd
+        elif ob.creditor_id == current_user_id:
+            my_to_receive += ob.remaining_amount_vnd
+        if ob.status == "OPEN":
+            open_sources.append(
+                {
+                    "obligation_id": ob.id,
+                    "bill_id": ob.bill_id,
+                    "debtor_id": ob.debtor_id,
+                    "creditor_id": ob.creditor_id,
+                    "remaining_amount_vnd": ob.remaining_amount_vnd,
+                    "version": ob.version,
+                }
+            )
 
     users_map = _load_users_map(db, user_ids)
-    counterparties = [
-        NetBalanceOut(
+    member_balances = [
+        MemberBalanceOut(
             user_id=uid,
             display_name=users_map[uid].display_name if uid in users_map else uid,
-            net_amount_vnd=amt,
+            net_balance_vnd=net_by_user.get(uid, 0),
         )
-        for uid, amt in sorted(net_by_peer.items())
-        if amt != 0
+        for uid in sorted(user_ids)
     ]
 
-    ob_dicts = [
-        {
-            "id": ob.id,
-            "bill_id": ob.bill_id,
-            "debtor_id": ob.debtor_id,
-            "creditor_id": ob.creditor_id,
-            "original_amount_vnd": ob.original_amount_vnd,
-            "paid_settled_vnd": ob.paid_settled_vnd,
-            "netted_settled_vnd": ob.netted_settled_vnd,
-            "remaining_amount_vnd": ob.remaining_amount_vnd,
-            "status": ob.status,
-            "version": ob.version,
-        }
-        for ob in obligations
-    ]
+    # Active ISSUED batches
+    batch_stmt = select(SettlementBatch).where(SettlementBatch.status == "ISSUED")
+    if scope == "GROUP":
+        batch_stmt = batch_stmt.where(SettlementBatch.group_id == group_id)
+    active_batches_raw = list(
+        db.scalars(batch_stmt.order_by(SettlementBatch.created_at.desc())).all()
+    )
+    active_batches: list[ActiveBatchSummaryOut] = []
+    for b in active_batches_raw:
+        trs = list(
+            db.scalars(select(TransferItem).where(TransferItem.batch_id == b.id)).all()
+        )
+        if scope != "GROUP" and not any(
+            t.payer_id == current_user_id or t.payee_id == current_user_id for t in trs
+        ):
+            continue
+        active_batches.append(
+            ActiveBatchSummaryOut(
+                batch_id=b.id,
+                status=b.status,
+                confirmed_transfer_count=sum(1 for t in trs if t.status == "CONFIRMED"),
+                total_transfer_count=len(trs),
+            )
+        )
 
-    return BalancesSummaryOut(
-        total_receivable_vnd=total_receivable,
-        total_payable_vnd=total_payable,
-        net_balance_vnd=total_receivable - total_payable,
-        counterparties=counterparties,
-        obligations=ob_dicts,
+    return DebtsSummaryOut(
+        scope=scope,
+        group_id=group_id if scope == "GROUP" else None,
+        my_to_pay_vnd=my_to_pay,
+        my_to_receive_vnd=my_to_receive,
+        member_balances=member_balances,
+        open_sources=open_sources,
+        active_batches=active_batches,
     ).model_dump()
 
 
@@ -275,10 +341,17 @@ def preview_settlement(
     db: Session,
     *,
     current_user_id: str,
-    body: SettlementRequest,
+    body: SettlementPreviewRequest,
 ) -> dict:
     obligations = _select_candidate_obligations(
-        db, current_user_id=current_user_id, body=body, lock=False
+        db,
+        current_user_id=current_user_id,
+        scope=body.scope,
+        group_id=body.group_id,
+        counterparty_id=body.counterparty_id,
+        bill_ids=body.bill_ids,
+        obligation_ids=body.obligation_ids,
+        lock=False,
     )
     plan = compute_settlement_plan(
         [
@@ -293,24 +366,41 @@ def preview_settlement(
         ]
     )
 
+    bill_ids_set = {ob.bill_id for ob in obligations}
+    bills_total = (
+        sum(
+            db.scalars(
+                select(Bill.total_amount_vnd).where(Bill.id.in_(bill_ids_set))
+            ).all()
+        )
+        if bill_ids_set
+        else 0
+    )
+
     user_ids = {t.payer_id for t in plan.transfers} | {t.payee_id for t in plan.transfers}
     users_map = _load_users_map(db, user_ids)
 
     return SettlementPreviewOut(
         scope=body.scope,
         group_id=body.group_id if body.scope == "GROUP" else None,
-        total_gross_vnd=plan.total_gross_vnd,
+        can_issue=len(obligations) > 0,
+        is_zero_netting=len(obligations) > 0 and len(plan.transfers) == 0,
+        selected_bills_count=len(bill_ids_set),
+        selected_bills_total_vnd=bills_total,
+        total_transfer_amount_vnd=plan.total_transfer_vnd,
         total_netted_vnd=plan.total_netted_vnd,
-        total_transfer_vnd=plan.total_transfer_vnd,
-        obligation_ids=[ob.id for ob in obligations],
-        transfers=[
-            PlannedTransferOut(
-                payer_id=t.payer_id,
-                payer_name=users_map[t.payer_id].display_name
+        source_snapshots=[
+            SourceSnapshotOut(obligation_id=ob.id, version=ob.version)
+            for ob in obligations
+        ],
+        proposed_transfers=[
+            ProposedTransferOut(
+                from_user_id=t.payer_id,
+                from_display_name=users_map[t.payer_id].display_name
                 if t.payer_id in users_map
                 else t.payer_id,
-                payee_id=t.payee_id,
-                payee_name=users_map[t.payee_id].display_name
+                to_user_id=t.payee_id,
+                to_display_name=users_map[t.payee_id].display_name
                 if t.payee_id in users_map
                 else t.payee_id,
                 amount_vnd=t.amount_vnd,
@@ -320,20 +410,58 @@ def preview_settlement(
     ).model_dump()
 
 
-def create_batch(
+def issue_settlement(
     db: Session,
     *,
     current_user_id: str,
-    body: SettlementRequest,
+    body: SettlementIssueRequest,
 ) -> dict:
+    snap_versions: dict[str, int] = {}
+    target_ob_ids = list(body.obligation_ids or [])
+    if body.source_snapshots:
+        for s in body.source_snapshots:
+            snap_versions[s.obligation_id] = s.version
+            if s.obligation_id not in target_ob_ids:
+                target_ob_ids.append(s.obligation_id)
+
     obligations = _select_candidate_obligations(
-        db, current_user_id=current_user_id, body=body, lock=True
+        db,
+        current_user_id=current_user_id,
+        scope=body.scope,
+        group_id=body.group_id,
+        counterparty_id=body.counterparty_id,
+        bill_ids=body.bill_ids,
+        obligation_ids=target_ob_ids or None,
+        lock=True,
     )
+
+    if target_ob_ids:
+        found_ids = {ob.id for ob in obligations}
+        missing = set(target_ob_ids) - found_ids
+        if missing:
+            raise AppError(
+                status_code=409,
+                code="SOURCE_ALREADY_RESERVED",
+                message="Một số nguồn nợ đã được giữ chỗ hoặc không ở trạng thái OPEN.",
+                details={"unavailable_obligation_ids": sorted(missing)},
+            )
+
+    if snap_versions:
+        for ob in obligations:
+            expected_v = snap_versions.get(ob.id)
+            if expected_v is not None and ob.version != expected_v:
+                raise AppError(
+                    status_code=409,
+                    code="VERSION_CONFLICT",
+                    message="Phiên bản nguồn nợ đã thay đổi. Vui lòng xem trước lại.",
+                    details={"obligation_id": ob.id, "current_version": ob.version},
+                )
+
     if not obligations:
         raise AppError(
             status_code=400,
             code="NO_OPEN_OBLIGATIONS",
-            message="Không có khoản nợ mở nào để phát hành đợt quyết toán.",
+            message="Không có khoản nợ mở nào để phát hành đợt tất toán.",
         )
 
     plan = compute_settlement_plan(
@@ -421,14 +549,13 @@ def create_batch(
         raise AppError(
             status_code=409,
             code="SOURCE_ALREADY_RESERVED",
-            message="Nguồn nợ đang được giữ chỗ bởi một đợt quyết toán khác.",
+            message="Nguồn nợ đang được giữ chỗ bởi một đợt tất toán khác.",
         )
 
     return _serialize_batch(db, batch)
 
 
 def list_batches(db: Session, *, current_user_id: str) -> list[dict]:
-    # Batches where user is creator, payer/payee in a transfer, or member of batch group
     transfer_batch_ids = set(
         db.scalars(
             select(TransferItem.batch_id).where(
@@ -466,9 +593,8 @@ def get_batch(db: Session, *, batch_id: str, current_user_id: str) -> dict:
         raise AppError(
             status_code=404,
             code="BATCH_NOT_FOUND",
-            message="Không tìm thấy đợt quyết toán.",
+            message="Không tìm thấy đợt tất toán.",
         )
-    # Check permission
     allowed = batch.created_by == current_user_id
     if not allowed and batch.group_id:
         allowed = (
@@ -497,22 +623,36 @@ def get_batch(db: Session, *, batch_id: str, current_user_id: str) -> dict:
         raise AppError(
             status_code=403,
             code="FORBIDDEN",
-            message="Bạn không có quyền xem đợt quyết toán này.",
+            message="Bạn không có quyền xem đợt tất toán này.",
         )
 
     return _serialize_batch(db, batch)
 
 
-def _get_transfer_locked(db: Session, transfer_id: str, expected_version: int) -> TransferItem:
-    transfer = db.scalar(
-        select(TransferItem).where(TransferItem.id == transfer_id).with_for_update()
+def _lock_batch_then_transfer(
+    db: Session, transfer_id: str, expected_version: int
+) -> tuple[SettlementBatch, TransferItem]:
+    """Enforce HD06 Section 2 lock order: settlement_batches FIRST, then transfer_items."""
+    batch_id = db.scalar(
+        select(TransferItem.batch_id).where(TransferItem.id == transfer_id)
     )
-    if transfer is None:
+    if batch_id is None:
         raise AppError(
             status_code=404,
             code="TRANSFER_NOT_FOUND",
             message="Không tìm thấy lệnh chuyển tiền.",
         )
+
+    batch = db.scalar(
+        select(SettlementBatch)
+        .where(SettlementBatch.id == batch_id)
+        .with_for_update()
+    )
+    transfer = db.scalar(
+        select(TransferItem)
+        .where(TransferItem.id == transfer_id)
+        .with_for_update()
+    )
     if transfer.version != expected_version:
         raise AppError(
             status_code=409,
@@ -523,17 +663,17 @@ def _get_transfer_locked(db: Session, transfer_id: str, expected_version: int) -
                 "expected_version": expected_version,
             },
         )
-    return transfer
+    return batch, transfer
 
 
-def report_transfer(
+def report_paid(
     db: Session,
     *,
     transfer_id: str,
     current_user_id: str,
     expected_version: int,
 ) -> dict:
-    transfer = _get_transfer_locked(db, transfer_id, expected_version)
+    batch, transfer = _lock_batch_then_transfer(db, transfer_id, expected_version)
     if transfer.payer_id != current_user_id:
         raise AppError(
             status_code=403,
@@ -551,8 +691,6 @@ def report_transfer(
     transfer.reported_at = _now()
     transfer.version += 1
     db.flush()
-
-    batch = db.get(SettlementBatch, transfer.batch_id)
     return _serialize_batch(db, batch)
 
 
@@ -563,7 +701,7 @@ def dispute_transfer(
     current_user_id: str,
     expected_version: int,
 ) -> dict:
-    transfer = _get_transfer_locked(db, transfer_id, expected_version)
+    batch, transfer = _lock_batch_then_transfer(db, transfer_id, expected_version)
     if transfer.payee_id != current_user_id:
         raise AppError(
             status_code=403,
@@ -580,8 +718,6 @@ def dispute_transfer(
     transfer.status = "DISPUTED"
     transfer.version += 1
     db.flush()
-
-    batch = db.get(SettlementBatch, transfer.batch_id)
     return _serialize_batch(db, batch)
 
 
@@ -592,18 +728,21 @@ def confirm_received(
     current_user_id: str,
     expected_version: int,
 ) -> dict:
-    transfer = _get_transfer_locked(db, transfer_id, expected_version)
+    # 1 & 2. Lock settlement_batches FIRST, then transfer_items (HD06 §2)
+    batch, transfer = _lock_batch_then_transfer(db, transfer_id, expected_version)
+
+    # 3. Check permission, status (PENDING_CONFIRMATION or DISPUTED), and no duplicate receipt
     if transfer.payee_id != current_user_id:
         raise AppError(
             status_code=403,
             code="FORBIDDEN",
             message="Chỉ người nhận tiền mới có thể xác nhận đã nhận đủ.",
         )
-    if transfer.status != "PENDING_CONFIRMATION":
+    if transfer.status not in ("PENDING_CONFIRMATION", "DISPUTED"):
         raise AppError(
             status_code=400,
             code="INVALID_TRANSFER_STATUS",
-            message="Chỉ có thể xác nhận nhận đủ khi lệnh ở trạng thái PENDING_CONFIRMATION.",
+            message="Chỉ có thể xác nhận nhận đủ khi lệnh ở trạng thái PENDING_CONFIRMATION hoặc DISPUTED.",
         )
 
     existing_receipt = db.scalar(
@@ -616,6 +755,37 @@ def confirm_received(
             message="Lệnh chuyển tiền này đã được xác nhận nhận đủ trước đó.",
         )
 
+    # 4. Lock all related obligation_ledger & settlement_batch_sources ordered by obligation_id ASC
+    allocs = list(
+        db.scalars(
+            select(TransferSourceAllocation)
+            .where(TransferSourceAllocation.transfer_id == transfer.id)
+            .order_by(TransferSourceAllocation.obligation_id.asc())
+        ).all()
+    )
+    ob_ids = [a.obligation_id for a in allocs]
+    obs: dict[str, ObligationLedger] = {}
+    sources: dict[str, SettlementBatchSource] = {}
+    if ob_ids:
+        for ob in db.scalars(
+            select(ObligationLedger)
+            .where(ObligationLedger.id.in_(ob_ids))
+            .order_by(ObligationLedger.id.asc())
+            .with_for_update()
+        ).all():
+            obs[ob.id] = ob
+        for src in db.scalars(
+            select(SettlementBatchSource)
+            .where(
+                SettlementBatchSource.batch_id == batch.id,
+                SettlementBatchSource.obligation_id.in_(ob_ids),
+            )
+            .order_by(SettlementBatchSource.obligation_id.asc())
+            .with_for_update()
+        ).all():
+            sources[src.obligation_id] = src
+
+    # 5. Atomic update
     now = _now()
     db.add(
         PaymentReceipt(
@@ -631,50 +801,20 @@ def confirm_received(
     transfer.confirmed_at = now
     transfer.version += 1
 
-    # Apply allocations to ObligationLedger
-    allocs = list(
-        db.scalars(
-            select(TransferSourceAllocation).where(
-                TransferSourceAllocation.transfer_id == transfer.id
-            )
-        ).all()
-    )
-    ob_ids = [a.obligation_id for a in allocs]
-    if ob_ids:
-        obs = {
-            ob.id: ob
-            for ob in db.scalars(
-                select(ObligationLedger)
-                .where(ObligationLedger.id.in_(ob_ids))
-                .with_for_update()
-            ).all()
-        }
-        for alloc in allocs:
-            ob = obs[alloc.obligation_id]
-            ob.paid_settled_vnd += alloc.allocated_amount_vnd
-            ob.remaining_amount_vnd -= alloc.allocated_amount_vnd
-            if ob.remaining_amount_vnd == 0:
-                ob.status = "SETTLED"
-                src = db.scalar(
-                    select(SettlementBatchSource).where(
-                        SettlementBatchSource.batch_id == transfer.batch_id,
-                        SettlementBatchSource.obligation_id == ob.id,
-                        SettlementBatchSource.source_status == "ACTIVE",
-                    )
-                )
-                if src is not None:
-                    src.source_status = "SETTLED"
-            ob.version += 1
-            ob.updated_at = now
+    for alloc in allocs:
+        ob = obs[alloc.obligation_id]
+        ob.paid_settled_vnd += alloc.allocated_amount_vnd
+        ob.remaining_amount_vnd -= alloc.allocated_amount_vnd
+        if ob.remaining_amount_vnd == 0:
+            ob.status = "SETTLED"
+            src = sources.get(ob.id)
+            if src is not None:
+                src.source_status = "SETTLED"
+        ob.version += 1
+        ob.updated_at = now
 
     db.flush()
 
-    # Check if all transfers in the batch are now CONFIRMED
-    batch = db.scalar(
-        select(SettlementBatch)
-        .where(SettlementBatch.id == transfer.batch_id)
-        .with_for_update()
-    )
     pending_count = len(
         db.scalars(
             select(TransferItem.id).where(
@@ -683,10 +823,10 @@ def confirm_received(
             )
         ).all()
     )
+    batch.version += 1
     if pending_count == 0 and batch.status == "ISSUED":
         batch.status = "COMPLETED"
         batch.completed_at = now
-        batch.version += 1
-        db.flush()
+    db.flush()
 
     return _serialize_batch(db, batch)

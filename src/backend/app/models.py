@@ -597,6 +597,27 @@ class PaymentProfile(Base):
     )
 
 
+class DeviceToken(Base):
+    __tablename__ = "device_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "platform IN ('ANDROID', 'IOS', 'WEB')",
+            name="ck_device_tokens_platform",
+        ),
+        Index("ix_device_tokens_user_id", "user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        UUID_COL, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    fcm_token: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (

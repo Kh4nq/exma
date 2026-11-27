@@ -12,6 +12,11 @@ from app.core.idempotency import check_idempotency, save_idempotency_record
 from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.bills import service
+from app.features.notifications.service import (
+    NotificationEvent,
+    dispatch_fcm_post_commit,
+    persist_notifications,
+)
 from app.features.bills.schemas import (
     CancelBillRequest,
     CreateBillRequest,
@@ -180,7 +185,22 @@ def confirm_bill(
         request_hash=req_hash,
         response=resp,
     )
+    events = [
+        NotificationEvent(
+            user_id=ob["debtor_id"],
+            event_type="BILL_CONFIRMED",
+            resource_type="BILL",
+            resource_id=bill_id,
+            event_dedup_key=f"bill_confirmed:{bill_id}:{ob['debtor_id']}:v{data['version']}",
+            title="Có hóa đơn mới được xác nhận",
+            body=f"Hóa đơn \"{data['title']}\" đã được xác nhận.",
+        )
+        for ob in data.get("obligations", [])
+        if ob["debtor_id"] != current_user.id
+    ]
+    saved_events = persist_notifications(db, events)
     db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
     return resp
 
 
@@ -313,5 +333,20 @@ def cancel_bill(
         request_hash=req_hash,
         response=resp,
     )
+    events = [
+        NotificationEvent(
+            user_id=ob["debtor_id"],
+            event_type="BILL_CANCELLED",
+            resource_type="BILL",
+            resource_id=bill_id,
+            event_dedup_key=f"bill_cancelled:{bill_id}:{ob['debtor_id']}:v{data['version']}",
+            title="Hóa đơn đã bị hủy",
+            body=f"Hóa đơn \"{data['title']}\" đã được hủy.",
+        )
+        for ob in data.get("obligations", [])
+        if ob["debtor_id"] != current_user.id
+    ]
+    saved_events = persist_notifications(db, events)
     db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
     return resp

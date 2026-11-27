@@ -9,6 +9,11 @@ from app.core.envelope import ok_response
 from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.groups import service
+from app.features.notifications.service import (
+    NotificationEvent,
+    dispatch_fcm_post_commit,
+    persist_notifications,
+)
 from app.features.groups.schemas import (
     CreateGroupRequest,
     InviteMemberRequest,
@@ -70,7 +75,20 @@ def invite_member(
         invitee_user_id=body.invitee_user_id,
         email=str(body.email) if body.email else None,
     )
+    events = [
+        NotificationEvent(
+            user_id=data["invitee_user_id"],
+            event_type="GROUP_INVITATION",
+            resource_type="GROUP",
+            resource_id=group_id,
+            event_dedup_key=f"group_invite:{data['id']}",
+            title="Lời mời tham gia nhóm",
+            body=f"{data['inviter_name']} đã mời bạn tham gia nhóm {data['group_name']}.",
+        )
+    ]
+    saved_events = persist_notifications(db, events)
     db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
     return ok_response(data, request, status_code=201)
 
 
@@ -175,7 +193,25 @@ def approve_submission(
         submission_id=submission_id,
         current_user_id=current_user.id,
     )
+    sub = next((s for s in data.get("submissions", []) if s["id"] == submission_id), None)
+    events = (
+        [
+            NotificationEvent(
+                user_id=sub["member_id"],
+                event_type="CLAIM_APPROVED",
+                resource_type="BILL",
+                resource_id=bill_id,
+                event_dedup_key=f"claim_approved:{submission_id}",
+                title="Đề nghị khai phần được duyệt",
+                body="Chủ hóa đơn đã duyệt phần bạn khai.",
+            )
+        ]
+        if sub
+        else []
+    )
+    saved_events = persist_notifications(db, events)
     db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
     return ok_response(data, request)
 
 
@@ -195,7 +231,25 @@ def reject_submission(
         current_user_id=current_user.id,
         reason=body.reason,
     )
+    sub = next((s for s in data.get("submissions", []) if s["id"] == submission_id), None)
+    events = (
+        [
+            NotificationEvent(
+                user_id=sub["member_id"],
+                event_type="CLAIM_REJECTED",
+                resource_type="BILL",
+                resource_id=bill_id,
+                event_dedup_key=f"claim_rejected:{submission_id}",
+                title="Đề nghị khai phần bị từ chối",
+                body="Chủ hóa đơn đã từ chối đề nghị khai phần của bạn.",
+            )
+        ]
+        if sub
+        else []
+    )
+    saved_events = persist_notifications(db, events)
     db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
     return ok_response(data, request)
 
 

@@ -1,4 +1,4 @@
-"""Pydantic schemas for Obligations & Settlements (BE4)."""
+"""Pydantic schemas for Debts, Settlements & Transfers per HD06."""
 
 from __future__ import annotations
 
@@ -7,61 +7,103 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-class SettlementRequest(BaseModel):
+class SourceSnapshotIn(BaseModel):
+    obligation_id: str
+    version: int = Field(..., ge=1)
+
+
+class SettlementPreviewRequest(BaseModel):
     scope: Literal["PAIR", "GROUP"]
-    counterparty_id: str | None = None
     group_id: str | None = None
+    counterparty_id: str | None = None
+    bill_ids: list[str] | None = None
     obligation_ids: list[str] | None = None
 
 
-class TransferActionRequest(BaseModel):
+class SettlementIssueRequest(BaseModel):
+    scope: Literal["PAIR", "GROUP"]
+    group_id: str | None = None
+    counterparty_id: str | None = None
+    source_snapshots: list[SourceSnapshotIn] | None = None
+    obligation_ids: list[str] | None = None
+    bill_ids: list[str] | None = None
+
+
+class TransferReportPaidRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class TransferDisputeRequest(BaseModel):
+    expected_version: int = Field(..., ge=1)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class TransferConfirmRequest(BaseModel):
     expected_version: int = Field(..., ge=1)
 
 
 # ---------------------------------------------------------------------------
-# Response DTOs
+# Response DTOs (HD06 Section 3)
 # ---------------------------------------------------------------------------
 
 
-class NetBalanceOut(BaseModel):
+class MemberBalanceOut(BaseModel):
     user_id: str
     display_name: str
-    net_amount_vnd: int  # >0: they owe you; <0: you owe them
-
-
-class BalancesSummaryOut(BaseModel):
-    total_receivable_vnd: int
-    total_payable_vnd: int
     net_balance_vnd: int
-    counterparties: list[NetBalanceOut]
-    obligations: list[dict]
 
 
-class PlannedTransferOut(BaseModel):
-    payer_id: str
-    payer_name: str
-    payee_id: str
-    payee_name: str
+class ActiveBatchSummaryOut(BaseModel):
+    batch_id: str
+    status: str
+    confirmed_transfer_count: int
+    total_transfer_count: int
+
+
+class DebtsSummaryOut(BaseModel):
+    scope: str
+    group_id: str | None
+    my_to_pay_vnd: int
+    my_to_receive_vnd: int
+    member_balances: list[MemberBalanceOut]
+    open_sources: list[dict]
+    active_batches: list[ActiveBatchSummaryOut]
+
+
+class SourceSnapshotOut(BaseModel):
+    obligation_id: str
+    version: int
+
+
+class ProposedTransferOut(BaseModel):
+    from_user_id: str
+    from_display_name: str
+    to_user_id: str
+    to_display_name: str
     amount_vnd: int
 
 
 class SettlementPreviewOut(BaseModel):
     scope: str
     group_id: str | None
-    total_gross_vnd: int
+    can_issue: bool
+    is_zero_netting: bool
+    selected_bills_count: int
+    selected_bills_total_vnd: int
+    total_transfer_amount_vnd: int
     total_netted_vnd: int
-    total_transfer_vnd: int
-    obligation_ids: list[str]
-    transfers: list[PlannedTransferOut]
+    source_snapshots: list[SourceSnapshotOut]
+    proposed_transfers: list[ProposedTransferOut]
 
 
 class TransferItemOut(BaseModel):
     id: str
     batch_id: str
-    payer_id: str
-    payer_name: str
-    payee_id: str
-    payee_name: str
+    from_user_id: str
+    from_display_name: str
+    to_user_id: str
+    to_display_name: str
     amount_vnd: int
     status: str
     version: int
@@ -75,6 +117,8 @@ class SettlementBatchOut(BaseModel):
     group_id: str | None
     created_by: str
     status: str
+    total_transfer_count: int
+    confirmed_transfer_count: int
     version: int
     created_at: str
     completed_at: str | None

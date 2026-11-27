@@ -1,8 +1,10 @@
-"""Pure deterministic settlement & netting calculator (BE4).
+"""Pure deterministic settlement & netting calculator per HD06 Section 1.2.
 
 No database dependencies — operates purely on in-memory dataclasses.
 Guarantees exact conservation of VND balance:
-  For every input obligation: netted_vnd + sum(allocations) == remaining_amount_vnd.
+  - sum(allocations for transfer) == transfer.amount_vnd
+  - netted_vnd + reserved_vnd == obligation.remaining_amount_vnd
+  - len(transfers) <= len(obligations)
 """
 
 from __future__ import annotations
@@ -51,14 +53,10 @@ class SettlementPlan:
 
 
 def compute_settlement_plan(obligations: list[ObligationInput]) -> SettlementPlan:
-    """Compute netted amounts and minimal transfers from OPEN obligations.
-
-    1. Compute net balance per user: net[u] = receivable - payable.
-    2. Match debtors (net < 0) with creditors (net > 0) deterministically (sorted by user_id).
-    3. Allocate transfer amounts back to obligations so every obligation is split
-       exactly into (netted_vnd + reserved_vnd == remaining_amount_vnd).
-    """
-    valid_obs = [ob for ob in sorted(obligations, key=lambda o: o.id) if ob.remaining_amount_vnd > 0]
+    """Compute netted amounts and minimal transfers from OPEN obligations (HD06 §1.2)."""
+    valid_obs = [
+        ob for ob in sorted(obligations, key=lambda o: o.id) if ob.remaining_amount_vnd > 0
+    ]
     if not valid_obs:
         return SettlementPlan(
             total_gross_vnd=0,
@@ -70,22 +68,24 @@ def compute_settlement_plan(obligations: list[ObligationInput]) -> SettlementPla
 
     total_gross = sum(ob.remaining_amount_vnd for ob in valid_obs)
 
-    # Net balance per user: positive = net creditor, negative = net debtor
+    # 1. Net balance per user
     net_balance: dict[str, int] = defaultdict(int)
     for ob in valid_obs:
         net_balance[ob.debtor_id] -= ob.remaining_amount_vnd
         net_balance[ob.creditor_id] += ob.remaining_amount_vnd
+    assert sum(net_balance.values()) == 0
 
+    # 2. Sort descending by amount, tie-break ascending by user_id ASCII
     debtors = sorted(
         [(uid, -bal) for uid, bal in net_balance.items() if bal < 0],
-        key=lambda x: x[0],
+        key=lambda x: (-x[1], x[0]),
     )
     creditors = sorted(
         [(uid, bal) for uid, bal in net_balance.items() if bal > 0],
-        key=lambda x: x[0],
+        key=lambda x: (-x[1], x[0]),
     )
 
-    # Greedy matching for minimal transfers
+    # 3. Greedy matching
     raw_transfers: list[tuple[str, str, int]] = []
     d_idx, c_idx = 0, 0
     d_rem = debtors[0][1] if debtors else 0
@@ -106,49 +106,54 @@ def compute_settlement_plan(obligations: list[ObligationInput]) -> SettlementPla
             c_idx += 1
             c_rem = creditors[c_idx][1] if c_idx < len(creditors) else 0
 
-    total_transfer = sum(t[2] for t in raw_transfers)
-    total_netted = total_gross - total_transfer
+    # 4. Two-round source allocation (HD06 §1.2.4)
+    unallocated_source: dict[str, int] = {
+        ob.id: ob.remaining_amount_vnd for ob in valid_obs
+    }
+    transfer_need: list[int] = [t[2] for t in raw_transfers]
+    transfer_allocs: list[dict[str, int]] = [defaultdict(int) for _ in raw_transfers]
 
-    # Distribute total_transfer across obligations to determine reserved_vnd vs netted_vnd.
-    # First prioritize obligations whose debtor is a net debtor (or creditor is net creditor),
-    # then fill remaining transfer capacity deterministically so sum(reserved) == total_transfer.
-    ob_rem_to_reserve = total_transfer
-    reserved_by_ob: dict[str, int] = {ob.id: 0 for ob in valid_obs}
+    def _allocate(t_idx: int, ob: ObligationInput) -> None:
+        need = transfer_need[t_idx]
+        avail = unallocated_source[ob.id]
+        if need <= 0 or avail <= 0:
+            return
+        take = min(need, avail)
+        transfer_allocs[t_idx][ob.id] += take
+        transfer_need[t_idx] -= take
+        unallocated_source[ob.id] -= take
 
-    for ob in valid_obs:
-        if ob_rem_to_reserve == 0:
-            break
-        take = min(ob.remaining_amount_vnd, ob_rem_to_reserve)
-        reserved_by_ob[ob.id] = take
-        ob_rem_to_reserve -= take
+    # Round 1: Direct match (debtor == payer and creditor == payee)
+    for t_idx, (payer_id, payee_id, _) in enumerate(raw_transfers):
+        for ob in valid_obs:
+            if transfer_need[t_idx] == 0:
+                break
+            if ob.debtor_id == payer_id and ob.creditor_id == payee_id:
+                _allocate(t_idx, ob)
 
-    obligation_plans = [
-        ObligationPlan(
-            obligation_id=ob.id,
-            netted_vnd=ob.remaining_amount_vnd - reserved_by_ob[ob.id],
-            reserved_vnd=reserved_by_ob[ob.id],
-        )
-        for ob in valid_obs
-    ]
+    # Round 2: Indirect match (debtor == payer or creditor == payee, then any remaining)
+    for t_idx, (payer_id, payee_id, _) in enumerate(raw_transfers):
+        if transfer_need[t_idx] == 0:
+            continue
+        for ob in valid_obs:
+            if transfer_need[t_idx] == 0:
+                break
+            if ob.debtor_id == payer_id or ob.creditor_id == payee_id:
+                _allocate(t_idx, ob)
+        for ob in valid_obs:
+            if transfer_need[t_idx] == 0:
+                break
+            _allocate(t_idx, ob)
 
-    # Map reserved_by_ob onto raw_transfers so sum(allocs for transfer) == transfer.amount_vnd
-    # and sum(allocs for obligation) == reserved_by_ob[ob.id].
-    ob_queue = [[ob.id, reserved_by_ob[ob.id]] for ob in valid_obs if reserved_by_ob[ob.id] > 0]
-    q_idx = 0
+    assert all(need == 0 for need in transfer_need)
+
     planned_transfers: list[PlannedTransfer] = []
-
-    for payer_id, payee_id, amount in raw_transfers:
-        need = amount
-        allocs: list[PlannedAllocation] = []
-        while need > 0 and q_idx < len(ob_queue):
-            ob_id, avail = ob_queue[q_idx]
-            take = min(need, avail)
-            if take > 0:
-                allocs.append(PlannedAllocation(obligation_id=ob_id, amount_vnd=take))
-                ob_queue[q_idx][1] -= take
-                need -= take
-            if ob_queue[q_idx][1] == 0:
-                q_idx += 1
+    for t_idx, (payer_id, payee_id, amount) in enumerate(raw_transfers):
+        allocs = [
+            PlannedAllocation(obligation_id=ob_id, amount_vnd=amt)
+            for ob_id, amt in sorted(transfer_allocs[t_idx].items())
+            if amt > 0
+        ]
         planned_transfers.append(
             PlannedTransfer(
                 payer_id=payer_id,
@@ -157,6 +162,18 @@ def compute_settlement_plan(obligations: list[ObligationInput]) -> SettlementPla
                 allocations=allocs,
             )
         )
+
+    obligation_plans = [
+        ObligationPlan(
+            obligation_id=ob.id,
+            netted_vnd=unallocated_source[ob.id],
+            reserved_vnd=ob.remaining_amount_vnd - unallocated_source[ob.id],
+        )
+        for ob in valid_obs
+    ]
+
+    total_transfer = sum(t.amount_vnd for t in planned_transfers)
+    total_netted = total_gross - total_transfer
 
     return SettlementPlan(
         total_gross_vnd=total_gross,
