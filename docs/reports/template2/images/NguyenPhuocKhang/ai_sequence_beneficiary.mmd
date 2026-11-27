@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant U as Người dùng
+    participant F as FE2
+    participant A as AI5
+    participant H as Nguồn lịch sử
+    U->>F: Bấm Gợi ý người hưởng
+    F->>A: Tên, namespace, nhóm, ID cho phép
+    opt Đầu vào đủ
+        A->>H: load(namespace, groupId)
+        Note over A,H: In-memory dùng để thử<br/>Chờ DP nối dữ liệu thật
+        H-->>A: Dòng được phép đọc
+        Note over A: Lọc CONFIRMED, nhóm, tên, ID<br/>Đếm hóa đơn, hòa điểm theo ID
+    end
+    A-->>F: Gợi ý kèm lý do hoặc null
+    alt Có gợi ý còn hiệu lực
+        F-->>U: Hiện tổ hợp và lý do
+        opt Người dùng bấm Dùng gợi ý
+            U->>F: Dùng gợi ý
+            F->>F: Thay lựa chọn trong hộp thoại
+            U->>F: Lưu món
+        end
+    else Không có kết quả
+        F-->>U: Có thể chọn người hưởng bằng tay
+    end

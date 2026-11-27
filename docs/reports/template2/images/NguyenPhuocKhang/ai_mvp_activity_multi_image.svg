@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="639" viewBox="0 0 760 639" role="img" aria-labelledby="title desc">
+  <title id="title">Bổ sung ảnh cho một nháp — Đề xuất MVP, chưa triển khai</title>
+  <desc id="desc">Kiểm trùng tệp trong nháp, lấy OCR từ bộ nhớ đệm hoặc nhận dạng, rà thứ tự và vùng chồng lấn, rồi tách dòng, sửa và áp dụng có xác nhận.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#486176"/>
+    </marker>
+    <style>
+      text { font: 17px Arial, sans-serif; fill: #142b40; }
+      .title { font-weight: bold; }
+      .caption { font-size: 15px; font-weight: bold; letter-spacing: .5px; }
+      .small { font-size: 15px; }
+      .label { font-size: 15px; fill: #324b61; }
+      .action { fill: #edf4ff; stroke: #345f90; stroke-width: 1.5; }
+      .decision { fill: #fff5df; stroke: #865c1a; stroke-width: 1.5; }
+      .neutral { fill: #f4f6f8; stroke: #728698; stroke-width: 1.4; }
+      .arrow { fill: none; stroke: #486176; stroke-width: 1.6; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="760" height="639" fill="#fff"/>
+  <text x="380" y="27" text-anchor="middle" class="caption">ĐỀ XUẤT MVP — CHƯA TRIỂN KHAI</text>
+
+  <g class="arrow">
+    <path d="M380 112V127"/>
+    <path d="M253 82H208"/>
+    <path d="M277 172H118V240"/>
+    <path d="M380 215V234"/>
+    <path d="M380 320V348"/>
+    <path d="M499 277H606V348"/>
+    <path d="M118 297V464H207"/>
+    <path d="M380 398V429"/>
+    <path d="M606 398V410H485V429"/>
+    <path d="M553 466H731V82H507"/>
+    <path d="M380 503V521H137V549"/>
+    <path d="M248 584H282"/>
+    <path d="M438 584H473"/>
+  </g>
+
+  <g class="labels">
+    <text x="216" y="73" class="label">Hủy</text>
+    <text x="216" y="163" class="label">Có</text>
+    <text x="390" y="231" class="label">Chưa có</text>
+    <text x="390" y="339" class="label">Có</text>
+    <text x="590" y="268" text-anchor="end" class="label">Thiếu / hết hạn</text>
+    <text x="720" y="457" text-anchor="end" class="label">Bổ sung ảnh</text>
+    <text x="257" y="515" class="label">Chốt ảnh và thứ tự</text>
+  </g>
+
+  <g text-anchor="middle">
+    <rect x="253" y="52" width="254" height="60" rx="11" class="action"/>
+    <text x="380" y="77" class="title">Một nháp hóa đơn</text>
+    <text x="380" y="98">Chọn ảnh đầu hoặc bổ sung ảnh</text>
+
+    <rect x="25" y="54" width="183" height="57" rx="11" class="neutral"/>
+    <text x="116" y="78" class="title">Hủy bổ sung</text>
+    <text x="116" y="99" class="small">Giữ dữ liệu nháp trước đó</text>
+
+    <path d="M380 127 483 172 380 215 277 172Z" class="decision"/>
+    <text x="380" y="167" class="title">Cùng hash</text>
+    <text x="380" y="188">trong nháp?</text>
+
+    <rect x="30" y="240" width="176" height="57" rx="8" class="neutral"/>
+    <text x="118" y="275">Giữ ảnh đã có</text>
+
+    <path d="M380 234 499 277 380 320 261 277Z" class="decision"/>
+    <text x="380" y="273" class="title">Có kết quả OCR</text>
+    <text x="380" y="294">còn hạn?</text>
+
+    <rect x="285" y="348" width="190" height="50" rx="8" class="neutral"/>
+    <text x="380" y="379">Dùng OCR đã lưu</text>
+
+    <rect x="512" y="348" width="188" height="50" rx="8" class="neutral"/>
+    <text x="606" y="379">Nhận dạng ảnh</text>
+
+    <rect x="207" y="429" width="346" height="74" rx="8" class="action"/>
+    <text x="380" y="458" class="title">Gợi ý thứ tự và vùng chồng lấn</text>
+    <text x="380" y="482">Người dùng rà và chọn ảnh nguồn</text>
+
+    <rect x="26" y="549" width="222" height="70" rx="8" class="action"/>
+    <text x="137" y="578" class="title">Tổng hợp, tách dòng</text>
+    <text x="137" y="601">Đối chiếu tổng in</text>
+
+    <rect x="282" y="549" width="156" height="70" rx="8" class="action"/>
+    <text x="360" y="589">Rà và sửa dòng</text>
+
+    <rect x="473" y="549" width="257" height="70" rx="11" class="action"/>
+    <text x="601" y="578" class="title">Áp dụng có xác nhận</text>
+    <text x="601" y="601" class="small">Đối chiếu phần đã áp dụng</text>
+  </g>
+</svg>
