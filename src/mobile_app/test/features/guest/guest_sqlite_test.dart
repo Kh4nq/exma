@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:exma_mobile/core/domain/vi_text_normalizer.dart';
-import 'package:exma_mobile/core/network/api_error.dart';
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
 import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
