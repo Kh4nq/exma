@@ -60,6 +60,7 @@ class RemoteNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> unregisterFcmToken(String fcmToken) async {
-    await _client.delete('/devices/fcm-token?fcm_token=$fcmToken');
+    final encoded = Uri.encodeQueryComponent(fcmToken);
+    await _client.delete('/devices/fcm-token?fcm_token=$encoded');
   }
 }

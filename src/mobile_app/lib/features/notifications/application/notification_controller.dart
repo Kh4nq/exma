@@ -99,10 +99,15 @@ class NotificationController extends StateNotifier<NotificationsState> {
     try {
       await _repo.markRead(notificationId);
       state = state.copyWith(
-        items: [
-          for (final item in state.items)
-            if (item.id == notificationId) item.copyWith(isRead: true) else item,
-        ],
+        items: state.unreadOnly
+            ? state.items.where((item) => item.id != notificationId).toList()
+            : [
+                for (final item in state.items)
+                  if (item.id == notificationId)
+                    item.copyWith(isRead: true)
+                  else
+                    item,
+              ],
       );
     } on ApiError {
       // Non-fatal: keep UI responsive.
@@ -113,7 +118,9 @@ class NotificationController extends StateNotifier<NotificationsState> {
     try {
       await _repo.markAllRead();
       state = state.copyWith(
-        items: [for (final item in state.items) item.copyWith(isRead: true)],
+        items: state.unreadOnly
+            ? const []
+            : [for (final item in state.items) item.copyWith(isRead: true)],
       );
     } on ApiError catch (e) {
       state = state.copyWith(errorMessage: e.message);

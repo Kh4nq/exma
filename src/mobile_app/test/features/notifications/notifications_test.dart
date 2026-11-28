@@ -7,7 +7,6 @@ import 'package:exma_mobile/core/network/api_client.dart';
 import 'package:exma_mobile/core/network/api_error.dart';
 import 'package:exma_mobile/core/network/api_response.dart';
 import 'package:exma_mobile/core/network/network_providers.dart';
-import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
 import 'package:exma_mobile/features/notifications/data/remote_notification_repository.dart';
@@ -194,6 +193,40 @@ void main() {
 
     await ctrl.syncFcmToken();
     expect(client.calls, contains('POST /devices/fcm-token'));
+
+    // Unread-only filter removes items when marked all read
+    await ctrl.loadNotifications(unreadOnly: true);
+    client.handlers['POST /notifications/read-all'] = () async => _ok({'ok': true});
+    await ctrl.markAllAsRead();
+    expect(c.read(notificationControllerProvider).items, isEmpty);
+  });
+
+  test('NotificationController blocks guestOffline & maps target routes',
+      () async {
+    final c = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(client),
+      billSessionProvider.overrideWithValue(
+        const SessionState(mode: AppMode.guestOffline, userId: 'guest_0001'),
+      ),
+      pushMessagingGatewayProvider.overrideWithValue(
+        _FakePushGateway(granted: false, token: null),
+      ),
+    ]);
+    addTearDown(c.dispose);
+
+    final ctrl = c.read(notificationControllerProvider.notifier);
+    await ctrl.syncFcmToken();
+    expect(client.calls, isEmpty);
+
+    final item = NotificationItemDto.fromJson(
+      _notifJson('n2', isRead: true, resourceType: 'SETTLEMENT_BATCH', resourceId: 'sb1'),
+    );
+    expect(await ctrl.resolveAndOpen(item), isNull);
+    expect(
+      resolveNotificationTargetRoute('TRANSFER', 't1')?.path,
+      '/transfers/t1',
+    );
+    expect(resolveNotificationTargetRoute('UNKNOWN', 'x'), isNull);
   });
 
   testWidgets('NotificationsScreen renders items and blocks revoked target',
