@@ -7,15 +7,15 @@ title: Git commit history
 
 - **Đồ án:** ExMa — Personal and Collaborative Expense Management System.
 - **Đợt báo cáo:** Template 2.
-- **Thời điểm tạo:** 28/11/2026 21:04:54 UTC+07:00.
-- **Branch đang làm việc:** `docs/24120219-rp1-final`.
-- **HEAD tại thời điểm thống kê:** `0eae21f8cc33cab1600811b2361ed4bed505f3db`.
+- **Thời điểm tạo:** 28/11/2026 23:36:38 UTC+07:00.
+- **Branch đang làm việc:** `main`.
+- **HEAD tại thời điểm thống kê:** `7919e42189e8a68a33822350a2b81f1e81aa1ad1`.
 - **Đã cập nhật refs từ GitHub:** chạy thành công `git -c credential.interactive=never fetch --all` trước khi lấy lịch sử.
-- **Mốc `origin/main` tại thời điểm thống kê:** `8ddd13dbeebfb7e458ea1a433b4a9caf43ef02df`; commit mới nhất có ngày tác giả `2026-11-28T18:46:41+07:00`.
-- **Số commit trên `origin/main`:** 103, gồm 85 commit không phải merge và 18 commit merge. Đây là phạm vi dùng để đối chiếu đóng góp đã tích hợp.
-- **Tổng số commit duy nhất của toàn bộ refs (`--all`):** 108. Phạm vi này bao gồm branch local, remote-tracking refs và `refs/stash`; lịch sử có cả Template 0 và Template 1.
+- **Mốc `origin/main` tại thời điểm thống kê:** `7919e42189e8a68a33822350a2b81f1e81aa1ad1`; commit mới nhất có ngày tác giả `2026-11-28T23:32:20+07:00`.
+- **Số commit trên `origin/main`:** 105, gồm 87 commit không phải merge và 18 commit merge. Đây là phạm vi dùng để đối chiếu đóng góp đã tích hợp.
+- **Tổng số commit duy nhất của toàn bộ refs (`--all`):** 110. Phạm vi này bao gồm branch local, remote-tracking refs và `refs/stash`; lịch sử có cả Template 0 và Template 1.
 - **Mốc đối chiếu Template 1:** bản `docs/git_history/template1/submission/commit-history.md`, lập ngày 14/11/2026, ghi nhận 44 commit với `--all` và 42 commit trên `origin/main` tại `602ebfba10273a513053fc04c643b7fc71cef947`.
-- **Phần tăng thêm so với snapshot Template 1:** 64 commit trong `--all`, gồm 61 commit đã vào `origin/main` và 3 commit thuộc bản lưu tạm local. Bảng 2.2 chỉ thống kê 61 commit đã tích hợp này; cách xác định dựa trên hash, không cắt theo ngày.
+- **Phần tăng thêm so với snapshot Template 1:** 66 commit trong `--all`, gồm 63 commit đã vào `origin/main` và 3 commit thuộc bản lưu tạm local. Bảng 2.2 chỉ thống kê 63 commit đã tích hợp này; cách xác định dựa trên hash, không cắt theo ngày.
 
 **Quy tắc đếm:** mỗi hash chỉ tính một lần dù xuất hiện trên nhiều nhánh. Commit merge được tách riêng; các đối tượng do `git stash` tạo không tính vào bảng đóng góp đã tích hợp. Tài liệu này là ảnh chụp lịch sử tại mốc trên; các thay đổi chưa commit và bản báo cáo đang soạn không được tính.
 
@@ -28,12 +28,12 @@ Nguồn: `git shortlog -sne --all`. Giữ cách gộp tên của Huy như Templa
 | Git author (tên và email trong commit) | Số commit |
 | :--- | ---: |
 | Kh4nq &lt;nguyentuvt3112@gmail.com&gt; | 25 |
-| Wuandring / Nguyễn Lê Minh Quân &lt;24120219@student.hcmus.edu.vn; leminhquan0301@gmail.com&gt; | 41 |
+| Wuandring / Nguyễn Lê Minh Quân &lt;24120219@student.hcmus.edu.vn; leminhquan0301@gmail.com&gt; | 42 |
 | Nguyễn Quốc Huy / Quii29 &lt;24120063@student.hcmus.edu.vn&gt; | 29 |
-| TruongVox656 &lt;tvo56140@gmail.com&gt; | 13 |
-| **Tổng cộng** | **108** |
+| TruongVox656 &lt;tvo56140@gmail.com&gt; | 14 |
+| **Tổng cộng** | **110** |
 
-Đối chiếu cùng phạm vi `--all`: Template 0 ghi nhận **23 commit**, Template 1 ghi nhận **44 commit**, snapshot Template 2 hiện tại ghi nhận **108 commit**. Đây là số lũy kế, không phải số commit riêng của từng đợt. Trong 108 commit hiện tại, có **3 commit lưu tạm** và **2 commit trên nhánh chưa thuộc `origin/main`**.
+Đối chiếu cùng phạm vi `--all`: Template 0 ghi nhận **23 commit**, Template 1 ghi nhận **44 commit**, snapshot Template 2 hiện tại ghi nhận **110 commit**. Đây là số lũy kế, không phải số commit riêng của từng đợt. Trong 110 commit hiện tại, có **3 commit lưu tạm** và **2 commit trên nhánh chưa thuộc `origin/main`**.
 
 ## 2.2. Đóng góp đã tích hợp và phần tăng thêm sau Template 1
 
@@ -42,10 +42,10 @@ Phạm vi lũy kế là toàn bộ commit đi tới được từ mốc `origin/
 | Thành viên / MSSV | Lũy kế trên `origin/main` | Mới: không merge | Mới: merge | Tổng mới |
 | :--- | ---: | ---: | ---: | ---: |
 | Nguyễn Phước Khang (24120189) | 24 | 7 | 1 | 8 |
-| Nguyễn Lê Minh Quân (24120219) | 37 | 12 | 13 | 25 |
+| Nguyễn Lê Minh Quân (24120219) | 38 | 13 | 13 | 26 |
 | Nguyễn Quốc Huy (24120063) | 29 | 17 | 1 | 18 |
-| Võ Đình Trường (24120234) | 13 | 10 | 0 | 10 |
-| **Tổng cộng** | **103** | **46** | **15** | **61** |
+| Võ Đình Trường (24120234) | 14 | 11 | 0 | 11 |
+| **Tổng cộng** | **105** | **48** | **15** | **63** |
 
 **Diễn giải số lượng:** cột “Mới: không merge” thể hiện các commit thay đổi mã nguồn, kiểm thử, cấu hình hoặc tài liệu; cột “Mới: merge” thể hiện commit tích hợp nhánh/PR. Số commit là minh chứng hoạt động Git, không tự quy đổi thành tỷ lệ đóng góp hay số tính năng hoàn thành. Phần tăng thêm còn bao gồm commit chốt tài liệu của đợt trước sau lúc lấy snapshot; cần đọc nội dung commit ở mục 3 để đối chiếu công việc cụ thể.
 
@@ -54,14 +54,14 @@ Phạm vi lũy kế là toàn bộ commit đi tới được từ mốc `origin/
 ```powershell
 $baselineText = Get-Content -Raw -Encoding UTF8 docs/git_history/template1/submission/commit-history.md
 $baselineHashes = @([regex]::Matches($baselineText, '(?m)^[|*\\ /]*commit ([0-9a-f]{40})\r?$') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-$mainSnapshot = '8ddd13dbeebfb7e458ea1a433b4a9caf43ef02df'
+$mainSnapshot = '7919e42189e8a68a33822350a2b81f1e81aa1ad1'
 $baselineHashes.Count
 git rev-list --count $mainSnapshot --not $baselineHashes
 git shortlog -sne --no-merges $mainSnapshot --not $baselineHashes
 git shortlog -sne --merges $mainSnapshot --not $baselineHashes
 ```
 
-Kết quả hai lệnh đếm đầu lần lượt là **44** và **61**. Hai lệnh `shortlog` giữ nguyên từng tên/email, vì vậy cần gộp identity như mục 2.3 khi đối chiếu bảng thành viên.
+Kết quả hai lệnh đếm đầu lần lượt là **44** và **63**. Hai lệnh `shortlog` giữ nguyên từng tên/email, vì vậy cần gộp identity như mục 2.3 khi đối chiếu bảng thành viên.
 
 ## 2.3. Đối chiếu Git identity và các commit ngoài `origin/main`
 
@@ -69,16 +69,16 @@ Bảng chi tiết tương ứng với đầu ra `git shortlog -sne --all`, trư�
 
 | Tên Git author | Email | Số commit |
 | :--- | :--- | ---: |
-| Wuandring | leminhquan0301@gmail.com | 28 |
+| Wuandring | leminhquan0301@gmail.com | 29 |
 | Kh4nq | nguyentuvt3112@gmail.com | 25 |
 | Quii29 | 24120063@student.hcmus.edu.vn | 25 |
-| TruongVox656 | tvo56140@gmail.com | 13 |
+| TruongVox656 | tvo56140@gmail.com | 14 |
 | Nguyễn Lê Minh Quân | 24120219@student.hcmus.edu.vn | 7 |
 | Nguyễn Lê Minh Quân | leminhquan0301@gmail.com | 6 |
 | Nguyễn Quốc Huy | 24120063@student.hcmus.edu.vn | 4 |
-| **Tổng cộng** | | **108** |
+| **Tổng cộng** | | **110** |
 
-Đối chiếu `git rev-list --count --branches --remotes` có **105 commit**. Chênh lệch giữa `--all` (108) và các nhánh (105) là **3 commit** do `git stash` tạo. Toàn bộ **5 commit ngoài `origin/main`** được liệt kê dưới đây để giải thích chênh lệch số lượng:
+Đối chiếu `git rev-list --count --branches --remotes` có **107 commit**. Chênh lệch giữa `--all` (110) và các nhánh (107) là **3 commit** do `git stash` tạo. Toàn bộ **5 commit ngoài `origin/main`** được liệt kê dưới đây để giải thích chênh lệch số lượng:
 
 | Hash | Git author | Loại / nội dung | Cách tính |
 | :--- | :--- | :--- | :--- |
@@ -99,6 +99,26 @@ git log --graph --all --stat
 Dữ liệu dưới đây được lấy từ đúng lệnh trên, không thêm tùy chọn; chỉ loại khoảng trắng cuối dòng khi lưu Markdown. Commit xuất hiện trong lịch sử không đồng nghĩa đã được merge vào `main`. Do có `refs/stash`, đầu ra cũng chứa các commit lưu tạm đã giải thích tại mục 2.3.
 
 ```text
+* commit 7919e42189e8a68a33822350a2b81f1e81aa1ad1
+| Author: TruongVox656 <tvo56140@gmail.com>
+| Date:   Sat Nov 28 23:32:20 2026 +0700
+|
+|     [Vo Dinh Truong - 24120234] docs: fix ai_logs template2
+|
+|  .../template2/submission/ai_usage_report.md       |  32 ++++++++++++++------
+|  .../template2/submission/ai_usage_report.pdf      | Bin 489070 -> 496345 bytes
+|  2 files changed, 22 insertions(+), 10 deletions(-)
+|
+* commit 1ded33beae89bda51c1737c28756dbf3bed4b10e
+| Author: Wuandring <leminhquan0301@gmail.com>
+| Date:   Sat Nov 28 21:11:17 2026 +0700
+|
+|     [Nguyen Le Minh Quan - 24120219] docs(template2): add Git commit history and submission PDF
+|
+|  .../template2/submission/commit-history.md        | 1953 +++++++++++++++++++
+|  .../template2/submission/commit-history.pdf       |  Bin 0 -> 420941 bytes
+|  2 files changed, 1953 insertions(+)
+|
 * commit 8ddd13dbeebfb7e458ea1a433b4a9caf43ef02df
 | Author: Kh4nq <nguyentuvt3112@gmail.com>
 | Date:   Sat Nov 28 18:46:41 2026 +0700
