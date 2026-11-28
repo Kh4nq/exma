@@ -24,12 +24,12 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 
 | MSSV | Họ và tên | Số phiên ghi log |
 | :--- | :--- | ---: |
-| 24120063 | Nguyễn Quốc Huy | 6 |
+| 24120063 | Nguyễn Quốc Huy | 7 |
 | 24120189 | Nguyễn Phước Khang | 5 |
 | 24120219 | Nguyễn Lê Minh Quân | 20 |
 | 24120234 | Võ Đình Trường | 13 |
 
-**Tổng cộng: 44 phiên sử dụng AI được ghi nhận từ nhật ký nguồn của 4 thành viên.**
+**Tổng cộng: 45 phiên sử dụng AI được ghi nhận từ nhật ký nguồn của 4 thành viên.**
 
 # 2. Nhật ký sử dụng AI theo thành viên
 
@@ -42,7 +42,7 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 
 ## 2.1. Nguyễn Quốc Huy — 24120063
 
-**Ngày cập nhật nhật ký cá nhân:** 27/11/2026
+**Ngày cập nhật nhật ký cá nhân:** 28/11/2026
 
 ### Phiên 01 — Antigravity IDE (Gemini 4 Neon, Low), Linux
 
@@ -66,7 +66,18 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 | **Nội dung AI tạo** | - Sinh mã `DP1` (`env.dart`, `session_state.dart`, `local_bill_image_store.dart`, `search_stats_repository.dart`, `offline_banner.dart`, cập nhật `router.dart` & `bill_providers.dart`) và `DP2` (`api_client.dart`, `dio_api_client.dart`, `network_providers.dart`).<br>- Sinh unit test `dio_api_client_test.dart` và `router_guard_test.dart`.<br>- Bổ sung sau khi rà soát: giải mã lỗi JSON cho `getBytes`, hỗ trợ `field_errors` dạng `List`, kiểm tra envelope `data`+`meta`, và route `/bills/:id/cancel`. |
 | **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | - Tự chạy `flutter pub get` trên máy để kiểm tra phân giải gói `dio`.<br>- Chủ động đặt câu hỏi phản biện để kiểm chứng rằng `SessionState` đặt đúng ở `core/session/` và `NetworkUncertainException` khớp trực tiếp luồng timeout/`Idempotency-Key` của FE.<br>- Yêu cầu rà soát lại theo hợp đồng, giúp phát hiện và bổ sung các edge case (`getBytes`, `field_errors`, `/bills/:id/cancel`). |
 
-### Phiên 03 — Antigravity IDE (Gemini 4 Neon, Low), Linux
+### Phiên 03 — Antigravity IDE (Gemini 4 Neon, Low → Medium), Linux
+
+| Trường thông tin | Nội dung |
+| :--- | :--- |
+| **Công cụ, phiên bản, nền tảng** | Antigravity IDE (Gemini 4 Neon, Low → Medium), Linux |
+| **Thời gian truy cập** | 25/11/2026 22:54 – 23:20 |
+| **Câu prompt** | "Khoan đẩy code, hãy thêm GitHub Actions CI (`DP7`) tối ưu cho free-tier. Sửa các điểm sau: bỏ top-level `paths:` tránh treo required check, thêm `pull-requests: read`, bảo vệ `cd src/backend`, không nuốt lỗi `ruff`/`pytest`, chỉ hủy run trùng trên PR, thêm gate job `CI Success` và rút gọn bằng `if:` trực tiếp." |
+| **Mục đích sử dụng** | Tự động hóa kiểm tra `flutter analyze`, `flutter test` và sẵn sàng chạy `ruff`/`pytest` cho backend. |
+| **Nội dung AI tạo** | - Sinh `.github/workflows/ci.yml` dùng `dorny/paths-filter@v3`, tách `flutter` (pin `'3.47.x'`) và `backend`, thêm gate job `CI Success`.<br>- Sửa lỗi `unnecessary_import` ở `router.dart` sau khi CI chạy thật. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | - Chủ động dừng đẩy code `DP1`/`DP2` để bổ sung CI trước khi mở PR.<br>- Tự đưa ra bộ tiêu chí rà soát CI và đề xuất rút gọn bước `ci-success` bằng `if: contains(needs.*.result, 'failure') \|\| contains(needs.*.result, 'cancelled')` với `run: exit 1`.<br>- Theo dõi kết quả CI thực tế trên GitHub PR, phát hiện lỗi `flutter analyze` và yêu cầu sửa dứt điểm (`c2d8813`, `c36f589`). |
+
+### Phiên 04 — Antigravity IDE (Gemini 4 Neon, Low), Linux
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
@@ -77,7 +88,7 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 | **Nội dung AI tạo** | - Phân tích diff 5 file (`HD03.md`, `bill_providers.dart`, `remote_bill_repository.dart`, `remote_bill_repository_test.dart`, `remote-bill-repository-plan.md`) và đối chiếu 9 phương thức `BillRepository` cùng 44 test. |
 | **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Chủ động kiểm tra kỹ mã nguồn PR của thành viên nhóm trước khi duyệt và merge PR #6 trên GitHub (`f7ff315`), đảm bảo không xung đột với `DP2`–`DP4`. |
 
-### Phiên 04 — Antigravity IDE (Gemini 4 Neon, Medium), Linux
+### Phiên 05 — Antigravity IDE (Gemini 4 Neon, Medium), Linux
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
@@ -88,7 +99,7 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 | **Nội dung AI tạo** | - Sinh `SecureTokenStore`, `auth_models.dart`, `auth_repository.dart`, `remote_auth_repository.dart`, `auth_controller.dart`, 5 màn hình Auth nối `router.dart` và `auth_flow_test.dart`.<br>- Ở lượt rà soát tiếp theo, chuyển mặc định `tokenStoreProvider` sang `SecureTokenStore`, invalidate đủ `billListProvider` + `billDetailProvider` khi logout, neo bộ đếm OTP theo `DateTime.now()`, và thêm test validation + `OTP_MAX_ATTEMPTS`. |
 | **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | - Yêu cầu chạy kiểm chứng trực tiếp trên máy (`flutter pub get`, `flutter analyze`, `flutter test`: 99/99 test pass, 0 error/warning).<br>- Chủ động yêu cầu rà soát đối chiếu lại với hợp đồng trước khi chốt, qua đó phát hiện và sửa cấu hình `SecureTokenStore` mặc định cũng như độ chính xác bộ đếm OTP (`25d9653`). |
 
-### Phiên 05 — Antigravity IDE (Gemini 4 Neon, Low), Linux
+### Phiên 06 — Antigravity IDE (Gemini 4 Neon, Low), Linux
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
@@ -99,7 +110,7 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 | **Nội dung AI tạo** | - Sinh `vi_text_normalizer.dart`, `exma_local_db.dart`, `storage_providers.dart`, `guest_bill_repository.dart`, `guest_search_stats_repository.dart`, nối `guestBillRepositoryProvider` vào `bill_providers.dart` và viết `guest_sqlite_test.dart`.<br>- Sửa `CancelPreviewDto`, cập nhật `remote_bill_repository_test.dart`, bổ sung kiểm tra `422 VALIDATION_ERROR` cho `searchItems`, và gỡ import thừa trong `guest_sqlite_test.dart`. |
 | **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | - Tự yêu cầu rà soát lại `DP4` theo `HD07`, bổ sung kiểm tra `422 VALIDATION_ERROR` cho khoảng ngày/giá trong `searchItems`.<br>- Kiểm chứng toàn bộ bộ test (`flutter test`: 103/103 pass).<br>- Chủ động kiểm tra khả năng chạy thử trên Android, yêu cầu tạo runner Android cục bộ và giữ untracked qua `.git/info/exclude`.<br>- Theo dõi CI trên GitHub PR, phát hiện lỗi `flutter analyze` (`unnecessary_import`) và yêu cầu sửa dứt điểm (`c7bdf8a`..`5d0bce0`). |
 
-### Phiên 06 — Antigravity IDE (Gemini 4 Neon, Low → Medium), Linux
+### Phiên 07 — Antigravity IDE (Gemini 4 Neon, Low → Medium), Linux
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
@@ -112,9 +123,10 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 
 ### Minh chứng & Nguồn đối chiếu
 
-- [Minh chứng 1: Tóm tắt triển khai DP1, DP2 & DP7 CI](../evidence/NguyenQuocHuy/dp1_dp2_ci_summary.md) (Commits `c2d8813`, `c36f589`; Merge PR #6 `f7ff315`)
-- [Minh chứng 2: Tóm tắt triển khai DP3 Auth & OTP 6 số](../evidence/NguyenQuocHuy/dp3_auth_summary.md) (Commit `25d9653`)
-- [Minh chứng 3: Tóm tắt triển khai DP4 SQLite Khách offline & Cache](../evidence/NguyenQuocHuy/dp4_sqlite_summary.md) (Commits `fecf520`, `cc53585`)
+- [Minh chứng 1: Tóm tắt triển khai DP1, DP2 & DP7 CI](<../evidence/NguyenQuocHuy/dp1_dp2_ci_summary.md>) (Commits `c2d8813`, `c36f589`; Merge PR #6 `f7ff315`)
+- [Minh chứng 2: Tóm tắt triển khai DP3 Auth & OTP 6 số](<../evidence/NguyenQuocHuy/dp3_auth_summary.md>) (Commit `25d9653`)
+- [Minh chứng 3: Tóm tắt triển khai DP4 SQLite Khách offline & Cache](<../evidence/NguyenQuocHuy/dp4_sqlite_summary.md>) (Commits `c7bdf8a`, `b197aad`, `7a6ec84`, `5d0bce0`)
+- [Minh chứng 4: Tóm tắt triển khai DP5 Thông báo, FCM & Sửa lỗi rà soát chéo](<../evidence/NguyenQuocHuy/dp5_notifications_summary.md>) (Commits `faa1a2e`, `7f71ce5`, `f69b111`, `c447315`, `169d7e2`, `c2333dc`)
 
 ---
 
