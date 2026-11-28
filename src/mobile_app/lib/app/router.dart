@@ -12,6 +12,7 @@ import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
 import '../features/bills/presentation/bill_trash_screen.dart';
 import '../features/bills/presentation/bill_vault_screen.dart';
+import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
 
 const _authRoutes = {'/login', '/register', '/verify-otp'};
@@ -197,8 +198,7 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/notifications',
-          builder: (_, __) =>
-              _placeholderScreen('Thông báo', 'Danh sách thông báo (DP5).'),
+          builder: (_, __) => const NotificationsScreen(),
         ),
       ],
     );

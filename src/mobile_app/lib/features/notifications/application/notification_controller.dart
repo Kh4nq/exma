@@ -1,0 +1,194 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/network/network_providers.dart';
+import '../../bills/application/bill_providers.dart';
+import '../data/remote_notification_repository.dart';
+import '../domain/notification_models.dart';
+import '../domain/notification_repository.dart';
+import '../domain/push_messaging_gateway.dart';
+
+class NotificationsState {
+  final List<NotificationItemDto> items;
+  final bool isLoading;
+  final bool unreadOnly;
+  final String? errorMessage;
+  final String? navigationBlockedMessage;
+
+  const NotificationsState({
+    this.items = const [],
+    this.isLoading = false,
+    this.unreadOnly = false,
+    this.errorMessage,
+    this.navigationBlockedMessage,
+  });
+
+  int get unreadCount => items.where((n) => !n.isRead).length;
+
+  NotificationsState copyWith({
+    List<NotificationItemDto>? items,
+    bool? isLoading,
+    bool? unreadOnly,
+    String? errorMessage,
+    bool clearError = false,
+    String? navigationBlockedMessage,
+    bool clearBlocked = false,
+  }) =>
+      NotificationsState(
+        items: items ?? this.items,
+        isLoading: isLoading ?? this.isLoading,
+        unreadOnly: unreadOnly ?? this.unreadOnly,
+        errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+        navigationBlockedMessage: clearBlocked
+            ? null
+            : (navigationBlockedMessage ?? this.navigationBlockedMessage),
+      );
+}
+
+final pushMessagingGatewayProvider = Provider<PushMessagingGateway>(
+  (ref) => const NoopPushMessagingGateway(),
+);
+
+final notificationRepositoryProvider = Provider<NotificationRepository>(
+  (ref) => RemoteNotificationRepository(ref.watch(apiClientProvider)),
+);
+
+final notificationControllerProvider =
+    StateNotifierProvider<NotificationController, NotificationsState>(
+  (ref) => NotificationController(ref),
+);
+
+final unreadNotificationCountProvider = Provider<int>(
+  (ref) => ref.watch(notificationControllerProvider).unreadCount,
+);
+
+/// Manages notification list, mark-as-read, FCM token sync, and
+/// permission/status-checked deep linking (FR-040, FR-041, DP5).
+class NotificationController extends StateNotifier<NotificationsState> {
+  final Ref _ref;
+
+  NotificationController(this._ref) : super(const NotificationsState());
+
+  NotificationRepository get _repo => _ref.read(notificationRepositoryProvider);
+  ApiClient get _client => _ref.read(apiClientProvider);
+  PushMessagingGateway get _push => _ref.read(pushMessagingGatewayProvider);
+
+  Future<void> loadNotifications({bool? unreadOnly}) async {
+    final filterUnread = unreadOnly ?? state.unreadOnly;
+    state = state.copyWith(
+      isLoading: true,
+      unreadOnly: filterUnread,
+      clearError: true,
+      clearBlocked: true,
+    );
+    try {
+      final page = await _repo.listNotifications(unreadOnly: filterUnread);
+      state = state.copyWith(isLoading: false, items: page.items);
+    } on ApiError catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.message);
+    } catch (_) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Không thể tải danh sách thông báo.',
+      );
+    }
+  }
+
+  /// Marks a single notification read (`is_read = true`); never alters business state.
+  Future<void> markAsRead(String notificationId) async {
+    try {
+      await _repo.markRead(notificationId);
+      state = state.copyWith(
+        items: state.unreadOnly
+            ? state.items.where((item) => item.id != notificationId).toList()
+            : [
+                for (final item in state.items)
+                  if (item.id == notificationId)
+                    item.copyWith(isRead: true)
+                  else
+                    item,
+              ],
+      );
+    } on ApiError {
+      // Non-fatal: keep UI responsive.
+    }
+  }
+
+  Future<void> markAllAsRead() async {
+    try {
+      await _repo.markAllRead();
+      state = state.copyWith(
+        items: state.unreadOnly
+            ? const []
+            : [for (final item in state.items) item.copyWith(isRead: true)],
+      );
+    } on ApiError catch (e) {
+      state = state.copyWith(errorMessage: e.message);
+    }
+  }
+
+  /// Marks read, verifies authenticated session & target resource access,
+  /// and returns the safe in-app route (or null if blocked/stale).
+  Future<String?> resolveAndOpen(NotificationItemDto item) async {
+    state = state.copyWith(clearBlocked: true);
+    if (!item.isRead) {
+      await markAsRead(item.id);
+    }
+
+    final session = _ref.read(billSessionProvider);
+    if (!session.isAuthenticated) {
+      state = state.copyWith(
+        navigationBlockedMessage:
+            'Vui lòng đăng nhập tài khoản để mở chi tiết thông báo.',
+      );
+      return null;
+    }
+
+    final target =
+        resolveNotificationTargetRoute(item.resourceType, item.resourceId);
+    if (target == null) {
+      state = state.copyWith(
+        navigationBlockedMessage: 'Không xác định được đích điều hướng.',
+      );
+      return null;
+    }
+
+    if (target.verificationEndpoint != null) {
+      try {
+        await _client.get(target.verificationEndpoint!);
+      } on ApiError catch (e) {
+        final msg = (e.statusCode == 403 || e.statusCode == 404)
+            ? 'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.'
+            : e.message;
+        state = state.copyWith(navigationBlockedMessage: msg);
+        return null;
+      } on NetworkUncertainException {
+        state = state.copyWith(
+          navigationBlockedMessage:
+              'Không thể kiểm tra quyền truy cập lúc này. Vui lòng thử lại.',
+        );
+        return null;
+      }
+    }
+
+    return target.path;
+  }
+
+  Future<void> syncFcmToken() async {
+    final granted = await _push.requestPermission();
+    if (!granted) return;
+    final token = await _push.getToken();
+    if (token == null || token.isEmpty) return;
+    await _repo.registerFcmToken(fcmToken: token);
+  }
+
+  Future<void> clearFcmToken() async {
+    final token = await _push.getToken();
+    if (token == null || token.isEmpty) return;
+    try {
+      await _repo.unregisterFcmToken(token);
+    } on ApiError {
+      // Best-effort on logout.
+    }
+  }
+}
