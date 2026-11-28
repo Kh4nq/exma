@@ -20,9 +20,9 @@ td:first-child { overflow-wrap: normal; word-break: normal; min-width: 54pt; }
 
 # ExMa – Expense Management
 
-Bản **RP1 của Nguyễn Quốc Huy (24120063), vai DP (Điều phối & Flutter hỗ trợ)**, lập ngày 27/11/2026. Phần DP mô tả sâu kiến trúc tổng thể (Cây phân rã dọc, C4 Level 1–2, Design Patterns, Triển khai & CI), tầng nền tảng Flutter (`DP1`–`DP4`: cấu hình môi trường, quản lý phiên/namespace, `GoRouter` guards, `DioApiClient`, Auth/OTP 6 số, SQLite `exma_local.db` & kho Khách offline), và tổng hợp kiểm chứng; phần chuyên sâu của BE, FE và AI giữ khung chung để ghép RP2. Nguồn chuẩn là `docs/tasks/HD01.md`–`HD07.md` và `docs/tasks/template2-work-packages.md`; mã ứng dụng nằm tại `src/mobile_app/` và CI tại `.github/workflows/ci.yml`.
+Bản **RP1 của Nguyễn Quốc Huy (24120063), vai DP (Điều phối & Flutter hỗ trợ)**, lập ngày 28/11/2026. Phần DP mô tả sâu kiến trúc tổng thể (Cây phân rã dọc, C4 Level 1–2, Design Patterns, Triển khai & CI), tầng nền tảng Flutter (`DP1`–`DP5`: cấu hình môi trường, quản lý phiên/namespace, `GoRouter` guards, `DioApiClient`, Auth/OTP 6 số, SQLite `exma_local.db` & kho Khách offline, Thông báo & FCM), và tổng hợp kiểm chứng; phần chuyên sâu của BE, FE và AI giữ khung chung để ghép RP2. Nguồn chuẩn là `docs/tasks/HD01.md`–`HD07.md` và `docs/tasks/template2-work-packages.md`; mã ứng dụng nằm tại `src/mobile_app/` và CI tại `.github/workflows/ci.yml`.
 
-**Mốc đối chiếu:** Nhánh `feature/24120063-dp4-sqlite-guest` (kế thừa `origin/main` `f7ff315`, đã tích hợp `DP1`, `DP2`, `DP3`, `DP4` và `DP7` CI), ngày 27/11/2026. Kết quả 103/103 unit/widget/SQLite tests được tổng hợp tại Phụ lục B.
+**Mốc đối chiếu:** Nhánh `feature/24120063-dp5-notifications` (kế thừa `origin/main` `237e7be`, đã tích hợp đầy đủ `DP1`, `DP2`, `DP3`, `DP4`, `DP5` và `DP7` CI), ngày 28/11/2026. Kết quả 174/174 unit/widget/SQLite tests được tổng hợp tại Phụ lục B.
 
 # 1. Bảng đánh giá thành viên {#chuong-1}
 
@@ -114,8 +114,9 @@ Phần dưới đây mô tả chi tiết các thành phần nền tảng do **DP
 | **Phiên & Cách ly Namespace (`DP1`/`DP3`)** | `core/session/session_state.dart`, `core/storage/secure_token_store.dart` | `SessionNotifier` quản lý `AppMode` (`unauthenticated`, `guestOffline`, `authenticated`), tính `scopeNamespace` (`guest:local` vs `user:<id>`). `SecureTokenStore` lưu JWT bằng `flutter_secure_storage` (`encryptedSharedPreferences: true`). |
 | **Điều hướng & Route Guard (`DP1`)** | `app/router.dart` | `guardRoute(SessionState, String)` chặn `guestOffline` vào route tài khoản (chuyển sang `/guest-require-login`), chặn `unauthenticated` vào route bảo vệ (chuyển sang `/login`), và đăng ký đủ bản đồ route `HD02` §6. |
 | **Lớp mạng REST (`DP2`)** | `core/network/api_client.dart`, `dio_api_client.dart`, `network_providers.dart` | `DioApiClient` gắn JWT, `Idempotency-Key` (UUIDv4) cho mọi lệnh ghi (`POST`/`PUT`/`PATCH`/`DELETE`/`postMultipart`), tải nhị phân `getBytes`, ném `NetworkUncertainException` khi timeout (cấm auto-retry đổi key), gọi `onUnauthorized` khi `401`, và giải mã chuẩn `data`+`meta` / `error` envelope. |
-| **Xác thực & OTP 6 số (`DP3`)** | `features/auth/domain/*`, `data/remote_auth_repository.dart`, `application/auth_controller.dart`, `presentation/*` | `AuthController` điều phối đăng ký, đăng nhập bước 1, xác minh OTP 6 số (bộ đếm ngược theo `DateTime.now()`), gửi lại mã, `restoreSession()` khi khởi động (`401` xóa token), `continueAsGuest()`, và `logout()` (invalidate `billListProvider` + `billDetailProvider`, giữ nguyên `guest_*`). |
-| **SQLite Cục bộ & Kho Khách (`DP4`)** | `core/storage/exma_local_db.dart`, `storage_providers.dart`, `core/domain/vi_text_normalizer.dart`, `features/guest/data/guest_bill_repository.dart`, `guest_search_stats_repository.dart` | `ExmaLocalDb` quản lý 3 nhóm bảng tách biệt trong `exma_local.db`. `GuestBillRepository` chạy toàn bộ `BillRepository` ngoại tuyến với `splitAmountVnd` (`BR-02`). `GuestSearchStatsRepository` chạy tra cứu mờ tiếng Việt (`HD07`), lịch sử giá tách đơn vị và thống kê tháng. |
+| **Xác thực & OTP 6 số (`DP3`)** | `features/auth/domain/*`, `data/remote_auth_repository.dart`, `application/auth_controller.dart`, `presentation/*` | `AuthController` điều phối đăng ký, đăng nhập bước 1, xác minh OTP 6 số (bộ đếm ngược theo `DateTime.now()`), gửi lại mã, `restoreSession()` khi khởi động (`401` xóa token), `continueAsGuest()`, và `logout()` (xóa `account_read_cache` theo `userId`, invalidate `billListProvider` + `billTrashListProvider` + `billDetailProvider`, giữ nguyên `guest_*`). |
+| **SQLite Cục bộ & Kho Khách (`DP4`)** | `core/storage/exma_local_db.dart`, `storage_providers.dart`, `core/domain/vi_text_normalizer.dart`, `features/guest/data/guest_bill_repository.dart`, `guest_search_stats_repository.dart` | `ExmaLocalDb` quản lý 3 nhóm bảng tách biệt trong `exma_local.db`. `GuestBillRepository` chạy toàn bộ `BillRepository` ngoại tuyến với `splitAmountVnd` (`BR-02`) và `getCancelPreview()` tính `ownerStatsReductionVnd` theo `consumedVnd`. `GuestSearchStatsRepository` chạy tra cứu mờ tiếng Việt (`HD07`), lịch sử giá tách đơn vị và thống kê tháng. |
+| **Thông báo & FCM (`DP5`)** | `features/notifications/domain/*`, `data/remote_notification_repository.dart`, `application/notification_controller.dart`, `presentation/notifications_screen.dart` | `RemoteNotificationRepository` gọi `BE7` (`/notifications`, `/devices/fcm-token`). `NotificationController` quản lý lọc chưa đọc, đánh dấu đã đọc, đồng bộ FCM qua `PushMessagingGateway` và `resolveAndOpen()` kiểm tra lại quyền (`403`/`404`) trước khi điều hướng. |
 
 ### 3.2.5. C4 L3 AI On-Device (AI)
 
@@ -129,6 +130,7 @@ Phần dưới đây mô tả chi tiết các thành phần nền tảng do **DP
 | **Dependency Injection (Riverpod)** | `sessionProvider`, `tokenStoreProvider`, `apiClientProvider`, `exmaLocalDbProvider` | Cho phép override sạch bằng `InMemoryTokenStore`, `FakeApiClient`, và `databaseFactoryFfi` (`inMemoryDatabasePath`) khi kiểm thử. |
 | **Idempotency & Fail-Safe Timeout** | `DioApiClient` (`Idempotency-Key` + `NetworkUncertainException`) | Ngăn ghi trùng giao dịch tài chính khi mạng chập chờn; giữ nguyên key để màn hình đối chiếu kiểm tra trạng thái. |
 | **Namespace Isolation** | `SessionState.scopeNamespace`, `AccountReadCacheStore`, `SqliteLocalBillImageStore` | Bảo đảm đăng xuất không xóa dữ liệu Khách (`guest_*`) và chuyển từ Khách sang Tài khoản không tự đẩy dữ liệu cục bộ lên server. |
+| **Gateway / Adapter (`DP5`)** | `PushMessagingGateway` (`NoopPushMessagingGateway`) | Tách lớp FCM khỏi `NotificationController`, giúp kiểm thử và build không cần `google-services.json`. |
 | **CI/CD Gatekeeper (`DP7`)** | `.github/workflows/ci.yml` | Dùng `dorny/paths-filter@v3` tối ưu free-tier, pin Flutter `'3.47.x'`, chạy `flutter analyze` + `flutter test` và gộp qua một gate job `CI Success` cho branch protection. |
 
 ## 3.4. Ngưỡng NFR nhóm chọn áp dụng
@@ -175,6 +177,8 @@ Tuân thủ `HD01` §2: ID dùng chuỗi ASCII (`TEXT`), tiền tệ VND dùng s
 | `local_bill_images` | `scope_namespace TEXT`, `bill_id TEXT`, `local_file_path TEXT`, `captured_at TEXT`, `PK (scope_namespace, bill_id)` | Ánh xạ đường dẫn ảnh cục bộ theo namespace (`GT-08`). |
 | `account_read_cache` | `user_id TEXT`, `entity_type TEXT`, `entity_id TEXT`, `payload_json TEXT`, `version INTEGER DEFAULT 1`, `fetched_at TEXT`, `PK (user_id, entity_type, entity_id)` | Cache chỉ đọc khi offline (`HT-02`); xóa theo `user_id` khi đăng xuất. |
 
+> *Khả năng mở rộng:* Cấu trúc `guest_bills` và `guest_item_allocations` cho phép bổ sung cột `currency_code` và `split_mode`/`share_ratio` qua migration SQLite ở các phiên bản sau mà không ảnh hưởng dữ liệu VND hiện tại.
+
 ### 4.2.4. Tệp JSON cấu trúc (AI)
 
 **TODO [AI]:** Chủ trì bổ sung đặc tả `category_keywords.json` và 4 bộ fixture OCR khi ghép RP2.
@@ -197,6 +201,7 @@ Tuân thủ `HD01` §2: ID dùng chuỗi ASCII (`TEXT`), tiền tệ VND dùng s
 | `VerifyOtpScreen` | `features/auth/presentation/verify_otp_screen.dart` | Nhập OTP 6 số, đếm ngược hết hạn & cooldown gửi lại theo `DateTime.now()`, khóa nút xác nhận khi hết hạn. |
 | `ProfileScreen` | `features/auth/presentation/profile_screen.dart` | Hiển thị thông tin tài khoản và nút `Đăng xuất` (xóa JWT, giữ nguyên kho Khách). |
 | `GuestRequireLoginScreen` | `features/auth/presentation/guest_require_login_screen.dart` | Thông báo rõ khi Khách chạm tính năng tài khoản, điều hướng tới `/login` hoặc quay lại `/bills`. |
+| `NotificationsScreen` | `features/notifications/presentation/notifications_screen.dart` | Danh sách thông báo, lọc `Tất cả` / `Chưa đọc`, đọc tất cả, và điều hướng kiểm quyền (`FR-040`–`FR-041`). |
 | `OfflineBanner` | `core/widgets/offline_banner.dart` | Banner dùng chung báo trạng thái ngoại tuyến. |
 
 **TODO [FE]:** Bổ sung phần ánh xạ chi tiết 82 màn Prototype khi ghép RP2.
@@ -208,6 +213,7 @@ Tuân thủ `HD01` §2: ID dùng chuỗi ASCII (`TEXT`), tiền tệ VND dùng s
 | Nhóm | Endpoint | Vai trò DP |
 | --- | --- | --- |
 | Auth & Users (`HD04`) | `POST /auth/register`, `POST /auth/login`, `POST /auth/verify-otp`, `POST /auth/resend-otp`, `POST /auth/logout`, `GET /users/me`, `GET /users/lookup` | `RemoteAuthRepository` (`DP3`) gọi qua `DioApiClient` (`DP2`). |
+| Thông báo & FCM (`HD06` §3.5) | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`, `POST /devices/fcm-token`, `DELETE /devices/fcm-token` | `RemoteNotificationRepository` (`DP5`) gọi qua `DioApiClient` (`DP2`). |
 | Vận chuyển chung (`HD01`/`HD02`) | Mọi endpoint REST (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`postMultipart`/`getBytes`) | `DioApiClient` gắn `Authorization`, `Idempotency-Key` và xử lý lỗi chuẩn. |
 
 ## A.2. Khung State Machine — Phiên & OTP (`DP3`)
@@ -230,14 +236,16 @@ Tuân thủ `HD01` §2: ID dùng chuỗi ASCII (`TEXT`), tiền tệ VND dùng s
 | `FR-002`–`FR-004` (Auth, OTP 6 số, JWT, Cache) | `RemoteAuthRepository`, `AuthController`, `SecureTokenStore`, `AccountReadCacheStore` (`DP3`/`DP4`) | **Hoàn thành (mock HTTP / FFI SQLite; chờ nối `BE2` thật)** |
 | `FR-012` (Chia đồng dư VND) | `splitAmountVnd` + `GuestBillRepository` (`DP4`) | **Hoàn thành & có SQLite test** |
 | `FR-018`–`FR-021` (Tra cứu, lịch sử đơn vị, thống kê Khách) | `normalizeVietnameseText`, `GuestSearchStatsRepository` (`DP4`) | **Hoàn thành & có SQLite test** |
+| `FR-040`–`FR-041` (Thông báo & mở kiểm quyền) | `RemoteNotificationRepository`, `NotificationController`, `NotificationsScreen` (`DP5`) | **Hoàn thành & có unit/widget test (`4/4` pass)** |
 | `FR-043` (`Idempotency-Key`, timeout) | `DioApiClient` (`DP2`) | **Hoàn thành & có unit test** |
 | `FR-045`–`FR-047` (Thùng rác & hủy HĐ Khách) | `GuestBillRepository` (`DP4`) | **Hoàn thành & có SQLite test** |
 
 ## B.2. Kết quả kiểm chứng thực tế (`flutter test`)
 
-- **Lệnh chạy:** `cd src/mobile_app && flutter test` (ngày 27/11/2026).
-- **Kết quả:** **103/103 tests passed** (`bills_test.dart`, `fe2_flow_test.dart`, `state_view_test.dart`, `ocr_flow_test.dart`, `remote_bill_repository_test.dart`, `dio_api_client_test.dart`, `router_guard_test.dart`, `auth_flow_test.dart`, `guest_sqlite_test.dart`).
+- **Lệnh chạy:** `cd src/mobile_app && flutter test` (ngày 28/11/2026).
+- **Kết quả:** **174/174 tests passed** (toàn bộ bộ test `bills_test.dart`, `fe2_flow_test.dart`, `fe8_flow_test.dart`, `state_view_test.dart`, `ocr_flow_test.dart`, `remote_bill_repository_test.dart`, `dio_api_client_test.dart`, `router_guard_test.dart`, `auth_flow_test.dart`, `guest_sqlite_test.dart`, `notifications_test.dart`, và bộ test AI).
 - **Mức kiểm chứng:**
   - `DP1`/`DP2`: Unit test `DioApiClient` (mock `HttpClientAdapter`) và `guardRoute`.
   - `DP3`: Unit & widget test `AuthController`, `RemoteAuthRepository` (mock `ApiClient`) và luồng Login → OTP → Vault (Test Case 3).
   - `DP4`: Kiểm thử SQLite thật trong bộ nhớ qua `sqflite_common_ffi` cho Test Case 1 (`100.000đ / 3`), Test Case 4 (nháp/thùng rác/xác nhận offline & cách ly `AccountReadCacheStore`), `HD07` tra cứu/lịch sử giá tách đơn vị/thống kê và `SqliteLocalBillImageStore`.
+  - `DP5`: Unit & widget test `RemoteNotificationRepository`, `NotificationController` (chặn push hết quyền `403`/`404` & `guestOffline`), và `NotificationsScreen`.
