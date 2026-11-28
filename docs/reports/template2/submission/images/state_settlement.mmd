@@ -1,0 +1,14 @@
+stateDiagram-v2
+    state "Đợt tất toán" as Batch {
+      [*] --> ISSUED : Có khoản chuyển
+      [*] --> COMPLETED_BY_NETTING : Triệt tiêu hoàn toàn
+      ISSUED --> COMPLETED : Mọi khoản CONFIRMED
+    }
+    state "Khoản chuyển" as Transfer {
+      [*] --> UNREPORTED
+      UNREPORTED --> PENDING_CONFIRMATION : Bên trả báo chuyển
+      PENDING_CONFIRMATION --> DISPUTED : Bên nhận cần đối chiếu
+      DISPUTED --> PENDING_CONFIRMATION : Báo chuyển lại
+      PENDING_CONFIRMATION --> CONFIRMED : Nhận đủ
+      DISPUTED --> CONFIRMED : Nhận đủ
+    }

@@ -1,0 +1,30 @@
+erDiagram
+    direction LR
+    users {
+        varchar id PK
+    }
+    payment_profiles {
+        varchar id PK
+        varchar user_id FK
+        integer version
+    }
+    device_tokens {
+        varchar id PK
+        varchar user_id FK
+        text fcm_token
+    }
+    notifications {
+        varchar id PK
+        varchar user_id FK
+        varchar event_dedup_key
+    }
+    idempotency_records {
+        varchar id PK
+        varchar actor_user_id FK
+        varchar status
+        timestamp expires_at
+    }
+    users ||--o| payment_profiles : user_id
+    users ||--o{ device_tokens : user_id
+    users ||--o{ notifications : user_id
+    users ||--o{ idempotency_records : actor_user_id

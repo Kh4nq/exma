@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> DRAFT : Tạo nháp
+    DRAFT --> DRAFT : Sửa hoặc gán phần hưởng
+    DRAFT --> TRASHED : Bỏ nháp
+    TRASHED --> DRAFT : Khôi phục cùng ID
+    DRAFT --> CONFIRMED : Hợp lệ, hết OPEN/PENDING
+    CONFIRMED --> CANCELLED : Chủ hủy, thỏa guard, có lý do
+    CANCELLED --> [*]
+    note right of DRAFT
+      Đổi nội dung tăng content_version
+      và vô hiệu đề nghị chưa duyệt
+    end note
+    note right of CONFIRMED
+      Khóa sửa tài chính
+      Xác nhận sinh nghĩa vụ
+    end note

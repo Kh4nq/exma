@@ -1,0 +1,18 @@
+flowchart TB
+    R["GoRouter và phiên"] --> U["Presentation<br/>Kho, soạn, rà, thùng rác, hủy"]
+    U --> C["Riverpod / Controllers"]
+    C --> M["Domain dùng chung<br/>ExactQuantity, chia nguyên VND"]
+    C --> B["BillRepository"]
+    B --> G["GuestBillRepository<br/>Phiên khách ngoài demo"]
+    B --> A["RemoteBillRepository<br/>Tài khoản ngoài demo"]
+    B --> X["MockBillRepository<br/>Cấu hình demo chính"]
+    G --> L["SQLite"]
+    A --> N["ApiClient / Dio<br/>JWT, key, lỗi, envelope"]
+    U --> O["OCR và gợi ý qua interface"]
+    O --> V["Vùng rà riêng<br/>Áp dụng hoặc hủy"]
+    V --> C
+    U --> H["AuthController<br/>Đăng xuất, giữ ID user cũ"]
+    H --> T["TokenStore / Session<br/>Xóa token, đặt lại phiên"]
+    H --> K["AccountReadCacheStore<br/>clearForUser(user cũ)<br/>Lỗi dọn không chặn logout"]
+    H -.->|"Invalidate kho, thùng rác, chi tiết"| C
+    K --> L

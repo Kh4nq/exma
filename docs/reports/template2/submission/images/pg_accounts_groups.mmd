@@ -1,0 +1,34 @@
+erDiagram
+    users {
+        varchar id PK
+        integer version
+    }
+    email_challenges {
+        varchar id PK
+        varchar user_id FK
+        timestamp expires_at
+    }
+    groups {
+        varchar id PK
+        varchar owner_id FK
+        integer version
+    }
+    group_members {
+        varchar id PK
+        varchar group_id FK
+        varchar user_id FK
+    }
+    group_invitations {
+        varchar id PK
+        varchar group_id FK
+        varchar inviter_id FK
+        varchar invitee_user_id FK
+        varchar status
+    }
+    users o|--o{ email_challenges : user_id
+    users ||--o{ groups : owner_id
+    groups ||--o{ group_members : group_id
+    users ||--o{ group_members : user_id
+    groups ||--o{ group_invitations : group_id
+    users ||--o{ group_invitations : inviter_id
+    users ||--o{ group_invitations : invitee_user_id

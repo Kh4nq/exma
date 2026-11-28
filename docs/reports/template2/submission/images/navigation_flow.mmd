@@ -1,0 +1,19 @@
+flowchart TB
+    S["Khởi động"] --> P{"Phiên"}
+    P -->|"Chưa xác thực"| A["Đăng nhập / đăng ký / OTP"]
+    A -->|"Thành công"| B["Kho hóa đơn"]
+    A -->|"Chọn khách"| G["Kho khách"]
+    P -->|"Khách"| G
+    P -->|"Tài khoản"| B
+    G & B --> E["Soạn → dòng và người hưởng → xem lại"]
+    E --> O["Quét ảnh → rà/sửa → áp dụng hoặc hủy"]
+    O --> E
+    E --> D["Chi tiết"]
+    D --> T["Thùng rác / khôi phục nháp"]
+    D --> C["Xem trước hủy có điều kiện"]
+    B --> N["Nhóm / khai và duyệt"]
+    B --> M["Công nợ → tất toán → đối soát"]
+    G & B --> Q["Tra cứu và thống kê"]
+    B --> F["Hồ sơ nhận tiền và thông báo"]
+    classDef designed fill:#fff4d9,stroke:#976620,color:#44300b
+    class N,M,Q,F designed

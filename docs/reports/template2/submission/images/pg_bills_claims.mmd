@@ -1,0 +1,38 @@
+erDiagram
+    bills {
+        varchar id PK
+        varchar owner_id FK
+        varchar payer_id FK
+        varchar scope
+        varchar group_id FK
+        varchar status
+        integer version
+        varchar cancelled_by FK
+    }
+    bill_items {
+        varchar id PK
+        varchar bill_id FK
+    }
+    item_allocations {
+        varchar id PK
+        varchar bill_item_id FK
+        varchar beneficiary_id FK
+    }
+    claim_requests {
+        varchar id PK
+        varchar bill_id FK
+        varchar status
+    }
+    claim_submissions {
+        varchar id PK
+        varchar claim_request_id FK
+        varchar bill_id FK
+        varchar member_id FK
+        varchar status
+        varchar reviewed_by FK
+    }
+    bills ||--o{ bill_items : bill_id
+    bill_items ||--o{ item_allocations : bill_item_id
+    bills ||--o{ claim_requests : bill_id
+    claim_requests ||--o{ claim_submissions : claim_request_id
+    bills ||--o{ claim_submissions : bill_id

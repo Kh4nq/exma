@@ -1,0 +1,47 @@
+erDiagram
+    obligation_ledger {
+        varchar id PK
+        varchar bill_id FK
+        varchar debtor_id FK
+        varchar creditor_id FK
+        varchar status
+        integer version
+    }
+    settlement_batches {
+        varchar id PK
+        varchar scope
+        varchar group_id FK
+        varchar created_by FK
+        varchar status
+        integer version
+    }
+    settlement_batch_sources {
+        varchar id PK
+        varchar batch_id FK
+        varchar obligation_id FK
+        varchar source_status
+    }
+    transfer_items {
+        varchar id PK
+        varchar batch_id FK
+        varchar payer_id FK
+        varchar payee_id FK
+        varchar status
+        integer version
+    }
+    transfer_source_allocations {
+        varchar id PK
+        varchar transfer_id FK
+        varchar obligation_id FK
+    }
+    payment_receipts {
+        varchar id PK
+        varchar transfer_id FK
+        varchar confirmed_by FK
+    }
+    settlement_batches ||--o{ settlement_batch_sources : batch_id
+    obligation_ledger ||--o{ settlement_batch_sources : obligation_id
+    settlement_batches ||--o{ transfer_items : batch_id
+    transfer_items ||--o{ transfer_source_allocations : transfer_id
+    obligation_ledger ||--o{ transfer_source_allocations : obligation_id
+    transfer_items ||--o{ payment_receipts : transfer_id

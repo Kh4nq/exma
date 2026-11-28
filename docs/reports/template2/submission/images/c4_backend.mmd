@@ -1,0 +1,11 @@
+flowchart TB
+    C["Flutter / HTTP client"] --> P["Caddy<br/>HTTPS"]
+    P --> H["FastAPI<br/>Envelope, request ID, JWT"]
+    H --> B["bills<br/>Nháp, xác nhận, hủy"]
+    H --> G["groups<br/>Thành viên và khai phần"]
+    H --> S["settlements<br/>Sổ nguồn và khoản chuyển"]
+    H --> A["auth / notifications<br/>OTP, QR, thông báo"]
+    H --> Q["search_stats<br/>Tra cứu và thống kê"]
+    B & G & S & A & Q --> D["SQLAlchemy Session<br/>PostgreSQL"]
+    A -.->|"Gửi sau commit"| E["EmailSender / FcmSender"]
+    A --> F["Kho QR private"]

@@ -1,0 +1,22 @@
+sequenceDiagram
+    actor U as Người dùng
+    participant A as Flutter
+    participant B as API
+    participant E as Email adapter
+    U->>A: Email và mật khẩu
+    A->>B: Yêu cầu đăng nhập
+    B->>B: Kiểm mật khẩu, tạo challenge
+    B->>E: Gửi mã sáu số sau commit
+    B-->>A: challenge_id, purpose, masked_email<br/>expires_in_seconds, resend_after_seconds
+    opt Gửi lại sau cooldown
+        U->>A: Yêu cầu gửi lại mã
+        A->>B: resend-otp(challenge_id)
+        B->>E: Mã mới sau commit
+        B-->>A: Metadata challenge mới
+    end
+    U->>A: Nhập mã
+    A->>B: verify-otp(challenge_id, purpose, code)
+    B->>B: Kiểm hạn, số lần thử và mã
+    B-->>A: access_token, token_type<br/>expires_at, user
+    A->>A: Lưu token, đổi phiên
+    Note over A,B: OTP 300 giây, tối đa 5 lần sai<br/>Cooldown gửi lại 60 giây

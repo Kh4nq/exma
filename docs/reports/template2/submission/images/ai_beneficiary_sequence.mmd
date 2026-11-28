@@ -1,0 +1,34 @@
+sequenceDiagram
+    participant U as Người dùng
+    participant F as Màn soạn
+    participant A as Bộ gợi ý
+    participant H as Adapter lịch sử
+    participant R as BillRepository
+    U->>F: Bấm Gợi ý người hưởng
+    F->>A: Tên, namespace, nhóm, ID cho phép
+    opt Đầu vào đủ
+        A->>H: load(namespace, groupId)
+        loop Đọc đến trang rỗng
+            H->>R: listBills(limit, offset)
+            R-->>H: Trang dữ liệu và độ mới
+            opt Món hoặc allocations chưa đủ
+                H->>R: getBillDetail(id)
+                R-->>H: Chi tiết trong quyền đọc
+            end
+        end
+        H-->>A: Dòng CONFIRMED đúng nhóm/namespace
+        Note over A: Lọc CONFIRMED, nhóm, tên, ID<br/>Đếm hóa đơn, hòa điểm theo ID
+    end
+    Note over F,H: Đổi tên, phiên hoặc repository<br/>Bỏ kết quả cũ, giữ lựa chọn tay
+    A-->>F: Gợi ý kèm lý do hoặc null
+    alt Có gợi ý còn hiệu lực
+        F-->>U: Hiện tổ hợp và lý do
+        opt Người dùng bấm Dùng gợi ý
+            U->>F: Dùng gợi ý
+            F->>F: Thay lựa chọn trong hộp thoại
+            U->>F: Lưu món
+        end
+    else Không có kết quả
+        F-->>U: Có thể chọn người hưởng bằng tay
+    end
+    Note over F,R: Nguồn lỗi hoặc stale: báo không tải được<br/>Không thay bằng lịch sử giả

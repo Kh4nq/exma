@@ -1,0 +1,26 @@
+flowchart TB
+    S([" Đang soạn nháp"])
+    P[" Chọn ảnh<br/>Hoặc dùng mẫu trong chế độ mock"]
+    C["OpenCV · Nếu đạt dùng JPEG đã chỉnh<br/>Nếu mơ hồ hoặc lỗi giữ ảnh gốc"]
+    O["ML Kit → parser layout/text"]
+    M["Cặp mock đọc fixture HD05"]
+    K{"Có dòng hàng?"}
+    R["Rà dòng và đối chiếu tổng<br/>Có thể sửa hoặc xóa rồi rà lại"]
+    A["Nối dòng vào nháp<br/>Chuyển sang gán người hưởng"]
+    X["Báo lỗi<br/>Cho chọn lại hoặc nhập tay"]
+    H(["Rời OCR · giữ nháp trước quét"])
+
+    S --> P
+    P -->|"Hủy picker"| P
+    P -->|"Bản mock"| M --> K
+    P -->|"Lab Android"| C --> O --> K
+    P -->|"Lỗi quyền / ảnh"| X
+    K -->|"Lỗi / không có món"| X
+    K -->|"Có"| R
+    X -->|"Thử lại"| P
+    P -->|"Hủy / nhập tay"| H
+    X -->|"Nhập tay"| H
+    R -->|"Hủy OCR"| H
+    R -->|"Bấm áp dụng khi canApply"| A
+    classDef lab fill:#fff3d7,stroke:#935a0e,color:#4d2c05
+    class C,O lab

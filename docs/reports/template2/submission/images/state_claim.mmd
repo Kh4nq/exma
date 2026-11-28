@@ -1,0 +1,16 @@
+stateDiagram-v2
+    state "Yêu cầu khai phần" as Request {
+      [*] --> OPEN
+      OPEN --> CLOSED : Đóng tay / sửa nội dung / bỏ nháp
+    }
+    state "Đề nghị khai phần" as Submission {
+      [*] --> PENDING
+      PENDING --> APPROVED : Chủ duyệt
+      PENDING --> REJECTED : Từ chối có lý do
+      PENDING --> SUPERSEDED : Gửi lại / nội dung đổi / bỏ nháp
+    }
+    note right of Submission
+      Đóng tay giữ PENDING hiện hành
+      SUPERSEDED là kết thúc
+      Chỉ CONFIRMED mới sinh nghĩa vụ
+    end note

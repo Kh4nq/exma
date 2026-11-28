@@ -1,0 +1,15 @@
+sequenceDiagram
+    actor U as Bên nhận
+    participant A as API
+    participant D as PostgreSQL
+    participant F as FCM adapter
+    U->>A: Xác nhận nhận đủ với version và key
+    A->>D: Khóa đợt, rồi khoản chuyển
+    A->>A: Kiểm bên nhận, trạng thái và version
+    A->>D: Khóa sổ nguồn theo ID tăng dần
+    A->>D: Ghi receipt duy nhất và khấu trừ nguồn
+    A->>D: Đổi khoản thành CONFIRMED, tính tiến độ
+    A->>D: Đổi đợt COMPLETED nếu hết khoản
+    A->>D: Ghi snapshot kết quả và COMMIT
+    A-->>U: Kết quả và phiên bản mới
+    A->>F: Phát thông báo sau commit

@@ -1,0 +1,15 @@
+erDiagram
+    USER ||--o{ GROUP_MEMBER : tham_gia
+    GROUP ||--|{ GROUP_MEMBER : co
+    USER ||--o{ GROUP : so_huu
+    GROUP ||--o{ INVITATION : moi
+    USER ||--o{ INVITATION : nhan
+    USER o|--o{ EMAIL_CHALLENGE : xac_minh
+    USER ||--o{ BILL : lap_va_ung
+    GROUP o|--o{ BILL : boi_canh
+    BILL ||--o{ ITEM : gom
+    ITEM ||--o{ ALLOCATION : chia
+    USER ||--o{ ALLOCATION : huong
+    BILL ||--o{ CLAIM_REQUEST : mo
+    CLAIM_REQUEST ||--o{ CLAIM_SUBMISSION : thu_thap
+    USER ||--o{ CLAIM_SUBMISSION : gui

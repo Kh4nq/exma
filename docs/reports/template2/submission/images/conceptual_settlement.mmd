@@ -1,0 +1,8 @@
+erDiagram
+    BILL ||--o{ OBLIGATION : sinh_sau_xac_nhan
+    BATCH ||--o{ RESERVATION : giu_nguon
+    OBLIGATION ||--o{ RESERVATION : duoc_giu
+    BATCH ||--o{ TRANSFER : de_xuat
+    TRANSFER ||--|{ SOURCE_ALLOCATION : phan_bo
+    OBLIGATION ||--o{ SOURCE_ALLOCATION : nguon
+    TRANSFER ||--o| RECEIPT : nhan_du

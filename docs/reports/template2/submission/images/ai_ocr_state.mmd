@@ -1,0 +1,25 @@
+stateDiagram-v2
+    direction TB
+    state "Chờ chọn nguồn" as Idle
+    state "Đang chọn / đọc ảnh" as Loading
+    state "Lỗi · có thể thử lại" as Failed
+    state "Rà · READY hoặc PARTIAL" as Review
+    state "Sửa một dòng" as Edit
+    state "Rời OCR · giữ nháp cũ" as Cancelled
+    state "Trả dòng hợp lệ về nháp" as Applied
+    [*] --> Idle
+    Idle --> Loading : Chọn ảnh / dùng mẫu
+    Loading --> Idle : Hủy picker
+    Loading --> Failed : Lỗi / FAILED_NO_ITEMS
+    Loading --> Review : Có dòng hàng
+    Failed --> Loading : Thử lại
+    Review --> Edit : Sửa dòng
+    Edit --> Review : Lưu hợp lệ / quay lại
+    Review --> Review : Xóa dòng và tính lại
+    Review --> Applied : Bấm áp dụng (canApply)
+    Idle --> Cancelled : Hủy / nhập tay
+    Loading --> Cancelled : Rời luồng OCR
+    Failed --> Cancelled : Hủy / nhập tay
+    Review --> Cancelled : Hủy OCR
+    Applied --> [*]
+    Cancelled --> [*]

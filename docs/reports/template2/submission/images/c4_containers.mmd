@@ -1,0 +1,12 @@
+flowchart TB
+    subgraph DEVICE["Thiết bị Android"]
+      A["Flutter<br/>Giao diện, bộ điều khiển, AI"] -->|"JWT"| T["Secure storage"]
+      A -->|"Kho khách / cache đọc"| L["SQLite"]
+      A -->|"Ảnh hóa đơn cục bộ"| I["File tại máy"]
+    end
+    A -->|"REST HTTPS / JSON<br/>JWT, Idempotency-Key"| API
+    subgraph SERVER["Máy chủ"]
+      API["FastAPI<br/>Một tiến trình API, nhiều module"] -->|"SQL và transaction"| PG["PostgreSQL 16"]
+      API -->|"Đọc/ghi có kiểm quyền"| QR["Kho QR private"]
+    end
+    API -.->|"Sau commit"| OUT["SMTP / FCM"]

@@ -1,0 +1,52 @@
+classDiagram
+    direction TB
+    class OcrEngine {
+        <<interface>>
+        +recognizeImage(path)
+    }
+    class ReceiptParser {
+        <<interface>>
+        +parse(raw)
+    }
+    class MlKitOcrEngine
+    class LayoutReceiptParser {
+        +analyze(raw)
+    }
+    class VietnameseReceiptParser {
+        +parseWithDetails(raw)
+    }
+    class CategoryClassifier {
+        <<interface>>
+        +classify(itemName)
+    }
+    class KeywordCategoryClassifier
+    class BeneficiarySuggester {
+        <<interface>>
+        +suggest(name, namespace, group, allowedIds)
+    }
+    class HistoryBeneficiarySuggester
+    class BeneficiaryHistorySource {
+        <<interface>>
+        +load(namespace, group)
+    }
+    class BillRepositoryBeneficiaryHistorySource {
+        +load(namespace, group)
+        +dispose()
+    }
+    class BillRepository {
+        <<interface>>
+        +listBills(query)
+        +getBillDetail(id)
+    }
+
+    OcrEngine <|.. MlKitOcrEngine
+    ReceiptParser <|.. LayoutReceiptParser
+    ReceiptParser <|.. VietnameseReceiptParser
+    LayoutReceiptParser ..> VietnameseReceiptParser : fallback
+    LayoutReceiptParser ..> CategoryClassifier
+    VietnameseReceiptParser ..> CategoryClassifier
+    CategoryClassifier <|.. KeywordCategoryClassifier
+    BeneficiarySuggester <|.. HistoryBeneficiarySuggester
+    HistoryBeneficiarySuggester --> BeneficiaryHistorySource : đọc
+    BeneficiaryHistorySource <|.. BillRepositoryBeneficiaryHistorySource
+    BillRepositoryBeneficiaryHistorySource --> BillRepository : chỉ đọc

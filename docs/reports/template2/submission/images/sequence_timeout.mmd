@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor U as Người dùng
+    participant C as Bộ điều khiển
+    participant A as API
+    U->>C: Lưu / xác nhận
+    C->>C: Giữ snapshot, version và key
+    C->>A: Gửi thao tác
+    A--xC: Timeout, chưa rõ kết quả
+    C-->>U: Khóa sửa, Kiểm tra trạng thái
+    U->>C: Kiểm tra
+    alt Đã có ID và đang chờ confirm
+      C->>A: Đọc trạng thái mới
+      A-->>C: CONFIRMED hoặc DRAFT
+      opt Vẫn DRAFT
+        C->>A: Gửi confirm với key/version cũ
+      end
+    else Chưa rõ save/create
+      C->>A: Gửi lại snapshot cùng key cũ
+    end
+    C-->>U: Kết quả đã đối soát

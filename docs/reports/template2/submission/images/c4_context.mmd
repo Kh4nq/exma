@@ -1,0 +1,7 @@
+flowchart TB
+    K["Khách<br/>Kho cục bộ"] --> X["ExMa<br/>Quản lý hóa đơn và nghĩa vụ"]
+    U["Người có tài khoản<br/>Chủ hóa đơn, thành viên, bên trả/nhận"] --> X
+    X -->|"Gửi mã email"| E["Dịch vụ email"]
+    X -->|"Thông báo sau commit"| F["FCM"]
+    X -.->|"Mở theo thao tác người dùng"| B["Ứng dụng ngân hàng"]
+    X --- R["ExMa ghi nhận trạng thái<br/>Người nhận xác nhận thực nhận"]

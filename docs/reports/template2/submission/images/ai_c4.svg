@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="764" viewBox="0 0 780 764" role="img" aria-labelledby="title desc">
+  <title id="title">C4 Level 3 — Phiên bản tích hợp AI trong Flutter ExMa</title>
+  <desc id="desc">Riverpod inject classifier asset và adapter lịch sử qua BillRepository của phiên hiện hành. App giữ cặp OCR mock; ML Kit và OpenCV là nhánh Android lab.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 8 4 0 8Z" fill="#496174"/>
+    </marker>
+    <style>
+      text { font-family: Arial, sans-serif; fill: #142a3b; }
+      .title { font-size: 17px; font-weight: bold; }
+      .long-title { font-size: 16px; font-weight: bold; }
+      .detail { font-size: 16px; }
+      .frame-label { font-size: 16px; font-weight: bold; }
+      .edge-label { font-size: 15px; fill: #31475a; }
+      .component { fill: #ecf5ff; stroke: #315a85; stroke-width: 1.4; }
+      .native { fill: #fff3d7; stroke: #935a0e; stroke-width: 1.4; }
+      .pending { fill: #f5f6f8; stroke: #5a6270; stroke-dasharray: 6 4; stroke-width: 1.5; }
+      .edge { fill: none; stroke: #496174; stroke-width: 1.6; marker-end: url(#arrow); }
+      .config { stroke-dasharray: 4 4; }
+    </style>
+  </defs>
+
+  <rect width="780" height="764" fill="#fff"/>
+  <rect x="16" y="89" width="748" height="514" rx="12" fill="#f8fafc" stroke="#9aabba"/>
+  <text x="282" y="108" class="frame-label">Flutter ExMa · bản tích hợp AI</text>
+  <rect x="267" y="658" width="497" height="96" rx="11" fill="#fffdf7" stroke="#c7a578"/>
+  <text x="453" y="679" class="frame-label">Plugin Android · Lab</text>
+
+  <g aria-label="Luồng dữ liệu và phụ thuộc">
+    <path class="edge" d="M147 58V153"/>
+    <path class="edge" d="M225 153V132H620V153"/>
+    <text x="422" y="124" text-anchor="middle" class="edge-label">Mở quét / nhận dòng khi áp dụng</text>
+    <path class="edge config" d="M285 187H266"/>
+    <path class="edge config" d="M503 187H522"/>
+    <path class="edge" d="M147 221V282"/>
+    <text x="157" y="255" class="edge-label">Yêu cầu gợi ý</text>
+    <path class="edge" d="M232 221V244H394V282"/>
+    <text x="292" y="236" class="edge-label">Tên món</text>
+    <path class="edge" d="M631 221V282"/>
+    <text x="640" y="255" class="edge-label">Mặc định</text>
+    <path class="edge" d="M736 201H752V440H740"/>
+    <path class="edge" d="M147 350V406"/>
+    <path class="edge" d="M147 474V692"/>
+    <text x="156" y="576" class="edge-label">Đúng namespace / phiên</text>
+    <path class="edge" d="M578 474V523H503"/>
+    <text x="512" y="549" class="edge-label">Đường dẫn ảnh</text>
+    <path class="edge" d="M394 498V474"/>
+    <path class="edge" d="M394 406V350"/>
+    <text x="405" y="385" class="edge-label">Tên món</text>
+    <path class="edge config" d="M394 568V692"/>
+    <path class="edge config" d="M631 474V692"/>
+    <text x="406" y="630" class="edge-label">Channel</text>
+    <text x="642" y="630" class="edge-label">Channel</text>
+  </g>
+
+  <g text-anchor="middle">
+    <rect x="69" y="16" width="156" height="42" rx="21" fill="#edf1f4" stroke="#6b8192"/>
+    <text x="147" y="43" class="title">Người dùng</text>
+
+    <rect x="30" y="153" width="236" height="68" rx="7" class="component"/>
+    <text x="148" y="182" class="title"> Soạn nháp</text>
+    <text x="148" y="203" class="detail">Sửa món và người hưởng</text>
+
+    <rect x="285" y="153" width="218" height="68" rx="7" class="component"/>
+    <text x="394" y="182" class="title">Riverpod</text>
+    <text x="394" y="203" class="detail">Lắp composition</text>
+
+    <rect x="522" y="153" width="218" height="68" rx="7" class="component"/>
+    <text x="631" y="182" class="title"> Quét và rà</text>
+    <text x="631" y="203" class="detail">Rà, sửa và áp dụng</text>
+
+    <rect x="30" y="282" width="236" height="68" rx="7" class="component"/>
+    <text x="148" y="311" class="long-title">HistoryBeneficiarySuggester</text>
+    <text x="148" y="332" class="detail">Gợi ý theo hóa đơn</text>
+
+    <rect x="285" y="282" width="218" height="68" rx="7" class="component"/>
+    <text x="394" y="311" class="long-title">KeywordCategoryClassifier</text>
+    <text x="394" y="332" class="detail">Đọc asset từ khóa HD01</text>
+
+    <rect x="522" y="282" width="218" height="68" rx="7" class="component"/>
+    <text x="631" y="311" class="title">MockOcrService</text>
+    <text x="631" y="332" class="detail">Cặp engine/parser HD05</text>
+
+    <rect x="30" y="406" width="236" height="68" rx="7" class="component"/>
+    <text x="148" y="435" class="title">BeneficiaryHistorySource</text>
+    <text x="148" y="456" class="detail">Adapter qua BillRepository</text>
+
+    <rect x="285" y="406" width="218" height="68" rx="7" class="component"/>
+    <text x="394" y="435" class="title">LayoutReceiptParser</text>
+    <text x="394" y="456" class="detail">Fallback parser văn bản</text>
+
+    <rect x="522" y="406" width="218" height="68" rx="7" class="component"/>
+    <text x="631" y="433" class="title">ReceiptImagePicker</text>
+    <text x="631" y="454" class="detail">Camera/thư viện + wrapper</text>
+
+    <rect x="285" y="498" width="218" height="70" rx="7" class="component"/>
+    <text x="394" y="528" class="title">MlKitOcrEngine</text>
+    <text x="394" y="549" class="detail">Trả chữ và tọa độ</text>
+
+    <rect x="30" y="692" width="236" height="55" rx="7" class="component"/>
+    <text x="148" y="716" class="title">BillRepository</text>
+    <text x="148" y="737" class="detail">Demo / khách / tài khoản</text>
+
+    <rect x="285" y="692" width="218" height="55" rx="7" class="native"/>
+    <text x="394" y="716" class="title">ML Kit Latin</text>
+    <text x="394" y="737" class="detail">Nhận dạng ảnh</text>
+
+    <rect x="522" y="692" width="218" height="55" rx="7" class="native"/>
+    <text x="631" y="716" class="title">OpenCV</text>
+    <text x="631" y="737" class="detail">Chỉnh hoặc giữ ảnh gốc</text>
+  </g>
+</svg>
