@@ -16,3 +16,7 @@ flowchart TB
     H --> K["AccountReadCacheStore<br/>clearForUser(user cũ)<br/>Lỗi dọn không chặn logout"]
     H -.->|"Invalidate kho, thùng rác, chi tiết"| C
     K --> L
+    C --> NC["NotificationController<br/>Danh sách, đọc, mở đích"]
+    NC --> NR["NotificationRepository<br/>REST qua ApiClient"]
+    NR --> N
+    NC -.->|"Token: chưa nối vòng đời app"| PG["PushMessagingGateway<br/>Noop, chưa nhận push"]

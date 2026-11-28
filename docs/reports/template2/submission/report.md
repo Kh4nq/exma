@@ -166,8 +166,17 @@ Lớp presentation đọc trạng thái qua provider. Bộ điều khiển giữ
 | `ExactQuantity`, `splitAmountVnd` | Số lượng chính xác và phân đồng dư theo ID. | Dùng cho editor, rà OCR và kho khách. |
 | `ExmaLocalDb`, `AccountReadCacheStore`, `LocalBillImageStore` | CSDL cục bộ, cache theo user, đường dẫn ảnh theo namespace và hóa đơn. | Dữ liệu khách và cache tài khoản có bảng riêng. |
 | `AuthRepository`, `AuthController` | Đăng ký, đăng nhập, OTP, gửi lại, hồ sơ và đăng xuất. | API qua interface, token qua `SecureTokenStore`. |
+| `NotificationRepository`, `RemoteNotificationRepository` | Liệt kê theo bộ lọc và limit/offset; đánh dấu một hoặc tất cả đã đọc; đăng ký/gỡ token thiết bị. | Adapter REST gọi `ApiClient`, không sửa trạng thái hóa đơn hoặc khoản tiền. |
+| `NotificationController`, `NotificationsState` | Giữ danh sách, bộ lọc chưa đọc, trạng thái tải/lỗi và lý do chặn điều hướng; cung cấp các lệnh đọc, đánh dấu và mở đích. | Màn thông báo đọc state qua Riverpod; controller gọi repository và API kiểm quyền cho đích có endpoint xác minh. |
+| `PushMessagingGateway` | Xin quyền, lấy token và khai báo các stream đổi token, nhận tin khi mở app, mở thông báo. | Interface được inject; cấu hình mặc định là `NoopPushMessagingGateway`, không có kết nối nhận push thật. |
 
 `ApiResponse<T>` chứa dữ liệu cùng request ID và thời gian server. `ApiError` giữ HTTP status, mã, thông báo và lỗi trường. `NetworkUncertainException` giữ key và endpoint của lần ghi chưa rõ kết quả. Các kiểu này được chia sẻ giữa tầng mạng và giao diện để tránh diễn giải một timeout thành thất bại chắc chắn.
+
+`notificationRepositoryProvider` tạo `RemoteNotificationRepository` từ `apiClientProvider`; `notificationControllerProvider` cung cấp state/lệnh cho màn, còn `unreadNotificationCountProvider` đếm mục chưa đọc trong danh sách đang giữ. Nguồn thông báo này gọi API, không dùng `MockBillRepository` dù kho hóa đơn ở điểm vào demo đang dùng mock. Repository có tham số limit/offset, nhưng controller hiện chỉ tải trang đầu mặc định 50 mục; số chưa đọc trên giao diện không phải tổng chưa đọc toàn kho.
+
+Dữ liệu trao đổi gồm `NotificationItemDto` với sáu trường `String` bắt buộc: `id`, `eventType`, `resourceType`, `resourceId`, `title`, `body`; `isRead` là `bool` và `createdAt` là `DateTime`, đều bắt buộc. Khi đọc JSON, các tên nhiều từ tương ứng `event_type`, `resource_type`, `resource_id`, `is_read`, `created_at`; thời điểm được phân tích từ chuỗi. `NotificationListPage` chứa `items: List<NotificationItemDto>`, `unreadCount: int` và `hasMore: bool` mặc định false. Đây là dữ liệu phản hồi và trạng thái đọc, không thêm cột vào bảng thông báo.
+
+`PushPayload` giữ ID thông báo tùy chọn cùng loại sự kiện, loại/ID tài nguyên, tiêu đề và nội dung; bộ đọc chấp nhận cặp tên `type`/`event_type`, `ref_type`/`resource_type`, `ref_id`/`resource_id`. `NotificationTargetRoute` chứa đường dẫn đích và endpoint kiểm quyền tùy chọn. Payload chỉ xác định nơi cần mở, không làm bằng chứng quyền hoặc kết quả nghiệp vụ. Mức tương thích phản hồi client–server và giới hạn vòng đời provider được nêu ở Phụ lục B.3.
 
 ### 3.2.5. Nhận dạng và gợi ý trên thiết bị {#ai-kien-truc}
 
@@ -1179,7 +1188,7 @@ Mỗi nhóm màn có trạng thái đang tải, thành công, rỗng và lỗi. 
 
 ![Hình 5.1 — Các nhánh điều hướng chính theo phiên](images/navigation_flow.png)
 
-Hình 5.1 mô tả điều hướng mục tiêu. Các nút màu vàng là nhóm giao diện mới có điểm vào hoặc thiết kế, chưa hoàn thiện màn nghiệp vụ tại phiên bản đối chiếu. Phần login, đăng ký, OTP, hồ sơ, hóa đơn, rà OCR, thùng rác và hủy đã có widget/controller. Luồng OCR trong app chính dùng dữ liệu mẫu.
+Hình 5.1 mô tả điều hướng mục tiêu. Các nút màu vàng là nhóm giao diện mới có điểm vào hoặc thiết kế, chưa hoàn thiện màn nghiệp vụ tại phiên bản đối chiếu. Phần login, đăng ký, OTP, hồ sơ, hóa đơn, rà OCR, thùng rác, hủy và danh sách thông báo đã có widget/controller. Luồng OCR trong app chính dùng dữ liệu mẫu.
 
 **Bảng 5.2 — Guard điều hướng theo phiên**
 
@@ -1208,7 +1217,8 @@ Việc vào `/guest-home` chỉ hiển thị kho, chế độ khách thật đư
 | `/debts`, `/settlements/new`, `/settlements/:id` | Công nợ, xem trước và chi tiết tất toán. | Màn nghiệp vụ chưa hoàn thiện. |
 | `/payment-profile`, `/transfers/:id`, `/transfers/:id/qr` | Nhận tiền, báo chuyển và QR. | Màn nghiệp vụ chưa hoàn thiện. |
 | `/search`, `/search/history`, `/stats` | Tra cứu, lịch sử và thống kê. | Repository dữ liệu đã có, màn nghiệp vụ chưa hoàn thiện. |
-| `/profile`, `/notifications` | Hồ sơ và thông báo. | Hồ sơ đã có, màn thông báo chưa hoàn thiện. |
+| `/profile` | Hồ sơ tài khoản. | Có màn. |
+| `/notifications` | Danh sách, lọc chưa đọc, đánh dấu đã đọc và mở đích. | Có màn/controller và kiểm thử với API giả; kiểm quyền trước điều hướng mới bao phủ BILL/GROUP, giới hạn phản hồi API tại Phụ lục B.3. |
 
 ## 5.3. Đặc tả các luồng tương tác
 
@@ -1260,7 +1270,13 @@ Hồ sơ nhận tiền cho chủ sửa ngân hàng, số tài khoản, tên và 
 
 Ô tên hỗ trợ chuẩn hóa có/không dấu. Sheet bộ lọc kết hợp thời gian, nơi mua, loại và đơn giá, có nút xóa lọc. Form chặn khoảng ngày/giá đảo. Lịch sử giá tách đơn vị và mở được hóa đơn nguồn trong quyền. Thống kê tách phần sử dụng khỏi tiền ứng, loại hóa đơn CANCELLED theo ngày mua.
 
-Danh sách thông báo có đã đọc/chưa đọc. Khi mở, tải lại đối tượng và kiểm quyền hiện hành. Thông báo cũ có thể dẫn tới trạng thái mới hoặc tài nguyên không còn được đọc, khi đó hiển thị phản hồi phù hợp thay vì dùng dữ liệu push làm nguồn chuẩn.
+Màn `/notifications` tải danh sách khi mở, hiển thị tiêu đề/nội dung và phân biệt mục chưa đọc bằng biểu tượng, chữ đậm và dấu màu. Hai bộ lọc **Tất cả** và **Chưa đọc** gửi lại yêu cầu danh sách. Khi có dữ liệu, người dùng kéo để làm mới theo bộ lọc hiện hành. Lần tải đầu có chỉ báo tiến trình; danh sách rỗng có thông báo riêng; lỗi tải khi chưa có mục hiển thị kèm nút **Thử lại**.
+
+Chạm một mục chưa đọc gọi đánh dấu đã đọc trước khi xét đích. Sau khi repository trả thành công, mục đổi trạng thái trong bộ lọc Tất cả hoặc bị bỏ khỏi danh sách Chưa đọc. Nút **Đọc tất cả** xuất hiện khi danh sách đang giữ còn mục chưa đọc; lệnh yêu cầu server đánh dấu toàn bộ thông báo của tài khoản rồi cập nhật các mục đang hiển thị. Đánh dấu đã đọc chỉ thay trạng thái đọc, không duyệt khai phần, chấp nhận lời mời, báo chuyển hoặc xác nhận nhận tiền.
+
+Bộ phân giải dùng loại và ID tài nguyên để chọn đích: BILL mở chi tiết hóa đơn, GROUP mở chi tiết nhóm, CLAIM_REQUEST mở yêu cầu khai phần, INVITATION về danh sách nhóm, SETTLEMENT_BATCH mở đợt và TRANSFER mở khoản chuyển. Controller chặn phiên không xác thực và đích không nhận diện được. Với BILL/GROUP, controller gọi GET chi tiết trước điều hướng; 403/404 chặn mở và báo không còn quyền hoặc tài nguyên không còn tồn tại, lỗi mạng/API cũng chặn và hiển thị lý do. Các loại còn lại mới có ánh xạ route; chưa có bước GET xác minh tương ứng. Nhánh GET hiện kiểm khả năng truy cập, chưa phân tích trạng thái nghiệp vụ trong nội dung trả về. Thiết kế yêu cầu màn đích kiểm quyền và trạng thái hiện hành trước mọi hành động tài chính; không sử dụng nội dung thông báo làm nguồn chuẩn.
+
+Adapter token tách khỏi danh sách thông báo: `syncFcmToken()` xin quyền, lấy token rồi đăng ký khi có giá trị; `clearFcmToken()` yêu cầu gỡ token, lỗi API được xử lý theo cách cố gắng tối đa. Gateway mặc định trả không cấp quyền, token null và các stream rỗng. Các lệnh này và stream chưa được nối vào vòng đời đăng nhập/đăng xuất hoặc nhận push của app, nên chưa có cơ sở kết luận Firebase hay điều hướng từ push thật đã hoạt động. Các khác biệt phản hồi API và phạm vi kiểm chứng được tổng hợp ở Phụ lục B.3.
 
 ## 5.4. Validation và phản hồi lỗi
 
@@ -1305,7 +1321,7 @@ Các path dưới đây tính từ `/api/v1`. API cần tài khoản dùng JWT. 
 | Khoản chuyển | POST `/transfers/{id}/report-paid`, `/dispute`, `/confirm-received` | Đúng bên tham gia và version khoản chuyển. |
 | Thông tin nhận | GET/PUT `/users/me/payment-profile`, POST/DELETE `/users/me/payment-profile/qr` | Chủ hồ sơ chỉnh, ảnh qua multipart. |
 | QR cho khoản | GET `/transfers/{id}/payment-info`, `/recipient-qr` | API có quyền trả thông tin hoặc bytes. |
-| Push và thông báo | POST/DELETE `/devices/fcm-token`, GET `/notifications`, POST `/notifications/{id}/read`, `/notifications/read-all` | Token thiết bị, danh sách, đánh dấu đã đọc. |
+| Push và thông báo | POST/DELETE `/devices/fcm-token`, GET `/notifications`, POST `/notifications/{id}/read`, `/notifications/read-all` | Client/server có cùng đường dẫn và bộ lọc unread_only/limit/offset; POST token gửi fcm_token/platform, DELETE truyền token đã mã hóa URL qua query. Cấu trúc phản hồi danh sách và đọc một mục còn khác nhau tại Phụ lục B.3. |
 
 ## A.2. Trạng thái hóa đơn, khai phần và tất toán
 
@@ -1368,20 +1384,21 @@ Các tình huống trên là hậu điều kiện thiết kế. Bản kiểm ch�
 
 ## B.1. Phiên bản, phương pháp và kết quả đã ghi nhận
 
-Bản nền đối chiếu là main local `2916cea`, đã có sửa logout/cache, preview hủy và giao tiếp backend. Phần AI4/AI5 được đối chiếu thêm với bản tích hợp `c68ed29`, chưa thuộc lịch sử main local tại thời điểm đánh giá tài liệu. Kết quả 195/195 thuộc bản tích hợp này, không phải một lượt chạy trên main sau hợp nhất. Các bộ 94/103/112/148 và các bộ của lượt tích hợp có phạm vi giao nhau, không cộng thành tổng kiểm thử mới.
+Bản main được đối chiếu đã chứa sửa logout/cache, preview hủy, giao tiếp backend, tích hợp classifier/lịch sử AI5 và thành phần thông báo. Kết quả 195/195 thuộc lượt kiểm chứng tích hợp AI4/AI5 trước hợp nhất, không phải một lượt chạy lại trên main sau khi thêm thông báo. Hồ sơ thông báo là một phạm vi kiểm chứng riêng. Các bộ 94/103/112/148 và các bộ của lượt tích hợp có phạm vi giao nhau, không cộng thành tổng kiểm thử mới.
 
 **Bảng B.1 — Phiên bản, phương pháp và kết quả đã ghi nhận**
 
 | Baseline / phạm vi | Phương pháp và nguồn kết quả | Kết quả và giới hạn |
 | --- | --- | --- |
-| Nền Flutter `c1ac43c` | Biên bản kiểm chứng giao diện và adapter remote, 27/11. | 94/94 unit/widget. Gồm 44 ca transport/repository giả, chưa phải API thật. |
-| Giao diện thùng rác/hủy, nền `c1ac43c` cộng FE8 | Biên bản tích hợp giao diện ngày 27/11 có expanded output và analyze. | 112/112, gồm 94 nền và 18 ca thùng rác/hủy. Analyze không lỗi. Offline dùng mock, chưa nối SQLite hoặc server trong lượt này. |
+| Nền Flutter, snapshot ngày 27/11 | Biên bản kiểm chứng giao diện và adapter remote, 27/11. | 94/94 unit/widget. Gồm 44 ca transport/repository giả, chưa phải API thật. |
+| Giao diện thùng rác/hủy, nền Flutter cộng FE8 | Biên bản tích hợp giao diện ngày 27/11 có expanded output và analyze. | 112/112, gồm 94 nền và 18 ca thùng rác/hủy. Analyze không lỗi. Offline dùng mock, chưa nối SQLite hoặc server trong lượt này. |
 | Nền tảng SQLite và auth, snapshot bàn giao ngày 27/11 | Bản tổng kết DP và minh chứng SQLite/auth, dùng API giả và sqflite_common_ffi trong bộ nhớ. | 103/103. Có chia đồng dư, PERSONAL, kho/thùng rác offline, cache theo user, đường ảnh và tra cứu tách đơn vị. |
-| Bàn giao AI `166a74e` | Log toàn Flutter và nhóm AI/FE2/FE6 lưu cùng hồ sơ bàn giao. | 148/148 toàn ứng dụng ở baseline này. 78/78 nhóm AI/FE2/FE6. Đây là hai phạm vi giao nhau, không phải hai bộ độc lập để cộng. |
+| Bàn giao AI trước tích hợp repository | Log toàn Flutter và nhóm AI/FE2/FE6 lưu cùng hồ sơ bàn giao. | 148/148 toàn ứng dụng ở baseline này. 78/78 nhóm AI/FE2/FE6. Đây là hai phạm vi giao nhau, không phải hai bộ độc lập để cộng. |
 | Analyze ở baseline AI | Log phân tích tĩnh đã lưu. | 23 thông báo deprecation mức info trên nền Flutter Material và test giao diện. AI không có lỗi/cảnh báo. |
-| Nền trước tích hợp AI `2916cea`, 28/11 | Log Flutter trên bản nền trước khi thêm adapter/composition. | 170/170 toàn Flutter. Đây là baseline của lượt tích hợp, không phải kết quả kiểm lại main sau merge. |
-| Tích hợp AI4/AI5 `c68ed29`, 28/11 | Log test mới, regression và toàn Flutter; Flutter 3.50.1, Dart 3.14.0. | 25/25 test mới; 113/113 regression AI/FE2/FE6 và domain hóa đơn; 195/195 toàn Flutter. Ba phạm vi giao nhau. Guest dùng SQLite FFI trong bộ nhớ, remote dùng ApiClient giả. |
+| Nền trước tích hợp AI, 28/11 | Log Flutter trên bản nền trước khi thêm adapter/composition. | 170/170 toàn Flutter. Đây là baseline của lượt tích hợp, không phải kết quả kiểm lại main sau merge. |
+| Tích hợp AI4/AI5, 28/11 | Log test mới, regression và toàn Flutter; Flutter 3.50.1, Dart 3.14.0. | 25/25 test mới; 113/113 regression AI/FE2/FE6 và domain hóa đơn; 195/195 toàn Flutter. Ba phạm vi giao nhau. Guest dùng SQLite FFI trong bộ nhớ, remote dùng ApiClient giả. |
 | Analyze của lượt tích hợp AI | So sánh log trước/sau thay đổi trên cùng SDK. | 0 error, 0 warning; 26 info deprecation như baseline, không có diagnostic mới. Lệnh trả exit 1 vì các info, không phải analyze exit 0. |
+| Thông báo, lượt bàn giao riêng | Hồ sơ tích hợp ban đầu ghi 3/3; bản tổng kết bàn giao cập nhật ghi 4/4. Mã kiểm thử hiện có ba unit test và một widget test, dùng ApiClient và gateway giả. | Bao phủ gọi endpoint repository, trạng thái đọc/lọc ở controller, chặn khách, chặn đích 403/404, đăng ký token qua gateway giả và hiển thị màn. Các con số là kết quả đã ghi nhận, không phải lượt chạy mới; không cộng vào 195/195 và không chứng minh tương thích server hoặc nhận push thật. |
 | Backend, bộ migration đến 0004 | Báo cáo backend ngày 27/11 và bốn unit test bộ tính hiện có. | Ghi nhận 4 ca bộ tính đạt. Báo cáo ghi lint đạt, upgrade/downgrade/seed thành công và các kịch bản HTTP qua FastAPI/PostgreSQL. Chưa có bộ kết quả concurrency tự động đầy đủ kèm bản main. |
 | Backup/restore backend | Báo cáo diễn tập ngày 27/11, dump nén và khôi phục vào DB cô lập. | Đối chiếu 4 user, 1 nhóm, 3 thành viên, 3 hóa đơn, 5 dòng, 7 phân bổ, 2 nguồn. Tổng hóa đơn 1.100.000 VND, dư nguồn 270.000 VND, 0 vi phạm phương trình ledger. |
 | Tích hợp toàn hệ thống | Đối chiếu interface, DTO và nguồn mã ở main. | Các khác biệt tại Phụ lục B.3 còn tồn tại. Chưa có kết quả Flutter–server–SQLite–native trên máy Android mục tiêu cho toàn bộ chuỗi. |
@@ -1425,19 +1442,19 @@ Ngoài smoke test tensor tổng hợp, Linear và MLP đã được thử huấn
 | NFR-08 | OCR p95 ≤ 8 giây từ chọn ảnh đến màn rà. Tra cứu 1.000 dòng p95 ≤ 1 giây. | Số đo trung vị lab có điều kiện riêng. Chưa có p95 mục tiêu cho cả hai tác vụ. |
 | NFR-09 | Lỗi theo trường, xem lại trước chốt, trạng thái tiền rõ. | Có kiểm thử giao diện các luồng hóa đơn, OCR, thùng rác và timeout. |
 | NFR-10 | ≥90% trường tên/giá/số lượng trên ảnh rõ, ≥90% truy vấn tương đương đúng top 5. | Có dữ liệu kiểm chuẩn văn bản/truy vấn. Chưa có đánh giá ảnh thật có đáp án và toàn bộ 50 truy vấn qua implementation. |
-| NFR-11 | Push hỗ trợ, dữ liệu nghiệp vụ là nguồn chuẩn. | Có adapter và lưu thông báo, chưa có bằng chứng vận hành Firebase thật và máy nhận. |
+| NFR-11 | Push hỗ trợ, dữ liệu nghiệp vụ là nguồn chuẩn. | Có lưu thông báo, repository/controller và màn danh sách; kiểm thử dùng API/gateway giả. Gateway mặc định Noop, chưa có bằng chứng nhận Firebase trên máy đích hoặc chuỗi thông báo client–server hoàn chỉnh. |
 | NFR-12 | RPO ≤24 giờ, RTO ≤4 giờ, giữ 30 bản hằng ngày và có bản sao ngoài máy. | Diễn tập phục hồi đã đối chiếu dữ liệu nhỏ. Chưa có số đo RPO/RTO và xác minh off-site/retention thực tế. |
 | NFR-13, NFR-14 | Log có request ID, che dữ liệu nhạy cảm, kiểm thử truy vết. | Có cấu hình log/CI và các bộ test, chưa có một lượt kiểm chuẩn chung cho main hiện tại. |
 
 ## B.3. Mức hiện thực và giới hạn tích hợp {#gioi-han-hien-thuc}
 
-Bảng B.4 đối chiếu code của bản nền và bản tích hợp AI đã nêu ở B.1. Những nội dung này là khác biệt hợp đồng hoặc giới hạn bằng chứng, tách với chức năng đề xuất trong lộ trình MVP ở mục 3.6.
+Bảng B.4 đối chiếu hiện thực main đã chứa tích hợp AI4/AI5 và thông báo, cùng phạm vi bằng chứng đã nêu ở B.1. Những nội dung này là khác biệt hợp đồng hoặc giới hạn bằng chứng, tách với chức năng đề xuất trong lộ trình MVP ở mục 3.6.
 
 **Bảng B.4 — Đối chiếu hiện thực, hợp đồng và phạm vi kiểm chứng**
 
 | Nội dung | Quy tắc thiết kế | Hiện thực và giới hạn đã xác minh |
 | --- | --- | --- |
-| Điểm vào và lịch sử AI5 | Nguồn dữ liệu theo phiên và quyền đọc. | Bản tích hợp inject classifier và adapter BillRepository; demo đọc MockBillRepository. Guest/remote có kiểm chứng thành phần, chưa có E2E với server/Android thật. Phân loại và gợi ý người hưởng đã được kiểm thử ở mức thành phần; toàn bộ luồng tích hợp chưa được kiểm chứng trên thiết bị Android thực. |
+| Điểm vào và lịch sử AI5 | Nguồn dữ liệu theo phiên và quyền đọc. | Điểm vào main đã inject classifier và adapter BillRepository; demo đọc MockBillRepository. Guest/remote có kiểm chứng thành phần, chưa có E2E với server/Android thật. Phân loại và gợi ý người hưởng đã được kiểm thử ở mức thành phần; toàn bộ luồng tích hợp chưa được kiểm chứng trên thiết bị Android thực. |
 | Cache tài khoản | Cách ly user, dọn khi đăng xuất/mất quyền, đọc fallback có độ mới. | Logout đã gọi clearForUser và invalidate cả thùng rác. Lỗi dọn SQLite được bắt nên không bảo đảm mọi lần xóa thành công. Đường fallback và dọn cache khi 403/404 chưa được nối đầy đủ. |
 | Quyền đọc hóa đơn | Nháp riêng và TRASHED chỉ chủ đọc; DRAFT GROUP đang COLLECTING chỉ mở cho thành viên hiện hành. | Backend đã chặn DRAFT chưa COLLECTING và TRASHED của người khác, detail ngoài quyền trả 404. Tuy nhiên nhánh COLLECTING còn cho phép theo allocations sau kiểm thành viên, chưa bảo đảm điều kiện chỉ thành viên hiện hành ở mọi trường hợp. |
 | Sinh ID | UUIDv7 chữ thường. | Backend còn sinh UUIDv4; cột ID vẫn là chuỗi UUID chữ thường theo collation C. |
@@ -1451,6 +1468,9 @@ Bảng B.4 đối chiếu code của bản nền và bản tích hợp AI đã n
 | Chặn hủy | Phân biệt thực nhận, khoản chờ và lịch sử phát hành bằng ba mã chuẩn. | Tên mã và thứ tự ba nhóm kiểm đã cập nhật. Điều kiện đầu còn gộp netted_settled hoặc SETTLED vào BILL_HAS_CONFIRMED_RECEIPT, nên bù trừ có thể bị mô tả như có thực nhận dù không có receipt. Guard giữ chỗ xét ACTIVE/RESERVED, chưa phải truy vấn độc lập toàn bộ lịch sử phát hành. |
 | Giá trị nguồn sau hủy | Nghĩa vụ hiệu lực bằng 0, giữ dấu vết hóa đơn. | Backend đổi ledger thành VOIDED và giữ số tiền vật lý để bảo toàn phương trình. Màn chi tiết hiển thị VOIDED bằng 0; tổng công nợ chỉ lấy OPEN/RESERVED. Dư vật lý trong DTO không phải tiền còn phải trả. |
 | Tra cứu/thống kê | Bốn mức khớp, ngưỡng 0,30 và breakdown phân loại theo phần hưởng. | Backend vẫn dùng ba mức, ngưỡng 0,20 và trigram Jaccard tính trong Python. Thống kê hiện có hai tổng tiền, chưa có breakdown phân loại. GIN index tồn tại chưa chứng minh xếp hạng SQL theo thiết kế. |
+| Thông báo: phản hồi API | Client/server dùng cùng cấu trúc dữ liệu danh sách và kết quả đọc. | GET server hiện trả mảng trực tiếp trong data; DioApiClient yêu cầu data là object và repository đọc items hoặc notifications. POST đọc một mục chỉ trả id/is_read, trong khi repository phân tích đủ NotificationItemDto. Vì vậy trùng endpoint chưa đồng nghĩa đã nối hoàn chỉnh; phản hồi giả trong unit/widget không phát hiện hai khác biệt này. |
+| Thông báo: điều hướng và phiên | Kiểm quyền/trạng thái hiện hành, không dùng dữ liệu phiên cũ. | GET trước điều hướng mới áp dụng cho BILL/GROUP và chưa xét trạng thái trong payload; các loại khác mới ánh xạ route. Controller chưa có cơ chế tự xóa state khi đổi phiên hoặc loại kết quả tải đến muộn từ phiên cũ. Bộ kiểm hiện có chưa chứng minh cách ly danh sách qua logout/đổi tài khoản. |
+| Token và nhận push | Token theo tài khoản/thiết bị, xử lý đổi token và mở thông báo. | Provider mặc định dùng NoopPushMessagingGateway. Có lệnh đăng ký/gỡ token nhưng chưa có điểm gọi trong vòng đời app/auth hoặc đăng ký nghe ba stream của gateway. Kiểm thử inject gateway giả; chưa kiểm nhận push, mở app từ push hoặc FCM thật. |
 | Concurrency và dịch vụ ngoài | Nguyên tử nghiệp vụ, đúng một lần, kiểm quyền khi thay đổi và thông báo sau commit. | Có khóa dòng, unique receipt, unique ACTIVE và adapter. Chưa có bộ kết quả đồng thời đầy đủ cho toàn chuỗi, email/FCM thật và máy Android đích. |
 
 Auth đã dùng challenge_id và token có expires_at/user; PERSONAL sai người hưởng đã trả 422 INVALID_BENEFICIARY_SCOPE. Những sửa này được xác nhận qua code, không suy ra đăng nhập E2E hoặc toàn bộ ma trận quyền đã đạt. Các giới hạn trong bảng không được xem là chức năng mở rộng MVP.
@@ -1502,8 +1522,8 @@ Các cột tách vị trí thiết kế khỏi bằng chứng. “Có API” ch�
 | FR-037 | Cho bên nhận xác nhận đã nhận đủ giá trị khoản được báo chuyển. | 3.5, 4.2, 5.3.6–5.3.7. UC-18. | Có API nhận đủ, khóa cấp đợt và cập nhật nguồn. |
 | FR-038 | Cho bên nhận đánh dấu cần đối chiếu khi chưa nhận đủ hoặc chưa tìm thấy tiền. | 3.5, 4.2, 5.3.6–5.3.7. UC-18. | Có API dispute. Chưa có luồng UI tích hợp đầy đủ. |
 | FR-039 | Áp dụng mỗi xác nhận nhận đủ tối đa một lần với dấu vết và phiên bản giao dịch. | 3.5, 4.2, 5.3.6–5.3.7. UC-17, UC-18. | Có unique receipt và version. Không suy bảo đảm gửi lặp toàn diện từ unit. |
-| FR-040 | Tạo thông báo cho yêu cầu khai phần, kết quả duyệt, xác nhận hoặc hủy hóa đơn, lời mời và khoản thanh toán liên quan. | 3.5, 4.2, 5.3.6–5.3.7. UC-09, UC-10, UC-12, UC-14, UC-17, UC-18, UC-19. | Có lưu thông báo và adapter sau commit. Firebase thật chưa kiểm. |
-| FR-041 | Cho xem danh sách và mở đối tượng từ thông báo sau khi kiểm tra lại quyền và trạng thái. | 3.5, 4.2, 5.3.6–5.3.7. UC-19. | Có API thông báo, giao diện mở theo quyền chưa hoàn thiện. |
+| FR-040 | Tạo thông báo cho yêu cầu khai phần, kết quả duyệt, xác nhận hoặc hủy hóa đơn, lời mời và khoản thanh toán liên quan. | 3.2.4, 3.5, 4.2, 5.3.6–5.3.7. UC-09, UC-10, UC-12, UC-14, UC-17, UC-18, UC-19. | Backend lưu thông báo và có adapter sau commit; client có repository và lệnh đồng bộ token đã kiểm với nguồn giả. Gateway mặc định Noop, chưa kiểm nhận push thật hoặc E2E. |
+| FR-041 | Cho xem danh sách và mở đối tượng từ thông báo sau khi kiểm tra lại quyền và trạng thái. | 3.2.4, 3.5, 4.2, 5.3.7. UC-19. | Có màn danh sách, lọc, đánh dấu đã đọc/tất cả và làm mới. Unit/widget chặn khách và BILL bị 403/404; GET xác minh hiện chỉ có cho BILL/GROUP, chưa xét trạng thái nghiệp vụ. Phản hồi client/server còn khác tại B.3, chưa kiểm E2E. |
 | FR-042 | Kiểm tra quyền tài nguyên tại API, đồng bộ, tra cứu, liên kết hóa đơn và thông tin nhận tiền. | 3.5.1, B.3. UC-03, UC-05, UC-06, UC-09, UC-13, UC-16, UC-19. | Có JWT và kiểm quyền; nháp chưa mở khai đã được ẩn. Nhánh COLLECTING, OWNER nhóm và cache khi mất quyền còn giới hạn tại B.3. |
 | FR-043 | Lưu các thay đổi tài chính nguyên tử, kiểm tra phiên bản và trả lại trạng thái bền vững khi người dùng tải lại. | 3.5.2, A.4. UC-04, UC-12, UC-14, UC-18. | Có snapshot/key ở client và helper server. Phụ lục B.3 giới hạn idempotency. |
 | FR-044 | Có thể gợi ý mặt hàng thường mua từ lịch sử được phép xem khi chưa có từ khóa. | 3.4.5, 5.3.7. UC-06. | Hoãn theo phạm vi Template 2. |
@@ -1558,7 +1578,7 @@ Các ID kế thừa bộ prototype phân tích yêu cầu. Bảng mô tả mục
 | UI-37 | Chi tiết mặt hàng cho xem các lần mua, đơn vị, đơn giá và hóa đơn nguồn. Các lần mua khác đơn vị được trình bày riêng. | `/search`, `/search/history` | Thiết kế trên hợp đồng và API, màn nghiệp vụ chưa hoàn thiện. |
 | UI-38 | Người dùng lọc kho theo thời gian, nhóm hoặc người và trạng thái thanh toán. Trạng thái đã thanh toán dựa trên kết quả nhận đủ. | `/bills`, `/bills/:id` | Có widget/controller và kiểm thử thành phần. |
 | UI-39 | Chi tiêu của An gồm 90.000đ phần H01 và 60.000đ cà phê, tổng 150.000đ. Số này được tính theo phần sử dụng. | `/stats` | Thiết kế trên hợp đồng và API, màn nghiệp vụ chưa hoàn thiện. |
-| UI-40 | Thông báo dẫn tới yêu cầu hoặc khoản tiền liên quan. Đánh dấu đã đọc chỉ cập nhật trạng thái đọc; việc duyệt hoặc nhận tiền được thực hiện ở màn tương ứng. | `/notifications` | Thiết kế trên hợp đồng và API, màn nghiệp vụ chưa hoàn thiện. |
+| UI-40 | Thông báo dẫn tới yêu cầu hoặc khoản tiền liên quan. Đánh dấu đã đọc chỉ cập nhật trạng thái đọc; việc duyệt hoặc nhận tiền được thực hiện ở màn tương ứng. | `/notifications` | Có danh sách, lọc chưa đọc, đọc một/tất cả và làm mới; kiểm thử với API/gateway giả. Kiểm quyền trước mở BILL/GROUP, chặn 403/404. Các đích khác, trạng thái nghiệp vụ và phản hồi API còn giới hạn tại B.3. |
 | UI-41 | Nhập mã email sáu số, xem thời hạn và thời gian gửi lại. | `/verify-otp` | Có widget/controller và kiểm thử thành phần. |
 | UI-42 | Chủ hóa đơn gửi yêu cầu khai phần cho nháp H02. | `/bills/:id/claims` | Thiết kế trên hợp đồng và API, màn nghiệp vụ chưa hoàn thiện. |
 | UI-43 | Nháp H02 đang chờ thành viên, chưa phát sinh nghĩa vụ. | `/bills/:id/claims` | Thiết kế trên hợp đồng và API, màn nghiệp vụ chưa hoàn thiện. |
