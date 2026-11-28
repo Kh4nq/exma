@@ -29,7 +29,10 @@ List<Override> aiManualEntryOverrides({
 }) =>
     [
       ...aiCategoryOverrides(classifier),
-      if (historySource != null) ...aiBeneficiaryOverrides(historySource),
+      if (historySource != null)
+        ...aiBeneficiaryOverrides(historySource)
+      else
+        ...aiRepositoryBeneficiaryOverrides(),
     ];
 
 /// Real/text OCR composition. Supply an engine that returns OCR text and geometry.

@@ -70,7 +70,11 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
 
   Future<void> suggest() async {
     final current = ++revision;
-    setState(() => suggesting = true);
+    setState(() {
+      suggesting = true;
+      suggestion = null;
+      suggestionMessage = null;
+    });
     try {
       final result = await ref.read(beneficiarySuggesterProvider).suggest(
           itemName: name.text,
@@ -84,16 +88,32 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
         suggestionMessage = result == null ? 'Chưa có gợi ý từ lịch sử' : null;
       });
     } catch (_) {
-      if (mounted)
+      if (mounted && current == revision)
         setState(() => suggestionMessage =
             'Chưa tải được gợi ý. Bạn có thể chọn người hưởng.');
     } finally {
-      if (mounted) setState(() => suggesting = false);
+      if (mounted && current == revision) {
+        setState(() => suggesting = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    void invalidateSuggestion() {
+      revision++;
+      setState(() {
+        suggestion = null;
+        suggestionMessage = null;
+        suggesting = false;
+      });
+    }
+
+    // A displayed or pending suggestion belongs to the current source only.
+    // Session/repository changes leave manual choices untouched.
+    ref.listen<BeneficiarySuggester>(
+        beneficiarySuggesterProvider, (_, __) => invalidateSuggestion(),
+        onError: (_, __) => invalidateSuggestion());
     final item = value;
     final shares = item == null || ids.isEmpty
         ? <String, int>{}
@@ -114,6 +134,8 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                       onChanged: (v) {
                         revision++;
                         suggestion = null;
+                        suggestionMessage = null;
+                        suggesting = false;
                         if (!manualCategory) {
                           try {
                             category = ItemCategory.fromJson(ref
