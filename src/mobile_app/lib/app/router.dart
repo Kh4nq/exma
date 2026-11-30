@@ -19,7 +19,6 @@ const _authRoutes = {'/login', '/register', '/verify-otp'};
 const _guestAllowedRoutes = {
   '/guest-home',
   '/guest-require-login',
-  '/home',
   '/bills',
   '/bills/new',
   '/bills/trash',
@@ -29,7 +28,8 @@ const _guestAllowedRoutes = {
 };
 
 /// Pure route guard matching HD02 §1 & §6:
-/// - `guestOffline` is redirected to `/guest-require-login` for account-only routes.
+/// - `guestOffline` redirects `/home` to `/guest-home`, allows `/bills/:id/cancel`,
+///   and redirects account-only routes to `/guest-require-login`.
 /// - `unauthenticated` is redirected to `/login` for protected routes.
 String? guardRoute(SessionState session, String location) {
   if (_authRoutes.contains(location)) {
@@ -38,13 +38,12 @@ String? guardRoute(SessionState session, String location) {
   }
 
   final isGuestBillRoute =
-      location.startsWith('/bills/') &&
-      !location.endsWith('/claims') &&
-      !location.endsWith('/cancel');
+      location.startsWith('/bills/') && !location.endsWith('/claims');
   final isGuestAllowed =
       _guestAllowedRoutes.contains(location) || isGuestBillRoute;
 
   if (session.isGuest) {
+    if (location == '/home') return '/guest-home';
     return isGuestAllowed ? null : '/guest-require-login';
   }
 
@@ -55,10 +54,24 @@ String? guardRoute(SessionState session, String location) {
   return null;
 }
 
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 final billRouterProvider = Provider<GoRouter>((ref) {
-  final session = ref.watch(billSessionProvider);
-  final router = createBillRouter(session: session);
-  ref.onDispose(router.dispose);
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.listen<SessionState>(
+    billSessionProvider,
+    (_, __) => refreshNotifier.notify(),
+  );
+  final router = createBillRouter(
+    refreshListenable: refreshNotifier,
+    readSession: () => ref.read(billSessionProvider),
+  );
+  ref.onDispose(() {
+    router.dispose();
+    refreshNotifier.dispose();
+  });
   return router;
 });
 
@@ -73,13 +86,18 @@ Widget _placeholderScreen(String title, String subtitle) => Scaffold(
 GoRouter createBillRouter({
   String initialLocation = '/bills',
   SessionState? session,
-}) =>
-    GoRouter(
-      initialLocation: initialLocation,
-      redirect: session == null
-          ? null
-          : (_, state) => guardRoute(session, state.matchedLocation),
-      routes: [
+  SessionState Function()? readSession,
+  Listenable? refreshListenable,
+}) {
+  final sessionReader =
+      readSession ?? (session != null ? () => session : null);
+  return GoRouter(
+    initialLocation: initialLocation,
+    refreshListenable: refreshListenable,
+    redirect: sessionReader == null
+        ? null
+        : (_, state) => guardRoute(sessionReader(), state.matchedLocation),
+    routes: [
         GoRoute(
           path: '/login',
           builder: (_, __) => const LoginScreen(),
@@ -201,4 +219,5 @@ GoRouter createBillRouter({
           builder: (_, __) => const NotificationsScreen(),
         ),
       ],
-    );
+  );
+}

@@ -32,8 +32,9 @@ class GuestRequireLoginScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             OutlinedButton(
-              onPressed: () => context.go('/bills'),
-              child: const Text('Quay lại hóa đơn Khách'),
+              key: const Key('guest-continue-trial'),
+              onPressed: () => context.go('/guest-home'),
+              child: const Text('Tiếp tục dùng thử'),
             ),
           ],
         ),

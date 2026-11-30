@@ -19,8 +19,43 @@ class BillGroup {
   const BillGroup(this.id, this.name, this.members);
 }
 
-final remoteBillRepositoryProvider = Provider<RemoteBillRepository>(
-    (ref) => RemoteBillRepository(ref.watch(apiClientProvider)));
+class AddedParticipantsNotifier extends StateNotifier<List<BillParticipant>> {
+  AddedParticipantsNotifier(Ref ref) : super(const []) {
+    ref.listen<SessionState>(billSessionProvider, (prev, next) {
+      if (prev?.mode != next.mode ||
+          prev?.scopeNamespace != next.scopeNamespace) {
+        state = const [];
+      }
+    });
+  }
+
+  void upsert(BillParticipant participant) {
+    final map = {for (final p in state) p.id: p};
+    map[participant.id] = participant;
+    state = map.values.toList();
+  }
+
+  void upsertAll(Iterable<BillParticipant> participants) {
+    final map = {for (final p in state) p.id: p};
+    for (final p in participants) {
+      map[p.id] = p;
+    }
+    state = map.values.toList();
+  }
+
+  void clear() {
+    state = const [];
+  }
+}
+
+final remoteBillRepositoryProvider = Provider<RemoteBillRepository>((ref) {
+  final session = ref.watch(billSessionProvider);
+  return RemoteBillRepository(
+    ref.watch(apiClientProvider),
+    cacheStore: ref.watch(accountReadCacheProvider),
+    userId: session.userId,
+  );
+});
 
 final guestBillRepositoryProvider = Provider<GuestBillRepository>(
     (ref) => GuestBillRepository(ref.watch(exmaLocalDbProvider)));
@@ -37,23 +72,71 @@ final billRepositoryProvider = Provider<BillRepository>((ref) {
   throw StateError(
       'Inject account or guest BillRepository for demo, guest or unauthenticated mode');
 });
+
 final billSessionProvider =
     Provider<SessionState>((ref) => ref.watch(sessionProvider));
-final billParticipantsProvider =
-    Provider<List<BillParticipant>>((ref) => const []);
+
+final addedParticipantsProvider =
+    StateNotifierProvider<AddedParticipantsNotifier, List<BillParticipant>>(
+  (ref) => AddedParticipantsNotifier(ref),
+);
+
+final billParticipantsProvider = Provider<List<BillParticipant>>(
+  (ref) => ref.watch(addedParticipantsProvider),
+);
+
 final billGroupsProvider = Provider<List<BillGroup>>((ref) => const []);
+
 final categoryClassifierProvider =
     Provider<CategoryClassifier>((ref) => StubCategoryClassifier());
+
 final beneficiarySuggesterProvider =
     Provider<BeneficiarySuggester>((ref) => StubBeneficiarySuggester());
+
 final billFilterProvider =
     StateProvider<BillFilter>((ref) => const BillFilter(limit: 100));
-final billListProvider = FutureProvider((ref) =>
-    ref.watch(billRepositoryProvider).listBills(ref.watch(billFilterProvider)));
-final billTrashListProvider = FutureProvider.autoDispose((ref) => ref
-    .watch(billRepositoryProvider)
-    .listBills(const BillFilter(view: 'TRASH', limit: 100)));
+
+final billListProvider =
+    FutureProvider<DataEnvelope<List<BillSummaryDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode == AppMode.unauthenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  final filter = ref.watch(billFilterProvider);
+  return ref.watch(billRepositoryProvider).listBills(filter);
+});
+
+final billTrashListProvider = FutureProvider.autoDispose<
+    DataEnvelope<List<BillSummaryDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode == AppMode.unauthenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  return ref
+      .watch(billRepositoryProvider)
+      .listBills(const BillFilter(view: 'TRASH', limit: 100));
+});
+
 final billDetailProvider = FutureProvider.autoDispose
-    .family<DataEnvelope<BillDetail>, String>(
-        (ref, id) => ref.watch(billRepositoryProvider).getBillDetail(id));
+    .family<DataEnvelope<BillDetail>, String>((ref, id) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode == AppMode.unauthenticated) {
+    throw const ApiError(
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+      message: 'Phiên đăng nhập đã kết thúc.',
+    );
+  }
+  return ref.watch(billRepositoryProvider).getBillDetail(id);
+});
+
 final demoModeProvider = Provider<bool>((ref) => false);

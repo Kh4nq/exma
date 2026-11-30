@@ -8,11 +8,18 @@ import 'api_error.dart';
 import 'api_response.dart';
 
 /// Dio-backed [ApiClient] implementing HD01 & HD02 §4:
-/// - Attaches `Authorization: Bearer <token>` and `X-Client-Platform`.
+/// - Attaches `Authorization: Bearer <token>` (when `includeAuth` is true) and `X-Client-Platform`.
 /// - Attaches `Idempotency-Key` (UUIDv4) on mutating requests.
 /// - Never auto-retries timeouts with a new key; throws [NetworkUncertainException].
-/// - Invokes [onUnauthorized] on 401 responses.
+/// - Invokes [onUnauthorized] ONLY when `includeAuth` was true AND a bearer token was sent.
 class DioApiClient implements ApiClient {
+  static const _publicAuthPaths = {
+    '/auth/register',
+    '/auth/login',
+    '/auth/verify-otp',
+    '/auth/resend-otp',
+  };
+
   final Dio _dio;
   final TokenStore _tokenStore;
   final AppConfig _config;
@@ -31,16 +38,24 @@ class DioApiClient implements ApiClient {
         _onUnauthorized = onUnauthorized,
         _uuid = uuid;
 
+  bool _shouldAttachAuth(String path, bool includeAuth) {
+    if (!includeAuth) return false;
+    final cleanPath = path.split('?').first;
+    return !_publicAuthPaths.contains(cleanPath);
+  }
+
   @override
   Future<ApiResponse<Map<String, dynamic>>> get(
     String path, {
     Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
   }) =>
       _sendJson(
         method: 'GET',
         path: path,
         queryParameters: queryParameters,
         isMutating: false,
+        includeAuth: includeAuth,
       );
 
   @override
@@ -48,6 +63,7 @@ class DioApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) =>
       _sendJson(
         method: 'POST',
@@ -55,6 +71,7 @@ class DioApiClient implements ApiClient {
         body: body,
         idempotencyKey: idempotencyKey,
         isMutating: true,
+        includeAuth: includeAuth,
       );
 
   @override
@@ -62,6 +79,7 @@ class DioApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) =>
       _sendJson(
         method: 'PUT',
@@ -69,6 +87,7 @@ class DioApiClient implements ApiClient {
         body: body,
         idempotencyKey: idempotencyKey,
         isMutating: true,
+        includeAuth: includeAuth,
       );
 
   @override
@@ -76,6 +95,7 @@ class DioApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) =>
       _sendJson(
         method: 'PATCH',
@@ -83,6 +103,7 @@ class DioApiClient implements ApiClient {
         body: body,
         idempotencyKey: idempotencyKey,
         isMutating: true,
+        includeAuth: includeAuth,
       );
 
   @override
@@ -90,6 +111,7 @@ class DioApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) =>
       _sendJson(
         method: 'DELETE',
@@ -97,6 +119,7 @@ class DioApiClient implements ApiClient {
         body: body,
         idempotencyKey: idempotencyKey,
         isMutating: true,
+        includeAuth: includeAuth,
       );
 
   @override
@@ -106,6 +129,7 @@ class DioApiClient implements ApiClient {
     required String filePath,
     Map<String, String>? fields,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) async {
     final formData = FormData.fromMap({
       if (fields != null) ...fields,
@@ -117,13 +141,22 @@ class DioApiClient implements ApiClient {
       body: formData,
       idempotencyKey: idempotencyKey,
       isMutating: true,
+      includeAuth: includeAuth,
     );
   }
 
   @override
-  Future<List<int>> getBytes(String path) async {
+  Future<List<int>> getBytes(
+    String path, {
+    bool includeAuth = true,
+  }) async {
+    final effectiveIncludeAuth = _shouldAttachAuth(path, includeAuth);
+    var sentBearerToken = false;
     try {
-      final headers = await _buildHeaders();
+      final (:headers, :hasBearer) = await _buildHeaders(
+        includeAuth: effectiveIncludeAuth,
+      );
+      sentBearerToken = hasBearer;
       final response = await _dio.get<List<int>>(
         path,
         options: Options(
@@ -133,7 +166,13 @@ class DioApiClient implements ApiClient {
       );
       return response.data ?? const <int>[];
     } on DioException catch (e) {
-      await _handleDioException(e, path: path, idempotencyKey: null);
+      await _handleDioException(
+        e,
+        path: path,
+        idempotencyKey: null,
+        includeAuth: effectiveIncludeAuth,
+        sentBearerToken: sentBearerToken,
+      );
     }
   }
 
@@ -144,11 +183,18 @@ class DioApiClient implements ApiClient {
     Map<String, dynamic>? queryParameters,
     String? idempotencyKey,
     required bool isMutating,
+    required bool includeAuth,
   }) async {
     final effectiveKey =
         isMutating ? (idempotencyKey ?? _uuid.v4()) : idempotencyKey;
+    final effectiveIncludeAuth = _shouldAttachAuth(path, includeAuth);
+    var sentBearerToken = false;
     try {
-      final headers = await _buildHeaders(idempotencyKey: effectiveKey);
+      final (:headers, :hasBearer) = await _buildHeaders(
+        idempotencyKey: effectiveKey,
+        includeAuth: effectiveIncludeAuth,
+      );
+      sentBearerToken = hasBearer;
       final response = await _dio.request<dynamic>(
         path,
         data: body,
@@ -160,6 +206,30 @@ class DioApiClient implements ApiClient {
         ),
       );
       final payload = response.data;
+      if (method == 'DELETE') {
+        final isEmptyPayload = payload == null ||
+            (payload is String && payload.trim().isEmpty) ||
+            (payload is List && payload.isEmpty);
+        if (response.statusCode == 204 || isEmptyPayload) {
+          return ApiResponse(
+            data: const <String, dynamic>{},
+            requestId: response.headers.value('x-request-id') ?? '',
+            serverTime: DateTime.now().toUtc(),
+          );
+        }
+        if (payload is Map<String, dynamic> &&
+            payload['data'] == null &&
+            payload['meta'] is Map<String, dynamic>) {
+          final meta = payload['meta'] as Map<String, dynamic>;
+          return ApiResponse(
+            data: const <String, dynamic>{},
+            requestId: (meta['request_id'] as String?) ?? '',
+            serverTime:
+                DateTime.tryParse((meta['server_time'] as String?) ?? '') ??
+                    DateTime.now().toUtc(),
+          );
+        }
+      }
       if (payload is! Map<String, dynamic> ||
           payload['data'] is! Map<String, dynamic> ||
           payload['meta'] is! Map<String, dynamic>) {
@@ -170,19 +240,32 @@ class DioApiClient implements ApiClient {
       }
       return ApiResponse.fromJson(payload, (data) => data);
     } on DioException catch (e) {
-      await _handleDioException(e, path: path, idempotencyKey: effectiveKey);
+      await _handleDioException(
+        e,
+        path: path,
+        idempotencyKey: effectiveKey,
+        includeAuth: effectiveIncludeAuth,
+        sentBearerToken: sentBearerToken,
+      );
     }
   }
 
-  Future<Map<String, String>> _buildHeaders({String? idempotencyKey}) async {
-    final token = await _tokenStore.readAccessToken();
-    return {
-      'Accept': 'application/json',
-      'X-Client-Platform': _config.clientPlatform,
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-      if (idempotencyKey != null && idempotencyKey.isNotEmpty)
-        'Idempotency-Key': idempotencyKey,
-    };
+  Future<({Map<String, String> headers, bool hasBearer})> _buildHeaders({
+    String? idempotencyKey,
+    required bool includeAuth,
+  }) async {
+    final token = includeAuth ? await _tokenStore.readAccessToken() : null;
+    final hasBearer = includeAuth && token != null && token.isNotEmpty;
+    return (
+      headers: {
+        'Accept': 'application/json',
+        'X-Client-Platform': _config.clientPlatform,
+        if (hasBearer) 'Authorization': 'Bearer $token',
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'Idempotency-Key': idempotencyKey,
+      },
+      hasBearer: hasBearer,
+    );
   }
 
   Never _throwNetworkUncertain(String path, String idempotencyKey, String msg) {
@@ -197,6 +280,8 @@ class DioApiClient implements ApiClient {
     DioException e, {
     required String path,
     required String? idempotencyKey,
+    required bool includeAuth,
+    required bool sentBearerToken,
   }) async {
     final isTimeoutOrNetwork = e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.sendTimeout ||
@@ -212,7 +297,10 @@ class DioApiClient implements ApiClient {
     }
 
     final statusCode = e.response?.statusCode;
-    if (statusCode == 401 && _onUnauthorized != null) {
+    if (statusCode == 401 &&
+        includeAuth &&
+        sentBearerToken &&
+        _onUnauthorized != null) {
       await _onUnauthorized();
     }
 
@@ -242,6 +330,14 @@ class DioApiClient implements ApiClient {
     if (raw is List<int>) {
       try {
         final decoded = jsonDecode(utf8.decode(raw));
+        if (decoded is Map<String, dynamic>) return decoded;
+      } catch (_) {
+        return null;
+      }
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
         if (decoded is Map<String, dynamic>) return decoded;
       } catch (_) {
         return null;

@@ -25,6 +25,7 @@ class SessionState {
 
   bool get isAuthenticated => mode == AppMode.authenticated;
   bool get isGuest => mode == AppMode.guestOffline;
+  bool get isOffline => isNetworkOffline;
 
   SessionState copyWith({
     AppMode? mode,
