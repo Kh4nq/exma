@@ -71,7 +71,12 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         setState(() => error = message(OcrErrorCode.noTextDetected));
         return;
       }
-      setState(() => review = OcrReviewController(result));
+      setState(
+        () => review = OcrReviewController(
+          result,
+          imagePath: source == null ? null : path,
+        ),
+      );
     } on PlatformException catch (e) {
       if (mounted)
         setState(() => error = message(

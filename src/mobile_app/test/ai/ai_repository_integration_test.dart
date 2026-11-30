@@ -49,7 +49,7 @@ class _PagedApi extends FakeApiClient {
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> get(String path,
-      {Map<String, dynamic>? queryParameters}) {
+      {Map<String, dynamic>? queryParameters, bool includeAuth = true}) {
     response = ApiResponse(
       data: {
         'items': [
@@ -59,7 +59,11 @@ class _PagedApi extends FakeApiClient {
       requestId: 'history-test',
       serverTime: DateTime.utc(2026, 11, 28),
     );
-    return super.get(path, queryParameters: queryParameters);
+    return super.get(
+      path,
+      queryParameters: queryParameters,
+      includeAuth: includeAuth,
+    );
   }
 }
 

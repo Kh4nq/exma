@@ -2,10 +2,27 @@ import 'package:flutter/foundation.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../domain/ocr_contracts.dart';
 
+/// Validated OCR output including line items, header guesses, and local image path.
+class OcrApplyPayload {
+  final List<BillItemInput> items;
+  final String? merchantGuess;
+  final String? purchaseDateGuess;
+  final String? imagePath;
+
+  const OcrApplyPayload({
+    required this.items,
+    this.merchantGuess,
+    this.purchaseDateGuess,
+    this.imagePath,
+  });
+}
+
 class OcrReviewController extends ChangeNotifier {
   final OcrParseResult source;
+  final String? imagePath;
   List<ParsedReceiptItem> _items;
-  OcrReviewController(this.source) : _items = List.of(source.items);
+  OcrReviewController(this.source, {this.imagePath})
+      : _items = List.of(source.items);
   List<ParsedReceiptItem> get items => List.unmodifiable(_items);
   int? totalFor(ParsedReceiptItem i) {
     try {
@@ -27,7 +44,9 @@ class OcrReviewController extends ChangeNotifier {
           i.name == null ||
           i.quantity == null ||
           i.unitPriceVnd == null ||
-          totalFor(i) != i.lineTotalVnd) return null;
+          totalFor(i) != i.lineTotalVnd) {
+        return null;
+      }
       return BillItemInput(
           name: i.name!,
           unit: i.unit,
@@ -45,6 +64,13 @@ class OcrReviewController extends ChangeNotifier {
     if (!canApply) throw StateError('Cần kiểm tra các dòng OCR');
     return _items.map((i) => validatedItem(i)!).toList();
   }
+
+  OcrApplyPayload toApplyPayload() => OcrApplyPayload(
+        items: toDraftItems(),
+        merchantGuess: source.merchantGuess,
+        purchaseDateGuess: source.purchaseDateGuess,
+        imagePath: imagePath,
+      );
 
   void update(int index, BillItemInput input) {
     final old = _items[index];

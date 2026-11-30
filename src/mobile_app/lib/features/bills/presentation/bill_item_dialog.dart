@@ -1,11 +1,187 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
+import '../../../core/domain/vi_text_normalizer.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../smart_ai/domain/suggestions.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
+
+/// Inline participant adder for `DIRECT` bills:
+/// - Authenticated (non-demo): looks up account by email via `AuthRepository.lookupUserByEmail`.
+/// - Guest / demo: upserts a local participant by display name via `GuestBillRepository.upsertParticipant`.
+class DirectParticipantAdder extends ConsumerStatefulWidget {
+  final BillEditorController editor;
+  final ValueChanged<BillParticipant>? onAdded;
+  final bool initiallyExpanded;
+
+  const DirectParticipantAdder({
+    super.key,
+    required this.editor,
+    this.onAdded,
+    this.initiallyExpanded = false,
+  });
+
+  @override
+  ConsumerState<DirectParticipantAdder> createState() =>
+      _DirectParticipantAdderState();
+}
+
+class _DirectParticipantAdderState
+    extends ConsumerState<DirectParticipantAdder> {
+  final _inputCtrl = TextEditingController();
+  late bool _expanded = widget.initiallyExpanded;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _inputCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final raw = _inputCtrl.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = 'Vui lòng nhập thông tin người tham gia.');
+      return;
+    }
+
+    final session = widget.editor.session;
+    final demo = ref.read(demoModeProvider);
+    final useEmailLookup = session.isAuthenticated && !demo;
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      BillParticipant participant;
+      if (useEmailLookup) {
+        final user =
+            await ref.read(authRepositoryProvider).lookupUserByEmail(raw);
+        participant = BillParticipant(user.id, user.displayName);
+      } else {
+        final existing = widget.editor.allowedParticipants
+            .where((p) => p.name.toLowerCase() == raw.toLowerCase())
+            .firstOrNull;
+        if (existing != null) {
+          participant = existing;
+        } else {
+          final normalizedSlug =
+              normalizeVietnameseText(raw).replaceAll(' ', '_');
+          final safeSlug = normalizedSlug.length > 16
+              ? normalizedSlug.substring(0, 16)
+              : normalizedSlug;
+          final shortUuid =
+              const Uuid().v4().replaceAll('-', '').substring(0, 6);
+          final guestId = safeSlug.isEmpty
+              ? 'guest_p_$shortUuid'
+              : 'guest_${safeSlug}_$shortUuid';
+          try {
+            await ref
+                .read(guestBillRepositoryProvider)
+                .upsertParticipant(guestId, raw);
+          } catch (_) {
+            // Non-fatal in pure mock tests without sqflite initialized.
+          }
+          participant = BillParticipant(guestId, raw);
+        }
+      }
+
+      ref.read(addedParticipantsProvider.notifier).upsert(participant);
+      widget.editor.addParticipant(participant);
+      widget.onAdded?.call(participant);
+      if (!mounted) return;
+      _inputCtrl.clear();
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.statusCode == 404
+            ? 'Không tìm thấy tài khoản với email này.'
+            : e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Không thể thêm người tham gia. Vui lòng thử lại.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final useEmailLookup =
+        widget.editor.session.isAuthenticated && !ref.watch(demoModeProvider);
+    if (!_expanded) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const Key('toggle-add-participant'),
+          onPressed: () => setState(() => _expanded = true),
+          icon: const Icon(Icons.person_add_alt_1_outlined),
+          label: const Text('Thêm người qua email / tên'),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('direct-participant-input'),
+                  controller: _inputCtrl,
+                  enabled: !_loading,
+                  keyboardType: useEmailLookup
+                      ? TextInputType.emailAddress
+                      : TextInputType.text,
+                  onSubmitted: (_) => _loading ? null : _add(),
+                  decoration: InputDecoration(
+                    labelText: useEmailLookup
+                        ? 'Email người tham gia'
+                        : 'Tên người tham gia',
+                    hintText: useEmailLookup ? 'binh@example.com' : 'Bình',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                key: const Key('direct-participant-add'),
+                onPressed: _loading ? null : _add,
+                child: _loading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Thêm'),
+              ),
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 6),
+            Text(_error!, style: const TextStyle(color: Colors.red)),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 class BillItemDialog extends ConsumerStatefulWidget {
   final BillEditorController editor;
@@ -27,6 +203,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
   String? suggestionMessage;
   int revision = 0;
   bool attempted = false;
+
   BillItemInput? get value {
     try {
       if (!RegExp(r'^\d+$').hasMatch(price.text)) return null;
@@ -88,9 +265,10 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
         suggestionMessage = result == null ? 'Chưa có gợi ý từ lịch sử' : null;
       });
     } catch (_) {
-      if (mounted && current == revision)
+      if (mounted && current == revision) {
         setState(() => suggestionMessage =
             'Chưa tải được gợi ý. Bạn có thể chọn người hưởng.');
+      }
     } finally {
       if (mounted && current == revision) {
         setState(() => suggesting = false);
@@ -222,6 +400,15 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                                     ids.remove(p.id);
                                   }
                                 })),
+                  if (widget.editor.scope == 'DIRECT')
+                    DirectParticipantAdder(
+                      editor: widget.editor,
+                      onAdded: (p) => setState(() {
+                        if (!ids.contains(p.id)) {
+                          ids = [...ids, p.id];
+                        }
+                      }),
+                    ),
                   if (item != null &&
                       ids.isNotEmpty &&
                       item.lineTotalVnd % ids.length != 0)

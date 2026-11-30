@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../application/auth_controller.dart';
 
-/// Registration screen (step 1 -> 6-digit email OTP, HD04 §1.1).
+/// Registration screen (step 1 -> 6-digit email OTP, UI-02 / HD04 §1.1).
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -15,13 +15,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -30,6 +33,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           displayName: _nameController.text,
           email: _emailController.text,
           password: _passwordController.text,
+          confirmPassword: _confirmPasswordController.text,
         );
     if (ok && mounted) {
       context.go('/verify-otp');
@@ -58,6 +62,34 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   .textTheme
                   .bodyMedium
                   ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              key: const Key('register-gt04-card'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: 20,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Lưu ý (GT-04): Dữ liệu dùng thử ở chế độ Khách được giữ riêng trên thiết bị và không tự động gộp vào tài khoản mới.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 20),
             if (authState.errorMessage != null) ...[
@@ -99,8 +131,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               key: const Key('register-password'),
               controller: _passwordController,
               obscureText: _obscurePassword,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => authState.isLoading ? null : _submit(),
+              textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 labelText: 'Mật khẩu (tối thiểu 8 ký tự)',
                 suffixIcon: IconButton(
@@ -109,6 +140,26 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   onPressed: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('register-confirm-password'),
+              controller: _confirmPasswordController,
+              obscureText: _obscureConfirmPassword,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => authState.isLoading ? null : _submit(),
+              decoration: InputDecoration(
+                labelText: 'Xác nhận mật khẩu',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureConfirmPassword
+                        ? Icons.visibility_off
+                        : Icons.visibility,
+                  ),
+                  onPressed: () => setState(
+                      () => _obscureConfirmPassword = !_obscureConfirmPassword),
                 ),
               ),
             ),

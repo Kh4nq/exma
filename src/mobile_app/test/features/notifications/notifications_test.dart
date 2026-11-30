@@ -22,6 +22,7 @@ class _FakeApiClient implements ApiClient {
   Future<ApiResponse<Map<String, dynamic>>> get(
     String path, {
     Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
   }) async {
     calls.add('GET $path');
     final h = handlers['GET $path'];
@@ -34,6 +35,7 @@ class _FakeApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) async {
     calls.add('POST $path');
     final h = handlers['POST $path'];
@@ -46,6 +48,7 @@ class _FakeApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) async {
     calls.add('DELETE $path');
     final h = handlers['DELETE $path'];
@@ -55,12 +58,12 @@ class _FakeApiClient implements ApiClient {
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> put(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> patch(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
@@ -68,11 +71,13 @@ class _FakeApiClient implements ApiClient {
           {required String fileField,
           required String filePath,
           Map<String, String>? fields,
-          String? idempotencyKey}) =>
+          String? idempotencyKey,
+          bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
-  Future<List<int>> getBytes(String path) => throw UnimplementedError();
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
+      throw UnimplementedError();
 }
 
 class _FakePushGateway implements PushMessagingGateway {

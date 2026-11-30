@@ -1,15 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/widgets/offline_banner.dart';
+import '../../notifications/application/notification_controller.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
+
+String _resolvePayerName(
+  BillDetail bill,
+  List<BillParticipant> participants,
+  SessionState session,
+) {
+  final fromSummary = bill.participantSummaries
+      .where((p) => p.userId == bill.payerId && p.displayName.trim().isNotEmpty)
+      .map((p) => p.displayName)
+      .firstOrNull;
+  if (fromSummary != null && fromSummary != bill.payerId) {
+    return fromSummary;
+  }
+  final fromParticipants = participants
+      .where((p) => p.id == bill.payerId && p.name.trim().isNotEmpty)
+      .map((p) => p.name)
+      .firstOrNull;
+  if (fromParticipants != null) return fromParticipants;
+  if (session.userId == bill.payerId &&
+      session.displayName != null &&
+      session.displayName!.trim().isNotEmpty) {
+    return session.displayName!;
+  }
+  return fromSummary ?? bill.payerId;
+}
 
 class BillVaultScreen extends ConsumerWidget {
   const BillVaultScreen({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final result = ref.watch(billListProvider);
+    final session = ref.watch(billSessionProvider);
+    final participants = ref.watch(billParticipantsProvider);
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
+    final isStaleCache = result.valueOrNull?.isFromStaleCache ?? false;
+    final showOffline = session.isOffline || isStaleCache;
+
     return BillPage(
         title: 'Kho hóa đơn',
         actions: [
@@ -17,13 +50,37 @@ class BillVaultScreen extends ConsumerWidget {
               tooltip: 'Bộ lọc',
               onPressed: () => showDialog<void>(
                   context: context, builder: (_) => const BillFilterDialog()),
-              icon: const Icon(Icons.tune_rounded))
+              icon: const Icon(Icons.tune_rounded)),
+          IconButton(
+              key: const Key('vault-notifications-action'),
+              tooltip: 'Thông báo',
+              onPressed: () => context.push('/notifications'),
+              icon: unreadCount > 0
+                  ? Badge.count(
+                      count: unreadCount,
+                      child: const Icon(Icons.notifications_outlined),
+                    )
+                  : const Icon(Icons.notifications_outlined)),
+          IconButton(
+              key: const Key('vault-profile-action'),
+              tooltip: session.isGuest ? 'Đăng nhập' : 'Hồ sơ',
+              onPressed: () => session.isGuest
+                  ? context.go('/login')
+                  : context.push('/profile'),
+              icon: const Icon(Icons.person_outline)),
         ],
         bottom: FilledButton.icon(
             onPressed: () => context.push('/bills/new'),
             icon: const Icon(Icons.add),
             label: const Text('Tạo hóa đơn')),
         children: [
+          OfflineBanner(
+            key: const Key('vault-offline-banner'),
+            isOffline: showOffline,
+            message: isStaleCache
+                ? 'Đang ngoại tuyến — dữ liệu lưu có thể đã cũ'
+                : 'Đang ngoại tuyến — hiển thị dữ liệu cục bộ',
+          ),
           if (ref.watch(demoModeProvider))
             const Text('Dữ liệu demo • chưa kết nối tài khoản'),
           Row(children: [
@@ -44,17 +101,16 @@ class BillVaultScreen extends ConsumerWidget {
               data: (envelope) {
                 final bills = [...envelope.data]
                   ..sort((a, b) => b.purchaseDate.compareTo(a.purchaseDate));
-                if (bills.isEmpty)
+                if (bills.isEmpty) {
                   return [
                     const Padding(
                         padding: EdgeInsets.all(40),
                         child: Text(
                             'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.'))
                   ];
+                }
                 String? day;
                 return [
-                  if (envelope.isFromStaleCache)
-                    const Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
                   for (final b in bills) ...[
                     if (day != b.purchaseDate)
                       Padding(
@@ -70,7 +126,7 @@ class BillVaultScreen extends ConsumerWidget {
                                 child: Icon(Icons.receipt_long_outlined)),
                             title: Text(b.title),
                             subtitle: Text(
-                                '${ref.watch(billParticipantsProvider).where((p) => p.id == b.payerId).map((p) => p.name).firstOrNull ?? b.payerId} ứng • ${scopeLabel(b.scope.jsonValue)}\n${statusLabel(b.status)}'),
+                                '${_resolvePayerName(b, participants, session)} ứng • ${scopeLabel(b.scope.jsonValue)}\n${statusLabel(b.status)}'),
                             trailing: Text(formatVnd(b.totalAmountVnd),
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold)))),
@@ -108,6 +164,25 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
     super.dispose();
   }
 
+  Future<void> _pickFilterDate(TextEditingController target) async {
+    final parsed = DateTime.tryParse(target.text.trim());
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: parsed ?? now,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    final yyyy = picked.year.toString().padLeft(4, '0');
+    final mm = picked.month.toString().padLeft(2, '0');
+    final dd = picked.day.toString().padLeft(2, '0');
+    setState(() {
+      target.text = '$yyyy-$mm-$dd';
+      error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
           title: const Text('Bộ lọc hóa đơn'),
@@ -115,13 +190,23 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: from,
-                decoration:
-                    const InputDecoration(labelText: 'Từ ngày (YYYY-MM-DD)')),
+                decoration: InputDecoration(
+                    labelText: 'Từ ngày (YYYY-MM-DD)',
+                    suffixIcon: IconButton(
+                        key: const Key('pick-filter-from-date'),
+                        tooltip: 'Chọn từ ngày',
+                        onPressed: () => _pickFilterDate(from),
+                        icon: const Icon(Icons.calendar_today_outlined)))),
             const SizedBox(height: 12),
             TextField(
                 controller: to,
-                decoration:
-                    const InputDecoration(labelText: 'Đến ngày (YYYY-MM-DD)')),
+                decoration: InputDecoration(
+                    labelText: 'Đến ngày (YYYY-MM-DD)',
+                    suffixIcon: IconButton(
+                        key: const Key('pick-filter-to-date'),
+                        tooltip: 'Chọn đến ngày',
+                        onPressed: () => _pickFilterDate(to),
+                        icon: const Icon(Icons.calendar_today_outlined)))),
             DropdownButtonFormField<String>(
                 initialValue: group,
                 decoration: const InputDecoration(labelText: 'Nhóm'),

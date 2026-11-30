@@ -49,10 +49,11 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
       where.add('b.purchase_date <= ?');
       args.add(query.toDate);
     }
-    if (query.merchant != null && query.merchant!.trim().isNotEmpty) {
-      where.add('LOWER(b.merchant_name) LIKE ?');
-      args.add('%${query.merchant!.trim().toLowerCase()}%');
-    }
+    final merchantFilter = query.merchant?.trim();
+    final normalizedMerchantFilter =
+        merchantFilter == null || merchantFilter.isEmpty
+            ? null
+            : normalizeVietnameseText(merchantFilter);
     if (query.categoryCode != null) {
       where.add('i.category_code = ?');
       args.add(query.categoryCode);
@@ -79,6 +80,16 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     final hits = <ItemSearchHitDto>[];
 
     for (final r in rows) {
+      final merchantName = r['merchant_name'] as String?;
+      if (normalizedMerchantFilter != null) {
+        if (merchantName == null) continue;
+        final matchesMerchant = merchantName
+                .toLowerCase()
+                .contains(merchantFilter!.toLowerCase()) ||
+            normalizeVietnameseText(merchantName)
+                .contains(normalizedMerchantFilter);
+        if (!matchesMerchant) continue;
+      }
       final target = r['normalized_name'] as String;
       final match = _scoreMatch(q, target);
       if (match == null) continue;

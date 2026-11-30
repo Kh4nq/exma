@@ -7,8 +7,11 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:exma_mobile/app/bills_app.dart';
 import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
@@ -19,6 +22,11 @@ import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart'
 import 'package:exma_mobile/features/ocr/data/mock_ocr_service.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
+
+const _writeTestScreenshots = bool.fromEnvironment(
+  'EXMA_WRITE_TEST_SCREENSHOTS',
+  defaultValue: false,
+);
 
 class FixtureBundle extends CachingAssetBundle {
   @override
@@ -393,11 +401,88 @@ void main() {
           find.byKey(const Key('ocr-preview')));
       final image = await boundary.toImage();
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      final file = File('../../tmp/fe6-review.png');
-      file.parent.createSync(recursive: true);
-      file.writeAsBytesSync(bytes!.buffer.asUint8List());
+      expect(bytes, isNotNull);
+      if (_writeTestScreenshots) {
+        final file = File('../../tmp/fe6-review.png');
+        file.parent.createSync(recursive: true);
+        file.writeAsBytesSync(bytes!.buffer.asUint8List());
+      }
       image.dispose();
     });
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'OcrReviewScreen passes merchantGuess, purchaseDateGuess, and scanned imagePath and saves image to SqliteLocalBillImageStore',
+      (t) async {
+    sqfliteFfiInit();
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+    final imageStore = SqliteLocalBillImageStore(localDb);
+    final repo = SpyRepo();
+    final picker = FakePicker(path: '/tmp/scanned_receipt_h01.jpg');
+    final router = createBillRouter(initialLocation: '/bills/new');
+    addTearDown(router.dispose);
+
+    t.view.physicalSize = const Size(480, 1100);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          localBillImageStoreProvider.overrideWithValue(imageStore),
+          billRouterProvider.overrideWithValue(router),
+          billRepositoryProvider.overrideWithValue(repo),
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+            ),
+          ),
+          mockOcrScenarioProvider.overrideWith((ref) => MockOcrScenario.clear),
+          mockOcrServiceProvider.overrideWith(
+            (ref) => MockOcrService(
+              scenario: ref.watch(mockOcrScenarioProvider),
+              bundle: FixtureBundle(),
+            ),
+          ),
+          receiptImagePickerProvider.overrideWithValue(picker),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final editor = container.read(billEditorProvider('new'));
+    // Leave merchantName blank & purchaseDate unedited, enter title, go to Step 1
+    await t.enterText(find.byKey(const Key('bill-title')), 'Hóa đơn quét');
+    await tap(t, find.byKey(const Key('next-step')));
+
+    // Scan via gallery so real imagePath is captured
+    await scan(t, source: 'Chọn từ thư viện');
+    expect(find.text('Quán Nhà'), findsOneWidget);
+    expect(find.text('Ngày hóa đơn: 2026-11-07'), findsOneWidget);
+
+    await tap(t, find.byKey(const Key('ocr-apply')));
+    expect(editor.merchantName, 'Quán Nhà');
+    expect(editor.purchaseDate, '2026-11-07');
+    expect(editor.items.length, 3);
+
+    // Save draft -> image path is persisted in SqliteLocalBillImageStore
+    await tap(t, find.text('Lưu bản nháp'));
+    expect(editor.saved, isNotNull);
+    final storedPath = await imageStore.getImagePath(
+      scopeNamespace: 'user:${BillFixtures.an}',
+      billId: editor.saved!.id,
+    );
+    expect(storedPath, '/tmp/scanned_receipt_h01.jpg');
   });
 }
