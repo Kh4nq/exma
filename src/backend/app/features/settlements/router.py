@@ -136,6 +136,19 @@ def get_batch(
     return ok_response(data, request)
 
 
+@transfers_router.get("/{transfer_id}")
+def get_transfer(
+    transfer_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = service.get_transfer_detail(
+        db, transfer_id=transfer_id, current_user_id=current_user.id
+    )
+    return ok_response(data, request)
+
+
 @transfers_router.post("/{transfer_id}/report-paid")
 def report_paid(
     transfer_id: str,
@@ -161,6 +174,7 @@ def report_paid(
         transfer_id=transfer_id,
         current_user_id=current_user.id,
         expected_version=body.expected_version,
+        note=body.note,
     )
     resp = ok_response(data, request)
     save_idempotency_record(
@@ -172,6 +186,7 @@ def report_paid(
         response=resp,
     )
     tr = next((t for t in data.get("transfers", []) if t["id"] == transfer_id), None)
+    note_suffix = f" Ghi chú: {body.note}" if body.note else ""
     events = (
         [
             NotificationEvent(
@@ -181,7 +196,10 @@ def report_paid(
                 resource_id=transfer_id,
                 event_dedup_key=f"transfer_reported:{transfer_id}:v{tr['version']}",
                 title="Đã báo chuyển tiền",
-                body=f"{tr['from_display_name']} đã báo chuyển tiền cho bạn. Vui lòng kiểm tra.",
+                body=(
+                    f"{tr['from_display_name']} đã báo chuyển tiền cho bạn."
+                    f" Vui lòng kiểm tra.{note_suffix}"
+                ),
             )
         ]
         if tr
@@ -218,6 +236,7 @@ def dispute_transfer(
         transfer_id=transfer_id,
         current_user_id=current_user.id,
         expected_version=body.expected_version,
+        reason=body.reason,
     )
     resp = ok_response(data, request)
     save_idempotency_record(
@@ -229,6 +248,7 @@ def dispute_transfer(
         response=resp,
     )
     tr = next((t for t in data.get("transfers", []) if t["id"] == transfer_id), None)
+    reason_suffix = f": {body.reason}" if body.reason else "."
     events = (
         [
             NotificationEvent(
@@ -238,7 +258,10 @@ def dispute_transfer(
                 resource_id=transfer_id,
                 event_dedup_key=f"transfer_disputed:{transfer_id}:v{tr['version']}",
                 title="Chưa nhận được tiền",
-                body=f"{tr['to_display_name']} báo chưa nhận được khoản chuyển của bạn.",
+                body=(
+                    f"{tr['to_display_name']} báo chưa nhận được khoản chuyển của bạn"
+                    f"{reason_suffix}"
+                ),
             )
         ]
         if tr

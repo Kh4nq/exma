@@ -78,3 +78,24 @@ def get_monthly_stats(
         month=month,
     )
     return ok_response(data, request)
+
+
+@stats_router.get("/monthly/items")
+def get_monthly_stats_items(
+    request: Request,
+    month: str = Query(..., description="YYYY-MM"),
+    category_code: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = service.get_monthly_stats_items(
+        db,
+        current_user_id=current_user.id,
+        month=month,
+        category_code=category_code,
+        limit=limit,
+        offset=offset,
+    )
+    return ok_response(data, request)

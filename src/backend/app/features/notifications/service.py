@@ -4,25 +4,26 @@ from __future__ import annotations
 
 import logging
 import os
-import uuid
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.envelope import AppError
+from app.core.ids import uuid7_str
+from app.core.qr_storage import resolve_safe_qr_path
+from app.core.time_utils import to_utc_iso, utc_now
 from app.features.notifications.fcm_adapter import FcmSender, get_fcm_sender
 from app.features.notifications.schemas import (
+    NotificationListOut,
     NotificationOut,
     PaymentProfileOut,
     PaymentProfileUpdateRequest,
 )
 from app.models import (
     DeviceToken,
-    GroupMember,
     Notification,
     ObligationLedger,
     PaymentProfile,
@@ -36,18 +37,6 @@ MAX_QR_BYTES = 5 * 1024 * 1024  # 5 MB per HD06 §3.4
 logger = logging.getLogger(__name__)
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _iso(dt: datetime | None) -> str | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=UTC)
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 @dataclass(frozen=True)
 class NotificationEvent:
     user_id: str
@@ -57,6 +46,7 @@ class NotificationEvent:
     event_dedup_key: str
     title: str
     body: str
+    notification_id: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +54,21 @@ class NotificationEvent:
 # ---------------------------------------------------------------------------
 
 
+def qr_file_exists(storage_key: str | None, base_dir: Path | None = None) -> bool:
+    """Return True if storage_key resolves safely inside base_dir and exists on disk."""
+    if not storage_key:
+        return False
+    qr_dir = base_dir or PRIVATE_QR_DIR
+    try:
+        target = resolve_safe_qr_path(storage_key, qr_dir)
+    except AppError:
+        return False
+    return target.is_file()
+
+
 def _serialize_profile(user: User, profile: PaymentProfile | None) -> dict:
+    key = profile.qr_storage_key if profile else None
+    has_qr = bool(key and qr_file_exists(key))
     return PaymentProfileOut(
         id=profile.id if profile else None,
         user_id=user.id,
@@ -72,9 +76,10 @@ def _serialize_profile(user: User, profile: PaymentProfile | None) -> dict:
         bank_name=profile.bank_name if profile else None,
         account_number=profile.account_number if profile else None,
         account_holder=profile.account_holder if profile else None,
-        qr_storage_key=profile.qr_storage_key if profile else None,
+        has_qr=has_qr,
+        qr_storage_key=key if has_qr else None,
         version=profile.version if profile else 1,
-        updated_at=_iso(profile.updated_at) if profile else None,
+        updated_at=to_utc_iso(profile.updated_at) if profile else None,
     ).model_dump()
 
 
@@ -96,15 +101,15 @@ def upsert_my_payment_profile(
         .where(PaymentProfile.user_id == current_user.id)
         .with_for_update()
     )
-    now = _now()
+    now = utc_now()
     if profile is None:
         profile = PaymentProfile(
-            id=str(uuid.uuid4()),
+            id=uuid7_str(),
             user_id=current_user.id,
             bank_name=body.bank_name,
             account_number=body.account_number,
             account_holder=body.account_holder,
-            qr_storage_key=body.qr_storage_key,
+            qr_storage_key=None,
             version=1,
             updated_at=now,
         )
@@ -120,10 +125,10 @@ def upsert_my_payment_profile(
                     "expected_version": body.expected_version,
                 },
             )
+        # Preserve existing qr_storage_key (never wipe QR when updating bank fields)
         profile.bank_name = body.bank_name
         profile.account_number = body.account_number
         profile.account_holder = body.account_holder
-        profile.qr_storage_key = body.qr_storage_key
         profile.version += 1
         profile.updated_at = now
 
@@ -132,34 +137,35 @@ def upsert_my_payment_profile(
 
 
 def _can_view_payment_profile(db: Session, viewer_id: str, target_user_id: str) -> bool:
+    """HD04 §4: Only self OR a debtor with an open/reserved obligation or active transfer paying target_user_id."""
     if viewer_id == target_user_id:
         return True
-    # Shared group membership
-    my_groups = select(GroupMember.group_id).where(GroupMember.user_id == viewer_id)
-    shared_group = db.scalar(
-        select(GroupMember.id)
-        .where(
-            GroupMember.user_id == target_user_id,
-            GroupMember.group_id.in_(my_groups),
-        )
-        .limit(1)
-    )
-    if shared_group is not None:
-        return True
-    # Any obligation between viewer and target
-    has_obligation = db.scalar(
+
+    has_open_obligation = db.scalar(
         select(ObligationLedger.id)
         .where(
-            or_(
-                (ObligationLedger.debtor_id == viewer_id)
-                & (ObligationLedger.creditor_id == target_user_id),
-                (ObligationLedger.debtor_id == target_user_id)
-                & (ObligationLedger.creditor_id == viewer_id),
-            )
+            ObligationLedger.debtor_id == viewer_id,
+            ObligationLedger.creditor_id == target_user_id,
+            ObligationLedger.status.in_(["OPEN", "RESERVED"]),
+            ObligationLedger.remaining_amount_vnd > 0,
         )
         .limit(1)
     )
-    return has_obligation is not None
+    if has_open_obligation is not None:
+        return True
+
+    has_active_transfer = db.scalar(
+        select(TransferItem.id)
+        .where(
+            TransferItem.payer_id == viewer_id,
+            TransferItem.payee_id == target_user_id,
+            TransferItem.status.in_(
+                ["UNREPORTED", "PENDING_CONFIRMATION", "DISPUTED"]
+            ),
+        )
+        .limit(1)
+    )
+    return has_active_transfer is not None
 
 
 def get_user_payment_profile(
@@ -169,7 +175,7 @@ def get_user_payment_profile(
     if target is None or not target.is_verified:
         raise AppError(
             status_code=404,
-            code="USER_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy người dùng.",
         )
     if not _can_view_payment_profile(db, viewer_id, target_user_id):
@@ -193,32 +199,42 @@ def save_my_qr_image(
 ) -> dict:
     if content_type not in ("image/png", "image/jpeg"):
         raise AppError(
-            status_code=400,
-            code="INVALID_QR_FORMAT",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Ảnh QR chỉ hỗ trợ định dạng PNG hoặc JPEG.",
         )
     if len(content) == 0 or len(content) > MAX_QR_BYTES:
         raise AppError(
-            status_code=400,
-            code="INVALID_QR_SIZE",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Kích thước ảnh QR phải lớn hơn 0 và không quá 5 MB.",
         )
 
     PRIVATE_QR_DIR.mkdir(parents=True, exist_ok=True)
     ext = "png" if content_type == "image/png" else "jpg"
     filename = f"{current_user.id}.{ext}"
-    file_path = PRIVATE_QR_DIR / filename
-    file_path.write_bytes(content)
+    file_path = resolve_safe_qr_path(filename, PRIVATE_QR_DIR)
 
     profile = db.scalar(
         select(PaymentProfile)
         .where(PaymentProfile.user_id == current_user.id)
         .with_for_update()
     )
-    now = _now()
+
+    if profile and profile.qr_storage_key and profile.qr_storage_key != filename:
+        try:
+            old_path = resolve_safe_qr_path(profile.qr_storage_key, PRIVATE_QR_DIR)
+            if old_path.is_file():
+                old_path.unlink(missing_ok=True)
+        except AppError:
+            pass
+
+    file_path.write_bytes(content)
+
+    now = utc_now()
     if profile is None:
         profile = PaymentProfile(
-            id=str(uuid.uuid4()),
+            id=uuid7_str(),
             user_id=current_user.id,
             qr_storage_key=filename,
             version=1,
@@ -240,12 +256,15 @@ def delete_my_qr_image(db: Session, *, current_user: User) -> dict:
         .with_for_update()
     )
     if profile and profile.qr_storage_key:
-        old_path = PRIVATE_QR_DIR / profile.qr_storage_key
-        if old_path.exists():
-            old_path.unlink(missing_ok=True)
+        try:
+            old_path = resolve_safe_qr_path(profile.qr_storage_key, PRIVATE_QR_DIR)
+            if old_path.is_file():
+                old_path.unlink(missing_ok=True)
+        except AppError:
+            pass
         profile.qr_storage_key = None
         profile.version += 1
-        profile.updated_at = _now()
+        profile.updated_at = utc_now()
         db.flush()
     return _serialize_profile(current_user, profile)
 
@@ -257,13 +276,14 @@ def get_transfer_payment_info(
     if transfer is None or current_user_id not in (transfer.payer_id, transfer.payee_id):
         raise AppError(
             status_code=404,
-            code="TRANSFER_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy lệnh chuyển tiền.",
         )
     payee = db.get(User, transfer.payee_id)
     profile = db.scalar(
         select(PaymentProfile).where(PaymentProfile.user_id == transfer.payee_id)
     )
+    has_qr = bool(profile and qr_file_exists(profile.qr_storage_key))
     return {
         "transfer_id": transfer.id,
         "amount_vnd": transfer.amount_vnd,
@@ -272,7 +292,7 @@ def get_transfer_payment_info(
         "bank_name": profile.bank_name if profile else None,
         "account_holder": profile.account_holder if profile else None,
         "account_number": profile.account_number if profile else None,
-        "has_qr": bool(profile and profile.qr_storage_key),
+        "has_qr": has_qr,
     }
 
 
@@ -292,17 +312,19 @@ def get_transfer_recipient_qr_bytes(
     if profile is None or not profile.qr_storage_key:
         raise AppError(
             status_code=404,
-            code="QR_NOT_FOUND",
+            code="NOT_FOUND",
             message="Người nhận chưa tải lên ảnh QR.",
         )
-    file_path = PRIVATE_QR_DIR / profile.qr_storage_key
-    if not file_path.exists():
+    file_path = resolve_safe_qr_path(profile.qr_storage_key, PRIVATE_QR_DIR)
+    if not file_path.is_file():
         raise AppError(
             status_code=404,
-            code="QR_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy tệp ảnh QR.",
         )
-    media_type = "image/png" if profile.qr_storage_key.endswith(".png") else "image/jpeg"
+    media_type = (
+        "image/png" if profile.qr_storage_key.lower().endswith(".png") else "image/jpeg"
+    )
     return file_path.read_bytes(), media_type
 
 
@@ -314,7 +336,7 @@ def get_transfer_recipient_qr_bytes(
 def register_fcm_token(
     db: Session, *, current_user_id: str, fcm_token: str, platform: str
 ) -> dict:
-    now = _now()
+    now = utc_now()
     existing = db.scalar(
         select(DeviceToken).where(DeviceToken.fcm_token == fcm_token)
     )
@@ -325,7 +347,7 @@ def register_fcm_token(
     else:
         db.add(
             DeviceToken(
-                id=str(uuid.uuid4()),
+                id=uuid7_str(),
                 user_id=current_user_id,
                 fcm_token=fcm_token,
                 platform=platform,
@@ -337,14 +359,12 @@ def register_fcm_token(
 
 
 def unregister_fcm_token(
-    db: Session, *, current_user_id: str, fcm_token: str
+    db: Session, *, current_user_id: str, fcm_token: str | None = None
 ) -> dict:
-    db.execute(
-        delete(DeviceToken).where(
-            DeviceToken.user_id == current_user_id,
-            DeviceToken.fcm_token == fcm_token,
-        )
-    )
+    stmt = delete(DeviceToken).where(DeviceToken.user_id == current_user_id)
+    if fcm_token:
+        stmt = stmt.where(DeviceToken.fcm_token == fcm_token)
+    db.execute(stmt)
     db.flush()
     return {"unregistered": True}
 
@@ -354,6 +374,19 @@ def unregister_fcm_token(
 # ---------------------------------------------------------------------------
 
 
+def _serialize_notification(n: Notification) -> dict:
+    return NotificationOut(
+        id=n.id,
+        event_type=n.event_type,
+        resource_type=n.resource_type,
+        resource_id=n.resource_id,
+        title=n.title,
+        body=n.body,
+        is_read=n.is_read,
+        created_at=to_utc_iso(n.created_at) or "",
+    ).model_dump()
+
+
 def list_notifications(
     db: Session,
     *,
@@ -361,28 +394,34 @@ def list_notifications(
     unread_only: bool = False,
     limit: int = 50,
     offset: int = 0,
-) -> list[dict]:
+) -> dict:
+    unread_count = int(
+        db.scalar(
+            select(func.count(Notification.id)).where(
+                Notification.user_id == current_user_id,
+                Notification.is_read.is_(False),
+            )
+        )
+        or 0
+    )
+
     stmt = (
         select(Notification)
         .where(Notification.user_id == current_user_id)
-        .order_by(Notification.created_at.desc())
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
     )
     if unread_only:
         stmt = stmt.where(Notification.is_read.is_(False))
-    rows = list(db.scalars(stmt.offset(offset).limit(limit)).all())
-    return [
-        NotificationOut(
-            id=n.id,
-            event_type=n.event_type,
-            resource_type=n.resource_type,
-            resource_id=n.resource_id,
-            title=n.title,
-            body=n.body,
-            is_read=n.is_read,
-            created_at=_iso(n.created_at) or "",
-        ).model_dump()
-        for n in rows
-    ]
+
+    fetched = list(db.scalars(stmt.offset(offset).limit(limit + 1)).all())
+    has_more = len(fetched) > limit
+    rows = fetched[:limit]
+
+    return NotificationListOut(
+        items=[NotificationOut(**_serialize_notification(n)) for n in rows],
+        unread_count=unread_count,
+        has_more=has_more,
+    ).model_dump()
 
 
 def mark_notification_read(
@@ -392,12 +431,12 @@ def mark_notification_read(
     if notif is None or notif.user_id != current_user_id:
         raise AppError(
             status_code=404,
-            code="NOTIFICATION_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy thông báo.",
         )
     notif.is_read = True
     db.flush()
-    return {"id": notif.id, "is_read": True}
+    return _serialize_notification(notif)
 
 
 def mark_all_read(db: Session, *, current_user_id: str) -> dict:
@@ -432,14 +471,15 @@ def persist_notifications(
     )
 
     inserted: list[NotificationEvent] = []
-    now = _now()
+    now = utc_now()
     for ev in events:
         if ev.event_dedup_key in existing_keys:
             continue
         existing_keys.add(ev.event_dedup_key)
+        notif_id = uuid7_str()
         db.add(
             Notification(
-                id=str(uuid.uuid4()),
+                id=notif_id,
                 user_id=ev.user_id,
                 event_type=ev.event_type,
                 resource_type=ev.resource_type,
@@ -451,7 +491,7 @@ def persist_notifications(
                 created_at=now,
             )
         )
-        inserted.append(ev)
+        inserted.append(replace(ev, notification_id=notif_id))
 
     db.flush()
     return inserted
@@ -486,9 +526,15 @@ def dispatch_fcm_post_commit(
                 title=ev.title,
                 body=ev.body,
                 data={
+                    "notification_id": ev.notification_id or "",
+                    "type": ev.event_type,
                     "event_type": ev.event_type,
+                    "ref_type": ev.resource_type,
                     "resource_type": ev.resource_type,
+                    "ref_id": ev.resource_id,
                     "resource_id": ev.resource_id,
+                    "title": ev.title,
+                    "body": ev.body,
                 },
             )
         except Exception as exc:  # noqa: BLE001

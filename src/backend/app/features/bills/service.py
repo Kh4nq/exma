@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import uuid
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
+from app.core.ids import uuid7_str
+from app.core.permissions import can_view_bill
+from app.core.time_utils import to_utc_iso, utc_now
 from app.features.bills.schemas import (
     BillDetailOut,
     BillItemOut,
@@ -38,23 +40,12 @@ from app.models import (
     GroupMember,
     ItemAllocation,
     ObligationLedger,
+    PaymentReceipt,
     SettlementBatchSource,
     TransferItem,
     TransferSourceAllocation,
     User,
 )
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _iso(dt: datetime | None) -> str | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=UTC)
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _format_quantity(qty: Decimal) -> str:
@@ -74,23 +65,19 @@ def _validate_scope_and_members(
     items_beneficiaries: list[list[str]],
     for_confirmation: bool,
 ) -> tuple[set[str], list[list[str]]]:
-    """Validate scope, group membership, and normalize/assign beneficiaries.
-
-    Returns:
-        (all_referenced_user_ids, resolved_beneficiary_ids_per_item)
-    """
+    """Validate scope, group membership, and normalize/assign beneficiaries (HD03 §1.2)."""
     if scope == "GROUP":
         if not group_id:
             raise AppError(
-                status_code=400,
-                code="INVALID_GROUP_SCOPE",
+                status_code=422,
+                code="VALIDATION_ERROR",
                 message="Hóa đơn nhóm bắt buộc phải có group_id.",
             )
         group = db.get(Group, group_id)
         if group is None:
             raise AppError(
                 status_code=404,
-                code="GROUP_NOT_FOUND",
+                code="NOT_FOUND",
                 message="Không tìm thấy nhóm.",
             )
         member_ids = set(
@@ -101,14 +88,14 @@ def _validate_scope_and_members(
         if owner_id not in member_ids:
             raise AppError(
                 status_code=403,
-                code="INVALID_BENEFICIARY_SCOPE",
+                code="FORBIDDEN",
                 message="Bạn không phải thành viên của nhóm này.",
             )
     else:
         if group_id is not None and group_id != "":
             raise AppError(
-                status_code=400,
-                code="INVALID_GROUP_SCOPE",
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
                 message="Hóa đơn cá nhân hoặc trực tiếp không được gắn group_id.",
             )
         member_ids = set()
@@ -120,8 +107,8 @@ def _validate_scope_and_members(
         bids = [normalize_beneficiary_id(b) for b in raw_bids]
         if len(set(bids)) != len(bids):
             raise AppError(
-                status_code=400,
-                code="DUPLICATE_BENEFICIARY",
+                status_code=422,
+                code="VALIDATION_ERROR",
                 message="Danh sách người hưởng trong một dòng bị trùng lặp.",
             )
 
@@ -132,27 +119,26 @@ def _validate_scope_and_members(
                     code="INVALID_BENEFICIARY_SCOPE",
                     message="Hóa đơn cá nhân chỉ được gán cho chính chủ hóa đơn.",
                 )
-            # Empty PERSONAL beneficiaries are assigned to owner_id
             resolved = [owner_id]
         elif scope == "GROUP":
             if not all(b in member_ids for b in bids):
                 raise AppError(
-                    status_code=400,
+                    status_code=422,
                     code="INVALID_BENEFICIARY_SCOPE",
                     message="Người hưởng phải là thành viên của nhóm.",
                 )
             if for_confirmation and not bids:
                 raise AppError(
-                    status_code=400,
-                    code="MISSING_BENEFICIARY",
+                    status_code=422,
+                    code="VALIDATION_ERROR",
                     message="Mỗi dòng hàng phải có ít nhất một người hưởng khi xác nhận.",
                 )
             resolved = sorted(bids)
         else:  # DIRECT
             if for_confirmation and not bids:
                 raise AppError(
-                    status_code=400,
-                    code="MISSING_BENEFICIARY",
+                    status_code=422,
+                    code="VALIDATION_ERROR",
                     message="Mỗi dòng hàng phải có ít nhất một người hưởng khi xác nhận.",
                 )
             resolved = sorted(bids)
@@ -160,7 +146,6 @@ def _validate_scope_and_members(
         all_user_ids.update(resolved)
         resolved_list.append(resolved)
 
-    # Verify all referenced users exist in DB
     if all_user_ids:
         existing_ids = set(
             db.scalars(select(User.id).where(User.id.in_(all_user_ids))).all()
@@ -168,8 +153,8 @@ def _validate_scope_and_members(
         missing = all_user_ids - existing_ids
         if missing:
             raise AppError(
-                status_code=400,
-                code="USER_NOT_FOUND",
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
                 message=f"Không tìm thấy người dùng: {', '.join(sorted(missing))}",
             )
 
@@ -236,7 +221,6 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
         for u in db.scalars(select(User).where(User.id.in_(user_ids))).all():
             users_map[u.id] = u
 
-    # Check active settlement batch
     active_batch_id: str | None = None
     if obligations:
         ob_ids = [ob.id for ob in obligations]
@@ -253,7 +237,6 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
 
     payment_status = _compute_payment_status(bill.status, obligations, active_batch_id)
 
-    # Build item DTOs & accumulate consumed_vnd per participant
     consumed_by_user: dict[str, int] = defaultdict(int)
     item_dtos: list[BillItemOut] = []
     for it in items:
@@ -329,45 +312,16 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
         payment_status=payment_status,
         cancel_reason=bill.cancel_reason,
         cancelled_by=bill.cancelled_by,
-        cancelled_at=_iso(bill.cancelled_at),
+        cancelled_at=to_utc_iso(bill.cancelled_at),
         active_settlement_batch_id=active_batch_id,
         version=bill.version,
         content_version=bill.content_version,
-        created_at=_iso(bill.created_at) or "",
-        confirmed_at=_iso(bill.confirmed_at),
+        created_at=to_utc_iso(bill.created_at) or "",
+        confirmed_at=to_utc_iso(bill.confirmed_at),
         items=item_dtos,
         participant_summaries=participant_dtos,
         obligations=obligation_dtos,
     ).model_dump()
-
-
-def _user_can_view_bill(db: Session, bill: Bill, user_id: str) -> bool:
-    if bill.owner_id == user_id or bill.payer_id == user_id:
-        return True
-    if bill.status == "TRASHED":
-        return False
-    if bill.status == "DRAFT" and bill.claim_status != "COLLECTING":
-        return False
-    if bill.group_id:
-        is_member = db.scalar(
-            select(GroupMember.id).where(
-                GroupMember.group_id == bill.group_id,
-                GroupMember.user_id == user_id,
-            )
-        )
-        if is_member is not None:
-            return True
-    # Also allow if user is a beneficiary or debtor
-    has_alloc = db.scalar(
-        select(ItemAllocation.id)
-        .join(BillItem, BillItem.id == ItemAllocation.bill_item_id)
-        .where(
-            BillItem.bill_id == bill.id,
-            ItemAllocation.beneficiary_id == user_id,
-        )
-        .limit(1)
-    )
-    return has_alloc is not None
 
 
 def _get_bill_or_404(db: Session, bill_id: str, lock: bool = False) -> Bill:
@@ -378,7 +332,7 @@ def _get_bill_or_404(db: Session, bill_id: str, lock: bool = False) -> Bill:
     if bill is None:
         raise AppError(
             status_code=404,
-            code="BILL_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy hóa đơn.",
         )
     return bill
@@ -399,7 +353,12 @@ def _assert_version(bill: Bill, expected_version: int) -> None:
             status_code=409,
             code="VERSION_CONFLICT",
             message="Hóa đơn đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
-            details={"current_version": bill.version, "expected_version": expected_version},
+            details={
+                "resource_type": "BILL",
+                "resource_id": bill.id,
+                "current_version": bill.version,
+                "expected_version": expected_version,
+            },
         )
 
 
@@ -416,8 +375,14 @@ def _save_items_and_allocations(
         qty_dec, scaled_qty = parse_exact_quantity(item_in.quantity)
         line_total = compute_line_total_vnd(item_in.unit_price_vnd, scaled_qty)
         total_bill_vnd += line_total
+        if total_bill_vnd > 9_223_372_036_854_775_807:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Tổng tiền hóa đơn vượt quá giới hạn int64.",
+            )
 
-        item_id = str(uuid.uuid4())
+        item_id = uuid7_str()
         db.add(
             BillItem(
                 id=item_id,
@@ -438,7 +403,7 @@ def _save_items_and_allocations(
         for bid, share_vnd in shares.items():
             db.add(
                 ItemAllocation(
-                    id=str(uuid.uuid4()),
+                    id=uuid7_str(),
                     bill_item_id=item_id,
                     beneficiary_id=bid,
                     share_amount_vnd=share_vnd,
@@ -466,6 +431,13 @@ def list_bills(
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict]:
+    if from_date is not None and to_date is not None and from_date > to_date:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Khoảng ngày lọc không hợp lệ (from_date > to_date).",
+        )
+
     stmt = select(Bill).order_by(Bill.purchase_date.desc(), Bill.created_at.desc())
 
     if view.upper() == "TRASH":
@@ -484,10 +456,9 @@ def list_bills(
 
     candidates = list(db.scalars(stmt).all())
 
-    # Filter by permission, participant_id, payment_status before slicing
     results: list[dict] = []
     for bill in candidates:
-        if not _user_can_view_bill(db, bill, current_user_id):
+        if not can_view_bill(db, bill, current_user_id):
             continue
         detail = _build_bill_detail(db, bill)
         if participant_id:
@@ -503,10 +474,10 @@ def list_bills(
 
 def get_bill_detail(db: Session, *, bill_id: str, current_user_id: str) -> dict:
     bill = _get_bill_or_404(db, bill_id)
-    if not _user_can_view_bill(db, bill, current_user_id):
+    if not can_view_bill(db, bill, current_user_id):
         raise AppError(
             status_code=404,
-            code="BILL_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy hóa đơn.",
         )
     return _build_bill_detail(db, bill)
@@ -527,8 +498,8 @@ def create_draft(
         for_confirmation=False,
     )
 
-    now = _now()
-    bill_id = str(uuid.uuid4())
+    now = utc_now()
+    bill_id = uuid7_str()
     bill = Bill(
         id=bill_id,
         owner_id=current_user_id,
@@ -605,8 +576,8 @@ def update_draft(
 
     if bill.status != "DRAFT":
         raise AppError(
-            status_code=400,
-            code="INVALID_BILL_STATUS",
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
             message="Chỉ có thể chỉnh sửa hóa đơn ở trạng thái nháp (DRAFT).",
         )
 
@@ -619,35 +590,97 @@ def update_draft(
         for_confirmation=False,
     )
 
-    # Replace existing items & allocations
-    existing_item_ids = list(
-        db.scalars(select(BillItem.id).where(BillItem.bill_id == bill.id)).all()
+    new_group_id = body.group_id if body.scope == "GROUP" else None
+    existing_items = list(
+        db.scalars(
+            select(BillItem)
+            .where(BillItem.bill_id == bill.id)
+            .order_by(BillItem.sort_order.asc())
+        ).all()
     )
-    if existing_item_ids:
-        db.execute(
-            delete(ItemAllocation).where(ItemAllocation.bill_item_id.in_(existing_item_ids))
+
+    parsed_incoming: list[tuple[Decimal, int, int]] = []
+    for item_in in body.items:
+        qty_dec, scaled_qty = parse_exact_quantity(item_in.quantity)
+        line_total = compute_line_total_vnd(item_in.unit_price_vnd, scaled_qty)
+        parsed_incoming.append((qty_dec, scaled_qty, line_total))
+
+    existing_sig = [
+        (it.name, it.unit, it.unit_price_vnd, _format_quantity(it.quantity))
+        for it in existing_items
+    ]
+    incoming_sig = [
+        (
+            it_in.name,
+            it_in.unit,
+            it_in.unit_price_vnd,
+            _format_quantity(parsed_incoming[i][0]),
         )
-        db.execute(delete(BillItem).where(BillItem.bill_id == bill.id))
-        db.flush()
+        for i, it_in in enumerate(body.items)
+    ]
 
-    total_vnd = _save_items_and_allocations(
-        db,
-        bill_id=bill.id,
-        items_input=body.items,
-        resolved_beneficiaries=resolved_bids,
+    # HD03 §3: Only bump content_version and supersede claims when scope, group_id, or item pricing/lines change
+    content_changed = (
+        bill.scope != body.scope
+        or bill.group_id != new_group_id
+        or existing_sig != incoming_sig
     )
 
-    now = _now()
-    _close_open_claims_and_supersede_pending(db, bill, now)
+    now = utc_now()
+    existing_item_ids = [it.id for it in existing_items]
+
+    if content_changed:
+        _close_open_claims_and_supersede_pending(db, bill, now)
+        if existing_item_ids:
+            db.execute(
+                delete(ItemAllocation).where(
+                    ItemAllocation.bill_item_id.in_(existing_item_ids)
+                )
+            )
+            db.execute(delete(BillItem).where(BillItem.bill_id == bill.id))
+            db.flush()
+        total_vnd = _save_items_and_allocations(
+            db,
+            bill_id=bill.id,
+            items_input=body.items,
+            resolved_beneficiaries=resolved_bids,
+        )
+        bill.content_version += 1
+    else:
+        # Preserve BillItem IDs so open claim_submissions selected_item_ids stay valid!
+        if existing_item_ids:
+            db.execute(
+                delete(ItemAllocation).where(
+                    ItemAllocation.bill_item_id.in_(existing_item_ids)
+                )
+            )
+            db.flush()
+        total_vnd = 0
+        for idx, (existing_it, item_in, bids) in enumerate(
+            zip(existing_items, body.items, resolved_bids)
+        ):
+            _, _, line_total = parsed_incoming[idx]
+            total_vnd += line_total
+            existing_it.category_code = item_in.category_code
+            existing_it.normalized_name = normalize_text(item_in.name)
+            shares = split_amount_vnd(line_total, bids)
+            for bid, share_vnd in shares.items():
+                db.add(
+                    ItemAllocation(
+                        id=uuid7_str(),
+                        bill_item_id=existing_it.id,
+                        beneficiary_id=bid,
+                        share_amount_vnd=share_vnd,
+                    )
+                )
 
     bill.scope = body.scope
-    bill.group_id = body.group_id if body.scope == "GROUP" else None
+    bill.group_id = new_group_id
     bill.title = body.title
     bill.merchant_name = body.merchant_name
     bill.purchase_date = body.purchase_date
     bill.total_amount_vnd = total_vnd
     bill.version += 1
-    bill.content_version += 1
     bill.updated_at = now
     db.flush()
 
@@ -667,8 +700,8 @@ def confirm_bill(
 
     if bill.status != "DRAFT":
         raise AppError(
-            status_code=400,
-            code="INVALID_BILL_STATUS",
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
             message="Chỉ có thể xác nhận hóa đơn ở trạng thái nháp (DRAFT).",
         )
 
@@ -685,7 +718,7 @@ def confirm_bill(
     if has_open_claim is not None or has_pending_sub is not None:
         raise AppError(
             status_code=409,
-            code="CLAIM_PENDING_OR_OPEN",
+            code="INVALID_STATE_TRANSITION",
             message="Vui lòng đóng yêu cầu khai phần và duyệt hết các đề nghị đang chờ trước khi xác nhận.",
         )
 
@@ -698,8 +731,8 @@ def confirm_bill(
     )
     if not items:
         raise AppError(
-            status_code=400,
-            code="NO_ITEMS",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Hóa đơn phải có ít nhất một dòng hàng trước khi xác nhận.",
         )
 
@@ -714,13 +747,12 @@ def confirm_bill(
     for al in allocs:
         allocs_by_item[al.bill_item_id].append(al)
 
-    # Ensure every item has beneficiaries; auto-assign owner for PERSONAL if needed
     for it in items:
         item_allocs = allocs_by_item.get(it.id, [])
         if not item_allocs:
             if bill.scope == "PERSONAL":
                 new_al = ItemAllocation(
-                    id=str(uuid.uuid4()),
+                    id=uuid7_str(),
                     bill_item_id=it.id,
                     beneficiary_id=bill.owner_id,
                     share_amount_vnd=it.line_total_vnd,
@@ -729,26 +761,32 @@ def confirm_bill(
                 allocs_by_item[it.id].append(new_al)
             else:
                 raise AppError(
-                    status_code=400,
-                    code="MISSING_BENEFICIARY",
+                    status_code=422,
+                    code="VALIDATION_ERROR",
                     message=f"Dòng '{it.name}' chưa có người hưởng.",
                 )
+        elif bill.scope == "PERSONAL":
+            if len(item_allocs) != 1 or item_allocs[0].beneficiary_id != bill.owner_id:
+                raise AppError(
+                    status_code=422,
+                    code="INVALID_BENEFICIARY_SCOPE",
+                    message="Hóa đơn cá nhân chỉ được có chính chủ hóa đơn làm người hưởng.",
+                )
 
-    # Aggregate consumed amount per beneficiary and create obligations (no self-debt)
     debtor_totals: dict[str, int] = defaultdict(int)
     for it in items:
         for al in allocs_by_item[it.id]:
             if al.beneficiary_id != bill.payer_id:
                 debtor_totals[al.beneficiary_id] += al.share_amount_vnd
 
-    now = _now()
+    now = utc_now()
     for debtor_id in sorted(debtor_totals.keys()):
         amt = debtor_totals[debtor_id]
         if amt <= 0:
             continue
         db.add(
             ObligationLedger(
-                id=str(uuid.uuid4()),
+                id=uuid7_str(),
                 bill_id=bill.id,
                 debtor_id=debtor_id,
                 creditor_id=bill.payer_id,
@@ -785,12 +823,12 @@ def trash_draft(
 
     if bill.status != "DRAFT":
         raise AppError(
-            status_code=400,
-            code="INVALID_BILL_STATUS",
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
             message="Chỉ có thể bỏ vào thùng rác hóa đơn ở trạng thái nháp (DRAFT).",
         )
 
-    now = _now()
+    now = utc_now()
     _close_open_claims_and_supersede_pending(db, bill, now)
     bill.status = "TRASHED"
     bill.trashed_at = now
@@ -814,12 +852,12 @@ def restore_draft(
 
     if bill.status != "TRASHED":
         raise AppError(
-            status_code=400,
-            code="INVALID_BILL_STATUS",
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
             message="Chỉ có thể khôi phục hóa đơn đang ở trong thùng rác (TRASHED).",
         )
 
-    now = _now()
+    now = utc_now()
     bill.status = "DRAFT"
     bill.trashed_at = None
     bill.updated_at = now
@@ -832,31 +870,56 @@ def restore_draft(
 def _evaluate_cancel_state(
     db: Session, bill: Bill, obligations: list[ObligationLedger]
 ) -> tuple[bool, str | None, str | None, str | None]:
-    """Check whether bill obligations are free of settlement locks/payments (HD03 UC-21)."""
+    """Check whether bill obligations are free of settlement locks/payments per HD03 §4.6.
+
+    Strict priority order:
+      (1) 2c: Confirmed cash receipt exists -> BILL_HAS_CONFIRMED_RECEIPT
+      (2) 2b: Transfer in PENDING_CONFIRMATION or DISPUTED -> BILL_HAS_PENDING_TRANSFER
+      (3) 2a: Ever part of an issued settlement batch (including COMPLETED_BY_NETTING) -> BILL_LOCKED_IN_SETTLEMENT
+    """
     if bill.status != "CONFIRMED":
-        return False, "INVALID_BILL_STATUS", None, None
+        return False, "INVALID_STATE_TRANSITION", None, None
 
     if not obligations:
         return True, None, None, None
 
     ob_ids = [ob.id for ob in obligations]
 
-    # 1. Confirmed receipt / settled obligation -> BILL_HAS_CONFIRMED_RECEIPT
+    # (1) 2c: Actual confirmed payment receipt on any transfer covering this bill's obligations
+    confirmed_transfer = db.scalar(
+        select(TransferItem)
+        .join(PaymentReceipt, PaymentReceipt.transfer_id == TransferItem.id)
+        .join(
+            TransferSourceAllocation,
+            TransferSourceAllocation.transfer_id == TransferItem.id,
+        )
+        .where(TransferSourceAllocation.obligation_id.in_(ob_ids))
+        .limit(1)
+    )
+    if confirmed_transfer is not None:
+        return (
+            False,
+            "BILL_HAS_CONFIRMED_RECEIPT",
+            confirmed_transfer.batch_id,
+            confirmed_transfer.id,
+        )
+
     for ob in obligations:
-        if ob.paid_settled_vnd > 0 or ob.netted_settled_vnd > 0 or ob.status == "SETTLED":
+        if ob.paid_settled_vnd > 0:
             alloc = db.scalar(
                 select(TransferSourceAllocation)
                 .where(TransferSourceAllocation.obligation_id == ob.id)
                 .limit(1)
             )
+            tr = db.get(TransferItem, alloc.transfer_id) if alloc else None
             return (
                 False,
                 "BILL_HAS_CONFIRMED_RECEIPT",
-                None,
+                tr.batch_id if tr else None,
                 alloc.transfer_id if alloc else None,
             )
 
-    # 2. Pending / disputed transfer -> BILL_HAS_PENDING_TRANSFER
+    # (2) 2b: Pending / disputed transfer covering this bill's obligations (or in its active batch)
     pending_transfer = db.scalar(
         select(TransferItem)
         .join(
@@ -877,20 +940,18 @@ def _evaluate_cancel_state(
             pending_transfer.id,
         )
 
-    # 3. Active settlement batch reservation -> BILL_LOCKED_IN_SETTLEMENT
-    active_src = db.scalar(
+    # (3) 2a: Any SettlementBatchSource record (ACTIVE or SETTLED, including COMPLETED_BY_NETTING)
+    batch_src = db.scalar(
         select(SettlementBatchSource)
-        .where(
-            SettlementBatchSource.obligation_id.in_(ob_ids),
-            SettlementBatchSource.source_status == "ACTIVE",
-        )
+        .where(SettlementBatchSource.obligation_id.in_(ob_ids))
+        .order_by(SettlementBatchSource.created_at.desc())
         .limit(1)
     )
-    if active_src is not None:
-        return False, "BILL_LOCKED_IN_SETTLEMENT", active_src.batch_id, None
+    if batch_src is not None:
+        return False, "BILL_LOCKED_IN_SETTLEMENT", batch_src.batch_id, None
 
     for ob in obligations:
-        if ob.status == "RESERVED":
+        if ob.status in ("RESERVED", "SETTLED") or ob.netted_settled_vnd > 0:
             return False, "BILL_LOCKED_IN_SETTLEMENT", None, None
 
     return True, None, None, None
@@ -899,6 +960,13 @@ def _evaluate_cancel_state(
 def get_cancel_preview(db: Session, *, bill_id: str, current_user_id: str) -> dict:
     bill = _get_bill_or_404(db, bill_id)
     _assert_owner(bill, current_user_id)
+
+    if bill.status != "CONFIRMED":
+        raise AppError(
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
+            message="Chỉ có thể xem trước hủy cho hóa đơn ở trạng thái CONFIRMED.",
+        )
 
     obligations = list(
         db.scalars(
@@ -912,7 +980,6 @@ def get_cancel_preview(db: Session, *, bill_id: str, current_user_id: str) -> di
         db, bill, obligations
     )
 
-    # Owner's consumed spend reduction
     owner_shares = db.scalars(
         select(ItemAllocation.share_amount_vnd)
         .join(BillItem, BillItem.id == ItemAllocation.bill_item_id)
@@ -967,8 +1034,8 @@ def cancel_bill(
 
     if bill.status != "CONFIRMED":
         raise AppError(
-            status_code=400,
-            code="INVALID_BILL_STATUS",
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
             message="Chỉ có thể hủy hóa đơn đã xác nhận (CONFIRMED).",
         )
 
@@ -976,6 +1043,7 @@ def cancel_bill(
         db.scalars(
             select(ObligationLedger)
             .where(ObligationLedger.bill_id == bill.id)
+            .order_by(ObligationLedger.id.asc())
             .with_for_update()
         ).all()
     )
@@ -986,7 +1054,7 @@ def cancel_bill(
     if not can_cancel:
         raise AppError(
             status_code=409,
-            code=block_code or "CANCEL_BLOCKED",
+            code=block_code or "BILL_LOCKED_IN_SETTLEMENT",
             message="Không thể hủy hóa đơn vì có nghĩa vụ nợ đang trong đợt thanh toán hoặc đã đối trừ.",
             details={
                 "blocking_batch_id": blocking_batch_id,
@@ -994,7 +1062,7 @@ def cancel_bill(
             },
         )
 
-    now = _now()
+    now = utc_now()
     for ob in obligations:
         ob.status = "VOIDED"
         ob.version += 1

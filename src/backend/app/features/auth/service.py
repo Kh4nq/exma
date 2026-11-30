@@ -1,55 +1,31 @@
-"""Auth service — toàn bộ logic nghiệp vụ BE2.
-
-Quy tắc:
-  - Băm mật khẩu: Argon2 qua passlib[argon2].
-  - OTP: 6 chữ số ngẫu nhiên bằng secrets.randbelow(1_000_000), pad trái bằng 0.
-  - Băm OTP lưu DB: SHA-256 (không cần argon2 vì OTP ngắn hạn, 300s).
-  - JWT: HS256, payload {sub: user_id, exp: now+7days}, ký bằng settings.jwt_secret.
-  - KHÔNG cấp JWT trước khi verify OTP thành công.
-  - Cooldown gửi lại OTP: 60 giây.
-  - Max sai OTP: 5 lần/challenge → khoá challenge.
-  - Email trùng (is_verified=True) → 409.
-  - Email đã tồn tại nhưng chưa verify → cho phép đăng ký lại (tạo challenge mới).
-"""
+"""Auth service — toàn bộ logic nghiệp vụ BE2 chuẩn HD04 §1."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import jwt
 from passlib.context import CryptContext
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.envelope import AppError
-from app.models import EmailChallenge, User
+from app.core.ids import uuid7_str
+from app.core.time_utils import ensure_utc, to_utc_iso, utc_now
+from app.models import DeviceToken, EmailChallenge, User
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Passlib context — Argon2 primary, bcrypt fallback khi verify hash cũ
-# ---------------------------------------------------------------------------
 _pwd_ctx = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
 OTP_TTL_SECONDS = 300          # 5 phút
 OTP_COOLDOWN_SECONDS = 60      # cooldown gửi lại
 OTP_MAX_ATTEMPTS = 5           # tối đa sai
 JWT_EXPIRE_DAYS = 7
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _hash_password(plain: str) -> str:
@@ -65,11 +41,14 @@ def _verify_password(plain: str, hashed: str) -> bool:
 
 def _hash_otp(code: str) -> str:
     """SHA-256 hex của mã OTP để lưu DB."""
-    return hashlib.sha256(code.encode()).hexdigest()
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
 def _generate_otp() -> str:
-    """Sinh mã OTP 6 chữ số ngẫu nhiên, pad trái bằng 0 nếu cần."""
+    """Sinh mã OTP 6 chữ số ngẫu nhiên (hoặc DEMO_FIXED_OTP chỉ khi APP_ENV=development)."""
+    fixed = settings.demo_fixed_otp.strip()
+    if settings.app_env.lower() == "development" and len(fixed) == 6 and fixed.isdigit():
+        return fixed
     return str(secrets.randbelow(1_000_000)).zfill(6)
 
 
@@ -82,49 +61,29 @@ def _mask_email(email: str) -> str:
 
 def _make_jwt(user_id: str) -> tuple[str, str]:
     """Trả (token_string, expires_at_iso_z)."""
-    exp = _now() + timedelta(days=JWT_EXPIRE_DAYS)
+    exp = utc_now() + timedelta(days=JWT_EXPIRE_DAYS)
     payload = {"sub": user_id, "exp": exp}
     token = jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
-    return token, exp.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _get_active_challenge(
-    db: Session, email: str, purpose: str
-) -> EmailChallenge | None:
-    """Lấy challenge chưa consumed, chưa hết hạn, còn lượt thử."""
-    stmt = (
-        select(EmailChallenge)
-        .where(
-            EmailChallenge.email == email,
-            EmailChallenge.purpose == purpose,
-            EmailChallenge.consumed_at.is_(None),
-            EmailChallenge.expires_at > _now(),
-            EmailChallenge.attempts < OTP_MAX_ATTEMPTS,
-        )
-        .order_by(EmailChallenge.created_at.desc())
-        .limit(1)
-    )
-    return db.scalar(stmt)
+    return token, to_utc_iso(exp) or ""
 
 
 def _invalidate_old_challenges(db: Session, email: str, purpose: str) -> None:
-    """Đánh dấu tất cả challenge cũ là consumed để vô hiệu hoá."""
+    """Đánh dấu tất cả challenge cũ chưa dùng là consumed để vô hiệu hoá."""
+    now = utc_now()
     stmt = select(EmailChallenge).where(
         EmailChallenge.email == email,
         EmailChallenge.purpose == purpose,
         EmailChallenge.consumed_at.is_(None),
     )
     for ch in db.scalars(stmt).all():
-        ch.consumed_at = _now()
+        ch.consumed_at = now
 
 
 def _create_challenge(
     db: Session, email: str, purpose: str, user_id: str | None
 ) -> tuple[str, str]:
-    """Tạo challenge mới, trả về (challenge_id, otp_plaintext)."""
-    import uuid
-
-    challenge_id = str(uuid.uuid4())
+    """Tạo challenge mới bằng UUIDv7, trả về (challenge_id, otp_plaintext)."""
+    challenge_id = uuid7_str()
     code = _generate_otp()
     ch = EmailChallenge(
         id=challenge_id,
@@ -133,7 +92,7 @@ def _create_challenge(
         purpose=purpose,
         code_hash=_hash_otp(code),
         attempts=0,
-        expires_at=_now() + timedelta(seconds=OTP_TTL_SECONDS),
+        expires_at=utc_now() + timedelta(seconds=OTP_TTL_SECONDS),
     )
     db.add(ch)
     db.flush()
@@ -144,6 +103,7 @@ def _create_challenge(
 # Public service functions
 # ---------------------------------------------------------------------------
 
+
 def register(
     db: Session,
     display_name: str,
@@ -151,14 +111,7 @@ def register(
     password: str,
     email_sender,
 ) -> dict:
-    """Đăng ký tài khoản mới.
-
-    Returns:
-        dict với email, purpose, message để bọc trong ChallengeOut.
-
-    Raises:
-        AppError 409: Email đã tồn tại và đã xác minh.
-    """
+    """Đăng ký tài khoản mới hoặc gửi lại xác minh cho tài khoản chưa kích hoạt."""
     email = email.lower().strip()
 
     existing_user = db.scalar(select(User).where(User.email == email))
@@ -169,37 +122,35 @@ def register(
             message="Email này đã được đăng ký và xác minh. Vui lòng đăng nhập.",
         )
 
-    # Nếu user tồn tại nhưng chưa verify → cập nhật thông tin, gửi lại OTP
+    now = utc_now()
     if existing_user is not None:
         existing_user.display_name = display_name
         existing_user.password_hash = _hash_password(password)
+        existing_user.updated_at = now
         db.flush()
         user_id = existing_user.id
     else:
-        # Tạo user mới chưa verified
-        import uuid
-        user_id = str(uuid.uuid4())
+        user_id = uuid7_str()
         new_user = User(
             id=user_id,
             email=email,
             display_name=display_name,
             password_hash=_hash_password(password),
             is_verified=False,
+            created_at=now,
+            updated_at=now,
         )
         db.add(new_user)
         db.flush()
 
-    # Vô hiệu challenge cũ, tạo challenge mới
     _invalidate_old_challenges(db, email, "REGISTER")
     challenge_id, code = _create_challenge(db, email, "REGISTER", user_id)
     db.commit()
 
-    # Gửi email sau khi commit (không rollback tiền nếu gửi lỗi)
     try:
         email_sender.send_otp(to_email=email, otp_code=code, purpose="REGISTER")
     except Exception as exc:  # noqa: BLE001
-        logger.error("Gửi email OTP thất bại (register): %s", exc)
-        # Không raise — user đã được tạo, có thể resend
+        logger.error("Gửi email OTP thất bại (register): %s", type(exc).__name__)
 
     return {
         "challenge_id": challenge_id,
@@ -216,14 +167,10 @@ def login(
     password: str,
     email_sender,
 ) -> dict:
-    """Đăng nhập — kiểm tra credentials, tạo OTP challenge.
+    """Đăng nhập bước 1: kiểm tra mật khẩu và phát hành OTP challenge.
 
-    Returns:
-        dict với email, purpose, message.
-
-    Raises:
-        AppError 401: Sai email hoặc mật khẩu.
-        AppError 403: Tài khoản chưa xác minh.
+    Nếu tài khoản chưa xác minh email nhưng đúng mật khẩu, phát hành lại
+    challenge REGISTER để người dùng hoàn tất xác minh ngay mà không bị kẹt.
     """
     email = email.lower().strip()
 
@@ -235,25 +182,19 @@ def login(
             message="Email hoặc mật khẩu không đúng.",
         )
 
-    if not user.is_verified:
-        raise AppError(
-            status_code=403,
-            code="EMAIL_NOT_VERIFIED",
-            message="Tài khoản chưa xác minh. Vui lòng kiểm tra email đăng ký.",
-        )
-
-    _invalidate_old_challenges(db, email, "LOGIN")
-    challenge_id, code = _create_challenge(db, email, "LOGIN", user.id)
+    purpose = "LOGIN" if user.is_verified else "REGISTER"
+    _invalidate_old_challenges(db, email, purpose)
+    challenge_id, code = _create_challenge(db, email, purpose, user.id)
     db.commit()
 
     try:
-        email_sender.send_otp(to_email=email, otp_code=code, purpose="LOGIN")
+        email_sender.send_otp(to_email=email, otp_code=code, purpose=purpose)
     except Exception as exc:  # noqa: BLE001
-        logger.error("Gửi email OTP thất bại (login): %s", exc)
+        logger.error("Gửi email OTP thất bại (login): %s", type(exc).__name__)
 
     return {
         "challenge_id": challenge_id,
-        "purpose": "LOGIN",
+        "purpose": purpose,
         "masked_email": _mask_email(email),
         "expires_in_seconds": OTP_TTL_SECONDS,
         "resend_after_seconds": OTP_COOLDOWN_SECONDS,
@@ -266,33 +207,33 @@ def verify_otp(
     purpose: str,
     code: str,
 ) -> dict:
-    """Xác minh mã OTP — đây là bước DUY NHẤT cấp JWT (HD04 §1.2)."""
-    now = _now()
+    """Xác minh mã OTP — bước DUY NHẤT cấp JWT (HD04 §1.2)."""
+    now = utc_now()
 
     challenge = db.scalar(
-        select(EmailChallenge).where(
+        select(EmailChallenge)
+        .where(
             EmailChallenge.id == challenge_id,
             EmailChallenge.purpose == purpose,
             EmailChallenge.consumed_at.is_(None),
         )
+        .with_for_update()
     )
 
     if challenge is None:
         raise AppError(
             status_code=400,
-            code="OTP_NOT_FOUND",
-            message="Không tìm thấy yêu cầu xác minh. Vui lòng đăng nhập lại.",
+            code="OTP_INVALID",
+            message="Không tìm thấy yêu cầu xác minh hợp lệ. Vui lòng yêu cầu mã mới.",
         )
 
-    # Kiểm tra hết hạn TRƯỚC khi tăng attempts
-    if challenge.expires_at.replace(tzinfo=UTC) < now:
+    if ensure_utc(challenge.expires_at) < now:
         raise AppError(
             status_code=400,
             code="OTP_EXPIRED",
             message="Mã xác minh đã hết hạn. Vui lòng yêu cầu mã mới.",
         )
 
-    # Kiểm tra đã vượt lần thử
     if challenge.attempts >= OTP_MAX_ATTEMPTS:
         raise AppError(
             status_code=400,
@@ -300,7 +241,6 @@ def verify_otp(
             message="Đã vượt quá số lần thử. Vui lòng yêu cầu mã mới.",
         )
 
-    # Tăng attempts và kiểm tra mã
     challenge.attempts += 1
 
     if _hash_otp(code) != challenge.code_hash:
@@ -320,10 +260,8 @@ def verify_otp(
             details={"remaining_attempts": remaining},
         )
 
-    # Mã đúng → consume challenge
     challenge.consumed_at = now
 
-    # Lấy user để cấp JWT
     user = db.get(User, challenge.user_id)
     if user is None:
         raise AppError(
@@ -332,14 +270,13 @@ def verify_otp(
             message="Lỗi nội bộ: không tìm thấy user.",
         )
 
-    # Nếu là REGISTER lần đầu → đánh dấu verified
     if not user.is_verified:
         user.is_verified = True
+        user.updated_at = now
 
     db.flush()
     db.commit()
 
-    # Cấp JWT
     token, expires_at = _make_jwt(user.id)
 
     return {
@@ -359,15 +296,26 @@ def resend_otp(
     challenge_id: str,
     email_sender,
 ) -> dict:
-    """Gửi lại OTP theo challenge_id — cooldown 60 giây, vô hiệu mã cũ (HD04 §1.2)."""
-    now = _now()
+    """Gửi lại OTP theo challenge_id chưa tiêu thụ — cooldown 60s, vô hiệu mã cũ (HD04 §1.2)."""
+    now = utc_now()
 
-    prev = db.get(EmailChallenge, challenge_id)
+    prev = db.scalar(
+        select(EmailChallenge)
+        .where(EmailChallenge.id == challenge_id)
+        .with_for_update()
+    )
     if prev is None:
         raise AppError(
             status_code=404,
-            code="OTP_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy yêu cầu xác minh.",
+        )
+
+    if prev.consumed_at is not None:
+        raise AppError(
+            status_code=400,
+            code="OTP_EXPIRED",
+            message="Yêu cầu xác minh này đã được sử dụng hoặc vô hiệu. Vui lòng đăng nhập lại.",
         )
 
     email = prev.email
@@ -377,35 +325,20 @@ def resend_otp(
     if user is None:
         raise AppError(
             status_code=404,
-            code="USER_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy tài khoản với email này.",
         )
 
-    # Kiểm tra cooldown dựa trên challenge chưa consumed gần nhất
-    stmt = (
-        select(EmailChallenge)
-        .where(
-            EmailChallenge.email == email,
-            EmailChallenge.purpose == purpose,
-            EmailChallenge.consumed_at.is_(None),
+    created = ensure_utc(prev.created_at)
+    elapsed = (now - created).total_seconds()
+    if elapsed < OTP_COOLDOWN_SECONDS:
+        wait = max(1, int(OTP_COOLDOWN_SECONDS - elapsed))
+        raise AppError(
+            status_code=429,
+            code="RATE_LIMITED",
+            message=f"Vui lòng chờ {wait} giây trước khi gửi lại mã.",
+            details={"retry_after_seconds": wait},
         )
-        .order_by(EmailChallenge.created_at.desc())
-        .limit(1)
-    )
-    last_challenge = db.scalar(stmt)
-    if last_challenge is not None:
-        created = last_challenge.created_at
-        if created.tzinfo is None:
-            created = created.replace(tzinfo=UTC)
-        elapsed = (now - created).total_seconds()
-        if elapsed < OTP_COOLDOWN_SECONDS:
-            wait = int(OTP_COOLDOWN_SECONDS - elapsed)
-            raise AppError(
-                status_code=429,
-                code="RATE_LIMITED",
-                message=f"Vui lòng chờ {wait} giây trước khi gửi lại mã.",
-                details={"retry_after_seconds": wait},
-            )
 
     _invalidate_old_challenges(db, email, purpose)
     new_challenge_id, code = _create_challenge(db, email, purpose, user.id)
@@ -414,7 +347,7 @@ def resend_otp(
     try:
         email_sender.send_otp(to_email=email, otp_code=code, purpose=purpose)
     except Exception as exc:  # noqa: BLE001
-        logger.error("Gửi email OTP thất bại (resend): %s", exc)
+        logger.error("Gửi email OTP thất bại (resend): %s", type(exc).__name__)
 
     return {
         "challenge_id": new_challenge_id,
@@ -425,13 +358,27 @@ def resend_otp(
     }
 
 
+def logout_user(
+    db: Session,
+    *,
+    user_id: str,
+    fcm_token: str | None = None,
+) -> None:
+    """Xóa FCM token của người dùng khi đăng xuất (HD04 §1.2)."""
+    stmt = delete(DeviceToken).where(DeviceToken.user_id == user_id)
+    if fcm_token and fcm_token.strip():
+        stmt = stmt.where(DeviceToken.fcm_token == fcm_token.strip())
+    db.execute(stmt)
+    db.commit()
+
+
 def get_user_by_id(db: Session, user_id: str) -> User:
     """Lấy user theo ID; raise 404 nếu không tìm thấy."""
     user = db.get(User, user_id)
     if user is None:
         raise AppError(
             status_code=404,
-            code="USER_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy người dùng.",
         )
     return user
@@ -446,7 +393,7 @@ def lookup_user_by_email(db: Session, email: str) -> User:
     if user is None:
         raise AppError(
             status_code=404,
-            code="USER_NOT_FOUND",
+            code="NOT_FOUND",
             message="Không tìm thấy người dùng với email này.",
         )
     return user
