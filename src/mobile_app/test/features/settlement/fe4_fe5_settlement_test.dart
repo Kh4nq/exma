@@ -1,0 +1,774 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:exma_mobile/app/bills_app.dart';
+import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/core/network/api_client.dart';
+import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/features/bills/application/bill_providers.dart';
+import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
+import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
+import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
+import 'package:exma_mobile/features/groups/application/group_providers.dart';
+import 'package:exma_mobile/features/groups/data/mock_group_repository.dart';
+import 'package:exma_mobile/features/groups/domain/group_repository.dart';
+import 'package:exma_mobile/features/search_stats/application/search_stats_providers.dart';
+import 'package:exma_mobile/features/search_stats/data/mock_search_stats_repository.dart';
+import 'package:exma_mobile/features/settlement/application/settlement_providers.dart';
+import 'package:exma_mobile/features/settlement/data/mock_settlement_repository.dart';
+import 'package:exma_mobile/features/settlement/data/remote_settlement_repository.dart';
+import 'package:exma_mobile/features/settlement/domain/settlement_models.dart';
+import 'package:exma_mobile/features/settlement/domain/settlement_repository.dart';
+
+class _SettlementApiCall {
+  final String method;
+  final String path;
+  final Map<String, dynamic>? query;
+  final Object? body;
+  final String? idempotencyKey;
+  final String? fileField;
+  final String? filePath;
+
+  const _SettlementApiCall(
+    this.method,
+    this.path, {
+    this.query,
+    this.body,
+    this.idempotencyKey,
+    this.fileField,
+    this.filePath,
+  });
+}
+
+class _FakeSettlementApiClient implements ApiClient {
+  final List<_SettlementApiCall> calls = [];
+  bool offline = false;
+  ApiError? forcedError;
+  Map<String, dynamic> nextData = const {};
+  List<int> nextBytes = kSampleQrPngBytes;
+  final DateTime serverTime = DateTime.utc(2026, 11, 20, 10, 0);
+
+  Future<ApiResponse<Map<String, dynamic>>> _handle(
+    _SettlementApiCall call,
+  ) async {
+    calls.add(call);
+    if (forcedError != null) throw forcedError!;
+    if (offline) {
+      throw const ApiError(
+        code: 'NETWORK_ERROR',
+        message: 'Mất kết nối mạng.',
+      );
+    }
+    return ApiResponse(
+      data: nextData,
+      requestId: 'req_settle_test',
+      serverTime: serverTime,
+    );
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
+  }) =>
+      _handle(_SettlementApiCall('GET', path, query: queryParameters));
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> post(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      _handle(
+        _SettlementApiCall(
+          'POST',
+          path,
+          body: body,
+          idempotencyKey: idempotencyKey,
+        ),
+      );
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> put(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      _handle(
+        _SettlementApiCall(
+          'PUT',
+          path,
+          body: body,
+          idempotencyKey: idempotencyKey,
+        ),
+      );
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> patch(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      throw UnsupportedError('Unexpected PATCH');
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> delete(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      _handle(
+        _SettlementApiCall(
+          'DELETE',
+          path,
+          body: body,
+          idempotencyKey: idempotencyKey,
+        ),
+      );
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> postMultipart(
+    String path, {
+    required String fileField,
+    required String filePath,
+    Map<String, String>? fields,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      _handle(
+        _SettlementApiCall(
+          'MULTIPART',
+          path,
+          fileField: fileField,
+          filePath: filePath,
+          idempotencyKey: idempotencyKey,
+        ),
+      );
+
+  @override
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) async {
+    calls.add(_SettlementApiCall('BYTES', path));
+    if (forcedError != null) throw forcedError!;
+    return nextBytes;
+  }
+}
+
+class _FakeBankLauncher implements ExternalBankLauncher {
+  final List<Uri> launchedUris = [];
+
+  @override
+  Future<bool> openBankApp(Uri uri) async {
+    launchedUris.add(uri);
+    return true;
+  }
+}
+
+class _FakeQrPicker implements QrImagePicker {
+  final String? pickedPath;
+  const _FakeQrPicker(this.pickedPath);
+
+  @override
+  Future<String?> pickQrImagePath() async => pickedPath;
+}
+
+class _UncertainConfirmRepo extends MockSettlementRepository {
+  bool timeoutNextConfirm = false;
+  bool commitBeforeTimeout = true;
+  final List<String> confirmKeys = [];
+
+  _UncertainConfirmRepo({
+    super.currentUserId,
+    super.groupOwnerId,
+  });
+
+  @override
+  Future<SettlementBatchDto> confirmReceived(
+    String transferId, {
+    required int expectedVersion,
+    required String idempotencyKey,
+  }) async {
+    confirmKeys.add(idempotencyKey);
+    if (timeoutNextConfirm) {
+      timeoutNextConfirm = false;
+      if (commitBeforeTimeout) {
+        await super.confirmReceived(
+          transferId,
+          expectedVersion: expectedVersion,
+          idempotencyKey: idempotencyKey,
+        );
+      }
+      throw NetworkUncertainException(
+        idempotencyKey: idempotencyKey,
+        endpoint: '/transfers/$transferId/confirm-received',
+        message: 'timeout',
+      );
+    }
+    return super.confirmReceived(
+      transferId,
+      expectedVersion: expectedVersion,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+}
+
+const _participants = [
+  BillParticipant(BillFixtures.an, 'An'),
+  BillParticipant(BillFixtures.binh, 'Bình'),
+  BillParticipant(BillFixtures.chi, 'Chi'),
+];
+
+Future<ProviderContainer> _pumpSettlementApp(
+  WidgetTester t, {
+  required BillRepository billRepo,
+  required GroupRepository groupRepo,
+  required SettlementRepository settlementRepo,
+  required PaymentProfileRepository paymentRepo,
+  required String location,
+  String userId = BillFixtures.an,
+  String displayName = 'An',
+  ExternalBankLauncher? bankLauncher,
+  QrImagePicker? qrPicker,
+}) async {
+  t.view.physicalSize = const Size(480, 1100);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+
+  final router = createBillRouter(initialLocation: location);
+  addTearDown(router.dispose);
+  final searchStatsRepo = MockSearchStatsRepository(billRepo, ownerId: userId);
+
+  await t.pumpWidget(
+    ProviderScope(
+      overrides: [
+        billRepositoryProvider.overrideWithValue(billRepo),
+        groupRepositoryProvider.overrideWithValue(groupRepo),
+        settlementRepositoryProvider.overrideWithValue(settlementRepo),
+        paymentProfileRepositoryProvider.overrideWithValue(paymentRepo),
+        searchRepositoryProvider.overrideWithValue(searchStatsRepo),
+        statsRepositoryProvider.overrideWithValue(searchStatsRepo),
+        if (bankLauncher != null)
+          externalBankLauncherProvider.overrideWithValue(bankLauncher),
+        if (qrPicker != null)
+          qrImagePickerProvider.overrideWithValue(qrPicker),
+        billRouterProvider.overrideWithValue(router),
+        billSessionProvider.overrideWithValue(
+          SessionState(
+            mode: AppMode.authenticated,
+            userId: userId,
+            displayName: displayName,
+          ),
+        ),
+        billParticipantsProvider.overrideWithValue(_participants),
+      ],
+      child: const BillsApp(),
+    ),
+  );
+  await t.pumpAndSettle();
+  return ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+}
+
+Future<void> _tap(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  sqfliteFfiInit();
+
+  test(
+    'RemoteSettlementRepository & RemotePaymentProfileRepository enforce HD06 endpoints, private QR safety, and per-user cache',
+    () async {
+      final localDb = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(localDb.close);
+      final cache = AccountReadCacheStore(localDb);
+      final api = _FakeSettlementApiClient();
+      final settleAn = RemoteSettlementRepository(
+        api,
+        cacheStore: cache,
+        userId: BillFixtures.an,
+      );
+      final settleBinh = RemoteSettlementRepository(
+        api,
+        cacheStore: cache,
+        userId: BillFixtures.binh,
+      );
+      final payAn = RemotePaymentProfileRepository(
+        api,
+        cacheStore: cache,
+        userId: BillFixtures.an,
+      );
+
+      api.nextData = {
+        'scope': 'PERSONAL',
+        'my_to_pay_vnd': 0,
+        'my_to_receive_vnd': 270000,
+        'member_balances': const <Map<String, dynamic>>[],
+        'open_sources': const <Map<String, dynamic>>[],
+        'active_batches': const <Map<String, dynamic>>[],
+      };
+      final onlineSummary = await settleAn.getDebtsSummary(scope: 'PERSONAL');
+      expect(onlineSummary.isFromStaleCache, isFalse);
+      expect(onlineSummary.data.myToReceiveVnd, 270000);
+
+      // Offline read serves An's stale cache without leaking to Bình
+      api.offline = true;
+      final staleAn = await settleAn.getDebtsSummary(scope: 'PERSONAL');
+      expect(staleAn.isFromStaleCache, isTrue);
+      expect(staleAn.data.myToReceiveVnd, 270000);
+      await expectLater(
+        settleBinh.getDebtsSummary(scope: 'PERSONAL'),
+        throwsA(isA<ApiError>()),
+      );
+
+      // PaymentProfile PUT never sends qr_storage_key (prevents Path Traversal & preserves QR)
+      api.offline = false;
+      api.calls.clear();
+      api.nextData = {
+        'id': 'pp_an',
+        'user_id': BillFixtures.an,
+        'display_name': 'An',
+        'bank_name': 'VCB',
+        'account_holder': 'NGUYEN VAN AN',
+        'account_number': '0123456789',
+        'has_qr': true,
+        'version': 2,
+      };
+      final updatedProfile = await payAn.updateMyPaymentProfile(
+        expectedVersion: 1,
+        bankName: ' VCB ',
+        accountHolder: ' NGUYEN VAN AN ',
+        accountNumber: ' 0123456789 ',
+        idempotencyKey: 'idem_pp_put',
+      );
+      expect(updatedProfile.hasQr, isTrue);
+      final putBody = api.calls.last.body as Map<String, dynamic>;
+      expect(putBody.containsKey('qr_storage_key'), isFalse);
+      expect(putBody['account_number'], '0123456789');
+
+      // Multipart upload, DELETE QR, and binary recipient QR bytes
+      await payAn.uploadMyQrImage(filePath: '/tmp/qr.png');
+      expect(api.calls.last.method, 'MULTIPART');
+      expect(api.calls.last.path, '/users/me/payment-profile/qr');
+      expect(api.calls.last.fileField, 'file');
+
+      await payAn.deleteMyQrImage();
+      expect(api.calls.last.method, 'DELETE');
+      expect(api.calls.last.path, '/users/me/payment-profile/qr');
+
+      final qrBytes = await payAn.getTransferRecipientQrBytes('tr_01');
+      expect(api.calls.last.method, 'BYTES');
+      expect(api.calls.last.path, '/transfers/tr_01/recipient-qr');
+      expect(qrBytes, kSampleQrPngBytes);
+    },
+  );
+
+  testWidgets(
+    'DebtsScreen (UI-22) shows OfflineBanner and disables issuing when offline; MEMBER is blocked from issuing GROUP settlement (TC-23)',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository(
+        currentUserId: BillFixtures.an,
+        currentDisplayName: 'An',
+      );
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.an,
+        groupOwnerId: BillFixtures.chi,
+        isOffline: true,
+      );
+
+      final container = await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/debts',
+        userId: BillFixtures.an,
+        displayName: 'An',
+      );
+
+      expect(find.byKey(const Key('debts-offline-banner')), findsOneWidget);
+      final cta = t.widget<FilledButton>(
+        find.byKey(const Key('open-new-settlement')),
+      );
+      expect(cta.onPressed, isNull);
+
+      // Reconnect online as An (MEMBER of Nhà chung, Chi is OWNER) -> preview GROUP -> blocked from issuing
+      settleRepo.isOffline = false;
+      container
+          .read(billRouterProvider)
+          .go('/settlements/new?scope=GROUP&groupId=${BillFixtures.groupId}');
+      await t.pumpAndSettle();
+
+      await _tap(t, find.byKey(const Key('preview-settlement-cta')));
+      expect(
+        find.byKey(const Key('cannot-issue-group-banner')),
+        findsOneWidget,
+      );
+      final issueBtn = t.widget<FilledButton>(
+        find.byKey(const Key('issue-settlement-cta')),
+      );
+      expect(issueBtn.onPressed, isNull);
+    },
+  );
+
+  testWidgets(
+    'TC-22 & TC-23 (UI-23..UI-25, UI-51): Group OWNER Chi previews cross-debt netting, issues batch without premature deduction, and PAIR exact netting reaches COMPLETED_BY_NETTING',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      );
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.chi,
+        groupOwnerId: BillFixtures.chi,
+      );
+      // Add cross-debt inside Nhà chung: An owes Bình 50.000đ -> Bình->An nets to 130k, Chi->An stays 90k (total transfer = 220.000đ)
+      settleRepo.addOpenObligation(
+        id: 'ob_cross_50k',
+        billId: 'bill_cross_50k',
+        groupId: BillFixtures.groupId,
+        debtorId: BillFixtures.an,
+        creditorId: BillFixtures.binh,
+        amountVnd: 50000,
+      );
+
+      await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/settlements/new?scope=GROUP&groupId=${BillFixtures.groupId}',
+        userId: BillFixtures.chi,
+        displayName: 'Chi',
+      );
+
+      await _tap(t, find.byKey(const Key('preview-settlement-cta')));
+      expect(
+        find.byKey(const Key('preview-transfer-summary-card')),
+        findsOneWidget,
+      );
+      expect(find.text('220.000 đ'), findsWidgets);
+
+      await _tap(t, find.byKey(const Key('issue-settlement-cta')));
+      expect(find.byKey(const Key('batch-progress-text')), findsOneWidget);
+      expect(find.text('Tiến độ: Đã trả 0/2 khoản'), findsOneWidget);
+
+      // Verify HD06 invariant: ISSUED batch reserves obligations (180k + 90k - 50k = 220k net receivable)
+      // and does NOT prematurely deduct An's receivable balance before confirm-received!
+      settleRepo.currentUserId = BillFixtures.an;
+      final anSummaryAfterIssue =
+          await settleRepo.getDebtsSummary(scope: 'PERSONAL');
+      expect(anSummaryAfterIssue.data.myToReceiveVnd, 220000);
+      expect(anSummaryAfterIssue.data.myToPayVnd, 0);
+
+      // Verify PAIR exact cross-debt (An <-> Bình 100.000đ each) -> COMPLETED_BY_NETTING immediately
+      final pairRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.an,
+        seedH01: false,
+      );
+      pairRepo.addOpenObligation(
+        id: 'pair_1',
+        billId: 'bill_p1',
+        debtorId: BillFixtures.an,
+        creditorId: BillFixtures.binh,
+        amountVnd: 100000,
+      );
+      pairRepo.addOpenObligation(
+        id: 'pair_2',
+        billId: 'bill_p2',
+        debtorId: BillFixtures.binh,
+        creditorId: BillFixtures.an,
+        amountVnd: 100000,
+      );
+      final nettedBatch = await pairRepo.issueSettlement(
+        scope: 'PAIR',
+        counterpartyId: BillFixtures.binh,
+        idempotencyKey: 'idem_pair_netting',
+      );
+      expect(nettedBatch.status, 'COMPLETED_BY_NETTING');
+      expect(nettedBatch.transfers, isEmpty);
+      final afterNetted = await pairRepo.getDebtsSummary(scope: 'PERSONAL');
+      expect(afterNetted.data.myToPayVnd, 0);
+      expect(afterNetted.data.myToReceiveVnd, 0);
+    },
+  );
+
+  testWidgets(
+    'TC-24 (UI-26..UI-28): PaymentProfileScreen saves bank info without wiping QR, deletes QR, and uploads new QR',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository();
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.an,
+      );
+
+      await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/payment-profile',
+        userId: BillFixtures.an,
+        displayName: 'An',
+        qrPicker: const _FakeQrPicker('mock_picked_qr.png'),
+      );
+
+      expect(find.text('Thông tin nhận tiền'), findsOneWidget);
+      await t.enterText(
+        find.byKey(const Key('payment-account-number')),
+        '9988776655',
+      );
+      await _tap(t, find.byKey(const Key('save-payment-profile')));
+      expect(
+        find.text('Đã lưu thông tin ngân hàng (giữ nguyên mã QR hiện có).'),
+        findsOneWidget,
+      );
+
+      final afterSave = await settleRepo.getMyPaymentProfile();
+      expect(afterSave.data.accountNumber, '9988776655');
+      expect(afterSave.data.hasQr, isTrue);
+
+      // Delete QR -> hasQr becomes false
+      await _tap(t, find.byKey(const Key('delete-qr-button')));
+      expect(find.text('Đã xóa ảnh QR nhận tiền.'), findsOneWidget);
+      expect((await settleRepo.getMyPaymentProfile()).data.hasQr, isFalse);
+
+      // Upload QR -> hasQr becomes true again
+      await _tap(t, find.byKey(const Key('upload-qr-button')));
+      expect(
+        find.textContaining('Đã tải lên ảnh QR nhận tiền'),
+        findsOneWidget,
+      );
+      expect((await settleRepo.getMyPaymentProfile()).data.hasQr, isTrue);
+    },
+  );
+
+  testWidgets(
+    'TC-25 (UI-29..UI-32): Payer Bình opens QR, launches bank app without status mutation, reports paid keeping balance unchanged, and sees zero MR-05 withdraw actions',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository();
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.chi,
+        groupOwnerId: BillFixtures.chi,
+      );
+      final batch = await settleRepo.issueSettlement(
+        scope: 'GROUP',
+        groupId: BillFixtures.groupId,
+        idempotencyKey: 'idem_issue_tc25',
+      );
+      final binhTransfer =
+          batch.transfers.firstWhere((tr) => tr.fromUserId == BillFixtures.binh);
+      settleRepo.currentUserId = BillFixtures.binh;
+      final fakeBank = _FakeBankLauncher();
+
+      await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/transfers/${binhTransfer.id}',
+        userId: BillFixtures.binh,
+        displayName: 'Bình',
+        bankLauncher: fakeBank,
+      );
+
+      expect(find.text('Chuyển cho An'), findsOneWidget);
+
+      // Launching external bank app must NEVER auto-mutate transfer status
+      await _tap(t, find.byKey(const Key('open-bank-app')));
+      expect(fakeBank.launchedUris, hasLength(1));
+      final unchanged = await settleRepo.getTransferDetail(binhTransfer.id);
+      expect(unchanged.data.status, 'UNREPORTED');
+
+      // Open private recipient QR screen (UI-31)
+      await _tap(t, find.byKey(const Key('open-transfer-qr')));
+      expect(find.byKey(const Key('recipient-qr-image')), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+
+      // Report paid -> status becomes PENDING_CONFIRMATION, ledger balance stays 180.000đ, zero MR-05 withdraw button
+      await t.enterText(
+        find.byKey(const Key('report-paid-note-field')),
+        'Bình chuyển tiền H01',
+      );
+      await _tap(t, find.byKey(const Key('report-paid-button')));
+      expect(
+        find.textContaining('Đã báo chuyển tiền. Số dư công nợ giữ nguyên'),
+        findsOneWidget,
+      );
+
+      final afterReport = await settleRepo.getDebtsSummary(scope: 'PERSONAL');
+      expect(afterReport.data.myToPayVnd, 180000);
+      expect(find.textContaining('Rút lại'), findsNothing);
+      expect(find.textContaining('Hủy báo'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'TC-26 (UI-33..UI-35) & UI-61: Payee An disputes transfer, reconciles timeout without duplicate key, and confirms 1/2 -> 2/2 COMPLETED',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository();
+      final settleRepo = _UncertainConfirmRepo(
+        currentUserId: BillFixtures.chi,
+        groupOwnerId: BillFixtures.chi,
+      );
+      final batch = await settleRepo.issueSettlement(
+        scope: 'GROUP',
+        groupId: BillFixtures.groupId,
+        idempotencyKey: 'idem_issue_tc26',
+      );
+      final binhTransfer =
+          batch.transfers.firstWhere((tr) => tr.fromUserId == BillFixtures.binh);
+      final chiTransfer =
+          batch.transfers.firstWhere((tr) => tr.fromUserId == BillFixtures.chi);
+
+      // Both payers report paid
+      settleRepo.currentUserId = BillFixtures.binh;
+      await settleRepo.reportPaid(
+        binhTransfer.id,
+        expectedVersion: 1,
+        idempotencyKey: 'idem_rep_binh',
+      );
+      settleRepo.currentUserId = BillFixtures.chi;
+      await settleRepo.reportPaid(
+        chiTransfer.id,
+        expectedVersion: 1,
+        idempotencyKey: 'idem_rep_chi',
+      );
+
+      // Payee An opens Chi's transfer -> disputes ("Chưa thấy tiền") -> Chi re-reports
+      settleRepo.currentUserId = BillFixtures.an;
+      final container = await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/transfers/${chiTransfer.id}',
+        userId: BillFixtures.an,
+        displayName: 'An',
+      );
+
+      await _tap(t, find.byKey(const Key('dispute-transfer-button')));
+      await t.enterText(
+        find.byKey(const Key('dispute-reason-field')),
+        'Chưa thấy biến động số dư',
+      );
+      await _tap(t, find.byKey(const Key('submit-dispute-transfer')));
+      expect(
+        (await settleRepo.getTransferDetail(chiTransfer.id)).data.status,
+        'DISPUTED',
+      );
+
+      settleRepo.currentUserId = BillFixtures.chi;
+      await settleRepo.reportPaid(
+        chiTransfer.id,
+        expectedVersion: 3,
+        idempotencyKey: 'idem_rep_chi_2',
+      );
+      settleRepo.currentUserId = BillFixtures.an;
+
+      // Payee An confirms Bình's transfer -> triggers NetworkUncertainException (UI-61) after server commit
+      settleRepo.timeoutNextConfirm = true;
+      settleRepo.commitBeforeTimeout = true;
+      container.read(billRouterProvider).go('/transfers/${binhTransfer.id}');
+      await t.pumpAndSettle();
+
+      await _tap(t, find.byKey(const Key('confirm-received-button')));
+      expect(find.text('Chưa rõ kết quả giao dịch'), findsOneWidget);
+      expect(settleRepo.confirmKeys, hasLength(1));
+
+      // Reconcile via GET without sending a second mutation key!
+      await _tap(t, find.byKey(const Key('transfer-check-status')));
+      expect(settleRepo.confirmKeys, hasLength(1));
+
+      // Immediate partial deduction: An's receivable dropped 270.000 -> 90.000, batch progress 1/2
+      expect(
+        (await settleRepo.getDebtsSummary(scope: 'PERSONAL'))
+            .data
+            .myToReceiveVnd,
+        90000,
+      );
+      expect(
+        (await settleRepo.getBatch(batch.id)).data.confirmedTransferCount,
+        1,
+      );
+
+      // Confirm second transfer (Chi 90.000đ) -> batch COMPLETED (2/2) and receivable == 0
+      container.read(billRouterProvider).go('/transfers/${chiTransfer.id}');
+      await t.pumpAndSettle();
+      container.invalidate(transferDetailProvider(chiTransfer.id));
+      await t.pumpAndSettle();
+
+      await _tap(t, find.byKey(const Key('confirm-received-button')));
+      final finalBatch = (await settleRepo.getBatch(batch.id)).data;
+      expect(finalBatch.status, 'COMPLETED');
+      expect(finalBatch.confirmedTransferCount, 2);
+      expect(
+        (await settleRepo.getDebtsSummary(scope: 'PERSONAL'))
+            .data
+            .myToReceiveVnd,
+        0,
+      );
+    },
+  );
+
+  testWidgets(
+    'ProfileScreen (UI-64 & UI-76): renders 4-month spending chart, Cần trả/Cần nhận, payment status tiles, settings sheet, and top-level logout key',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository();
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.an,
+      );
+
+      await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/profile',
+        userId: BillFixtures.an,
+        displayName: 'An',
+      );
+
+      expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+      expect(find.byKey(const Key('profile-logout')), findsOneWidget);
+      expect(find.byKey(const Key('profile-monthly-spend-card')), findsOneWidget);
+      expect(find.text('CHI TIÊU CỦA BẠN'), findsOneWidget);
+      expect(find.byKey(const Key('profile-to-pay-card')), findsOneWidget);
+      expect(find.byKey(const Key('profile-to-receive-card')), findsOneWidget);
+      expect(find.text('270.000 đ'), findsOneWidget);
+      expect(
+        find.byKey(const Key('profile-payment-count-UNPAID')),
+        findsOneWidget,
+      );
+
+      // Settings gear opens modal sheet with payment-profile shortcut
+      await _tap(t, find.byKey(const Key('profile-settings-action')));
+      expect(find.byKey(const Key('settings-payment-profile')), findsOneWidget);
+      await _tap(t, find.byKey(const Key('settings-payment-profile')));
+      expect(find.text('Thông tin nhận tiền'), findsOneWidget);
+    },
+  );
+}
