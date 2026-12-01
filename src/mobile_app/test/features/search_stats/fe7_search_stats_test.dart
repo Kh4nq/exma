@@ -640,4 +640,477 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'UX & 360x800 (1.2x scale): unfiltered selectedStatsMonthProvider, vertical filter sheet without date clipping, live VND helpers, empty-vault vs no-match, and source-bill shortcut',
+    (t) async {
+      t.view.physicalSize = const Size(360, 800);
+      t.view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 1.2;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+
+      // 1) Provider isolation: vault filter returning 0 bills must NOT break selectedStatsMonthProvider
+      final providerBillRepo = MockBillRepository(
+        fixtures: [
+          _coffeeBill(
+            id: 'cf_2026_10',
+            title: 'Cà phê tháng 10',
+            merchant: 'Highlands',
+            purchaseDate: '2026-10-18',
+            itemId: 'item_2026_10',
+            itemName: 'Cà phê đen',
+            unit: 'ly',
+            unitPriceVnd: 29000,
+          ),
+        ],
+      );
+      final isolatedContainer = ProviderContainer(
+        overrides: [
+          billRepositoryProvider.overrideWithValue(providerBillRepo),
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+            ),
+          ),
+        ],
+      );
+      addTearDown(isolatedContainer.dispose);
+      await isolatedContainer.read(searchStatsVaultBillsProvider.future);
+      isolatedContainer.read(billFilterProvider.notifier).state =
+          const BillFilter(
+        fromDate: '2026-12-01',
+        toDate: '2026-12-31',
+        scope: 'GROUP',
+      );
+      await isolatedContainer.read(billListProvider.future);
+      expect(isolatedContainer.read(billListProvider).value?.data, isEmpty);
+      expect(isolatedContainer.read(selectedStatsMonthProvider), '2026-10');
+
+      // 2) Guest empty-vault copy & fallback back-button to /guest-home when !canPop
+      final emptyRepo = MockBillRepository(fixtures: const []);
+      final emptyStatsRepo =
+          MockSearchStatsRepository(emptyRepo, ownerId: 'guest_0001');
+      final guestRouter = createBillRouter(
+        initialLocation: '/search',
+        session: const SessionState(
+          mode: AppMode.guestOffline,
+          userId: 'guest_0001',
+          displayName: 'Khách',
+        ),
+      );
+      addTearDown(guestRouter.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            billRepositoryProvider.overrideWithValue(emptyRepo),
+            searchRepositoryProvider.overrideWithValue(emptyStatsRepo),
+            statsRepositoryProvider.overrideWithValue(emptyStatsRepo),
+            billRouterProvider.overrideWithValue(guestRouter),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.guestOffline,
+                userId: 'guest_0001',
+                displayName: 'Khách',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byKey(const Key('search-empty-vault-card')), findsOneWidget);
+      expect(
+        find.byKey(const Key('search-stats-fallback-back')),
+        findsOneWidget,
+      );
+      await _tap(t, find.byKey(const Key('search-stats-fallback-back')));
+      expect(guestRouter.state.matchedLocation, '/guest-home');
+
+      // 3) Populated search on 360x800 @ 1.2x: query sync, vertical filter sheet, live VND helpers, no-match clear, direct source-bill open
+      final billRepo = MockBillRepository(
+        fixtures: [
+          _coffeeBill(
+            id: 'cf_ly_30',
+            title: 'Cà phê sáng',
+            merchant: 'Highlands',
+            purchaseDate: '2026-11-05',
+            itemId: 'item_ly_30',
+            itemName: 'Cà phê đen',
+            unit: 'ly',
+            unitPriceVnd: 30000,
+          ),
+        ],
+      );
+      final searchStatsRepo =
+          MockSearchStatsRepository(billRepo, ownerId: BillFixtures.an);
+      final authRouter = createBillRouter(initialLocation: '/search');
+      addTearDown(authRouter.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            searchRepositoryProvider.overrideWithValue(searchStatsRepo),
+            statsRepositoryProvider.overrideWithValue(searchStatsRepo),
+            itemSearchQueryProvider.overrideWith(
+              (ref) => const ItemSearchQuery(q: 'ca phe'),
+            ),
+            billRouterProvider.overrideWithValue(authRouter),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.authenticated,
+                userId: BillFixtures.an,
+                displayName: 'An',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+
+      final queryField = t.widget<TextField>(
+        find.byKey(const Key('search-query-field')),
+      );
+      expect(queryField.controller?.text, 'ca phe');
+      expect(find.textContaining('05/11/2026'), findsOneWidget);
+
+      await _tap(t, find.byKey(const Key('open-search-filter')));
+      expect(t.takeException(), isNull);
+
+      final fromRect = t.getRect(find.byKey(const Key('search-filter-from-date')));
+      final toRect = t.getRect(find.byKey(const Key('search-filter-to-date')));
+      // Stacked vertically with full width (> 280px on 360px screen, never clipped to 83px!)
+      expect(fromRect.top, lessThan(toRect.top));
+      expect(fromRect.width, greaterThan(280));
+      expect(toRect.width, greaterThan(280));
+
+      // Direct tester.enterText works on both date fields + live VND helperText on price fields
+      await t.enterText(
+        find.byKey(const Key('search-filter-from-date')),
+        '2026-11-01',
+      );
+      await t.enterText(
+        find.byKey(const Key('search-filter-to-date')),
+        '2026-11-30',
+      );
+      await t.enterText(
+        find.byKey(const Key('search-filter-min-price')),
+        '25000',
+      );
+      await t.enterText(
+        find.byKey(const Key('search-filter-max-price')),
+        '50000',
+      );
+      await t.pump();
+      expect(find.text('25.000 đ'), findsOneWidget);
+      expect(find.text('50.000 đ'), findsOneWidget);
+
+      // Apply non-matching merchant -> distinct no-match card + inline clear button
+      await t.enterText(
+        find.byKey(const Key('search-filter-merchant')),
+        'Quán Không Có',
+      );
+      await _tap(t, find.byKey(const Key('apply-search-filter')));
+      expect(find.byKey(const Key('search-no-match-card')), findsOneWidget);
+      await _tap(t, find.byKey(const Key('empty-clear-search-filter')));
+      expect(find.byKey(const Key('search-hit-item_ly_30')), findsOneWidget);
+
+      // Secondary action opens source bill directly (/bills/cf_ly_30)
+      await _tap(t, find.byKey(const Key('search-hit-open-bill-item_ly_30')));
+      expect(authRouter.state.matchedLocation, '/bills/cf_ly_30');
+    },
+  );
+
+  testWidgets(
+    'UX & 360x800 (1.2x scale): PriceHistory min/max bounds, MonthlyStats unlocked month picker, category filter chip, non-payer bill total label, and error/guest exit safety',
+    (t) async {
+      t.view.physicalSize = const Size(360, 800);
+      t.view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 1.2;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+
+      // Non-payer group bill where Bình advanced 200.000đ and An consumed 100.000đ (GROCERIES)
+      final nonPayerGroceries = BillDetail.fromJson({
+        'id': 'bill_groceries_np',
+        'owner_id': BillFixtures.binh,
+        'payer_id': BillFixtures.binh,
+        'scope': 'GROUP',
+        'group_id': 'grp_01',
+        'group_name': 'Nhà chung',
+        'title': 'Đi siêu thị cuối tuần',
+        'merchant_name': 'Co.opmart',
+        'purchase_date': '2026-11-12',
+        'total_amount_vnd': 200000,
+        'status': 'CONFIRMED',
+        'claim_status': 'CLOSED',
+        'payment_status': 'UNPAID',
+        'version': 2,
+        'content_version': 1,
+        'created_at': '2026-11-12T09:00:00Z',
+        'confirmed_at': '2026-11-12T09:05:00Z',
+        'items': [
+          {
+            'id': 'item_rau_1',
+            'name': 'Rau củ sạch',
+            'unit': 'phần',
+            'unit_price_vnd': 200000,
+            'quantity': '1',
+            'line_total_vnd': 200000,
+            'category_code': 'GROCERIES',
+            'allocations': [
+              {
+                'beneficiary_id': BillFixtures.an,
+                'display_name': 'An',
+                'share_amount_vnd': 100000,
+              },
+              {
+                'beneficiary_id': BillFixtures.binh,
+                'display_name': 'Bình',
+                'share_amount_vnd': 100000,
+              },
+            ],
+          },
+        ],
+        'participant_summaries': [
+          {
+            'user_id': BillFixtures.an,
+            'display_name': 'An',
+            'consumed_vnd': 100000,
+            'paid_advance_vnd': 0,
+            'net_obligation_vnd': -100000,
+          },
+          {
+            'user_id': BillFixtures.binh,
+            'display_name': 'Bình',
+            'consumed_vnd': 100000,
+            'paid_advance_vnd': 200000,
+            'net_obligation_vnd': 100000,
+          },
+        ],
+        'obligations': const <Map<String, dynamic>>[],
+      });
+
+      final billRepo = MockBillRepository(
+        fixtures: [
+          _coffeeBill(
+            id: 'cf_ly_20',
+            title: 'Cà phê vỉa hè',
+            merchant: 'Quán cóc',
+            purchaseDate: '2026-11-01',
+            itemId: 'item_ly_20',
+            itemName: 'Cà phê đen',
+            unit: 'ly',
+            unitPriceVnd: 20000,
+          ),
+          _coffeeBill(
+            id: 'cf_ly_35',
+            title: 'Cà phê chiều',
+            merchant: 'Highlands',
+            purchaseDate: '2026-11-08',
+            itemId: 'item_ly_35',
+            itemName: 'Cà phê đen',
+            unit: 'ly',
+            unitPriceVnd: 35000,
+          ),
+          _coffeeBill(
+            id: 'cf_oct_25',
+            title: 'Cà phê tháng 10',
+            merchant: 'Highlands',
+            purchaseDate: '2026-10-15',
+            itemId: 'item_oct_25',
+            itemName: 'Cà phê đen',
+            unit: 'ly',
+            unitPriceVnd: 25000,
+          ),
+          nonPayerGroceries,
+        ],
+      );
+      final searchStatsRepo =
+          MockSearchStatsRepository(billRepo, ownerId: BillFixtures.an);
+
+      // 1) PriceHistoryScreen shows Thấp nhất (20.000 đ) & Cao nhất (35.000 đ) @ 360x800 1.2x
+      final historyRouter = createBillRouter(
+        initialLocation:
+            '/search/history?name=ca%20phe%20den&display=C%C3%A0%20ph%C3%AA%20%C4%91en',
+      );
+      addTearDown(historyRouter.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            searchRepositoryProvider.overrideWithValue(searchStatsRepo),
+            statsRepositoryProvider.overrideWithValue(searchStatsRepo),
+            billRouterProvider.overrideWithValue(historyRouter),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.authenticated,
+                userId: BillFixtures.an,
+                displayName: 'An',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('Thấp nhất'), findsOneWidget);
+      expect(find.text('Cao nhất'), findsOneWidget);
+      expect(find.text('20.000 đ'), findsWidgets);
+      expect(find.text('35.000 đ'), findsWidgets);
+
+      // 2) MonthlyStatsScreen navigated via /stats?month=2026-11 unlocks month picker,
+      //    replaces 'Bạn đã ứng 0 đ' with 'Tổng HĐ 200.000 đ', and filters sourceBills by category
+      final statsRouter =
+          createBillRouter(initialLocation: '/stats?month=2026-11');
+      addTearDown(statsRouter.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            searchRepositoryProvider.overrideWithValue(searchStatsRepo),
+            statsRepositoryProvider.overrideWithValue(searchStatsRepo),
+            billRouterProvider.overrideWithValue(statsRouter),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.authenticated,
+                userId: BillFixtures.an,
+                displayName: 'An',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+
+      // Summary card strictly preserves 'Bạn đã ứng ... · Phần bạn ...' (55k advanced, 155k consumed)
+      expect(
+        find.text('Bạn đã ứng 55.000 đ · Phần bạn 155.000 đ'),
+        findsOneWidget,
+      );
+
+      // Scroll down on 360x800 small phone to verify sourceBills rows without overflow
+      await t.scrollUntilVisible(
+        find.byKey(const Key('stats-source-bill-bill_groceries_np')),
+        180,
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+
+      // Non-payer sourceBill row shows 'Tổng HĐ 200.000 đ · 12/11/2026' instead of 'Bạn đã ứng 0 đ'
+      expect(find.textContaining('Bạn đã ứng 0 đ'), findsNothing);
+      expect(
+        find.text('Tổng HĐ 200.000 đ · 12/11/2026'),
+        findsOneWidget,
+      );
+
+      // Tapping GROCERIES category card filters sourceBills and shows clearable chip
+      await t.scrollUntilVisible(
+        find.byKey(const Key('stats-category-GROCERIES')),
+        -180,
+      );
+      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const Key('stats-category-GROCERIES')));
+      await t.scrollUntilVisible(
+        find.byKey(const Key('clear-stats-category-filter')),
+        180,
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('clear-stats-category-filter')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('stats-source-bill-bill_groceries_np')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('stats-source-bill-cf_ly_35')),
+        findsNothing,
+      );
+
+      await _tap(t, find.byKey(const Key('clear-stats-category-filter')));
+      await t.scrollUntilVisible(
+        find.byKey(const Key('stats-source-bill-cf_ly_35')),
+        180,
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('stats-source-bill-cf_ly_35')),
+        findsOneWidget,
+      );
+
+      // Month picker ('Đổi ›') works even when initialMonth was supplied via query param!
+      await t.scrollUntilVisible(
+        find.byKey(const Key('change-stats-month')),
+        -240,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Đổi ›'), findsOneWidget);
+      await _tap(t, find.byKey(const Key('change-stats-month')));
+      await _tap(t, find.byKey(const Key('pick-stats-month-2026-10')));
+      expect(find.text('Chi tiêu tháng 10'), findsOneWidget);
+      expect(
+        find.text('Bạn đã ứng 25.000 đ · Phần bạn 25.000 đ'),
+        findsOneWidget,
+      );
+
+      // 3) Guest /stats error state has working exit to /guest-home (never trapped or sent to /profile)
+      final emptyRepo = MockBillRepository(fixtures: const []);
+      final offlineApi = _FakeSearchStatsApiClient()..offline = true;
+      final failingStatsRepo = RemoteSearchStatsRepository(offlineApi);
+      final guestErrRouter = createBillRouter(
+        initialLocation: '/stats?month=2026-11',
+        session: const SessionState(
+          mode: AppMode.guestOffline,
+          userId: 'guest_0001',
+          displayName: 'Khách',
+        ),
+      );
+      addTearDown(guestErrRouter.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            billRepositoryProvider.overrideWithValue(emptyRepo),
+            searchRepositoryProvider.overrideWithValue(failingStatsRepo),
+            statsRepositoryProvider.overrideWithValue(failingStatsRepo),
+            billRouterProvider.overrideWithValue(guestErrRouter),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.guestOffline,
+                userId: 'guest_0001',
+                displayName: 'Khách',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byKey(const Key('stats-back-overview')), findsOneWidget);
+      await _tap(t, find.byKey(const Key('stats-back-overview')));
+      expect(guestErrRouter.state.matchedLocation, '/guest-home');
+    },
+  );
 }

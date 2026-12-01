@@ -8,6 +8,7 @@ import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/search_stats_providers.dart';
 import '../domain/search_stats_repository.dart';
+import 'search_stats_ui.dart';
 
 /// `/search` screen (`UI-36`, `UI-44`, `UI-45`): fuzzy/unaccented Vietnamese item
 /// search with 4-field filter sheet (`Ngày mua`, `Nơi mua`, `Phân loại`, `Khoảng đơn giá`).
@@ -20,6 +21,15 @@ class ItemSearchScreen extends ConsumerStatefulWidget {
 
 class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
   final _queryCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final initialQ = ref.read(itemSearchQueryProvider).q;
+    if (initialQ != null && initialQ.isNotEmpty) {
+      _queryCtrl.text = initialQ;
+    }
+  }
 
   @override
   void dispose() {
@@ -37,6 +47,13 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
       categoryCode: prev.categoryCode,
       minUnitPriceVnd: prev.minUnitPriceVnd,
       maxUnitPriceVnd: prev.maxUnitPriceVnd,
+    );
+    setState(() {});
+  }
+
+  void _clearFiltersOnly() {
+    ref.read(itemSearchQueryProvider.notifier).state = ItemSearchQuery(
+      q: _queryCtrl.text.trim().isEmpty ? null : _queryCtrl.text.trim(),
     );
   }
 
@@ -66,11 +83,19 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
   Widget build(BuildContext context) {
     final query = ref.watch(itemSearchQueryProvider);
     final resultsAsync = ref.watch(itemSearchResultsProvider);
+    final vaultBills = ref.watch(searchStatsVaultBillsProvider).valueOrNull?.data;
     final session = ref.watch(billSessionProvider);
     final isStale = resultsAsync.valueOrNull?.isFromStaleCache ?? false;
+    final homeRoute = searchStatsHomeRoute(session);
+    final hasKeyword = query.q != null && query.q!.trim().isNotEmpty;
 
-    return BillPage(
+    return SearchStatsPage(
       title: 'Tra cứu',
+      fallbackRoute: homeRoute,
+      onRefresh: () async {
+        ref.invalidate(searchStatsVaultBillsProvider);
+        final _ = await ref.refresh(itemSearchResultsProvider.future);
+      },
       children: [
         OfflineBanner(
           isOffline: isStale || session.isOffline,
@@ -97,7 +122,6 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                     onPressed: () {
                       _queryCtrl.clear();
                       _applyQueryText('');
-                      setState(() {});
                     },
                     icon: const Icon(Icons.clear_rounded),
                   ),
@@ -111,9 +135,12 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                 query.hasActiveFilters
                     ? 'Đang áp dụng bộ lọc mặt hàng'
                     : 'Gõ có dấu hoặc không dấu đều khớp',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               key: const Key('open-search-filter'),
               style: FilledButton.styleFrom(
@@ -121,7 +148,7 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                 foregroundColor: ExmaColors.pastelInk,
                 minimumSize: const Size(0, 40),
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),
               onPressed: () => _openFilterSheet(query),
               icon: const Icon(Icons.tune_rounded, size: 18),
@@ -138,7 +165,7 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
               if (query.fromDate != null || query.toDate != null)
                 Chip(
                   label: Text(
-                    'Ngày: ${query.fromDate ?? '...'} → ${query.toDate ?? '...'}',
+                    'Ngày: ${query.fromDate != null ? formatDateVi(query.fromDate!) : '...'} → ${query.toDate != null ? formatDateVi(query.toDate!) : '...'}',
                   ),
                 ),
               if (query.merchant != null && query.merchant!.isNotEmpty)
@@ -159,21 +186,14 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
               ActionChip(
                 key: const Key('clear-active-search-filter'),
                 label: const Text('Xóa bộ lọc'),
-                onPressed: () {
-                  ref.read(itemSearchQueryProvider.notifier).state =
-                      ItemSearchQuery(
-                    q: _queryCtrl.text.trim().isEmpty
-                        ? null
-                        : _queryCtrl.text.trim(),
-                  );
-                },
+                onPressed: _clearFiltersOnly,
               ),
             ],
           ),
         ],
         const SizedBox(height: 12),
         ...resultsAsync.when(
-          skipLoadingOnRefresh: false,
+          skipLoadingOnRefresh: true,
           loading: () => const [
             Padding(
               padding: EdgeInsets.all(32),
@@ -182,7 +202,10 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
           ],
           error: (e, _) => [
             Text(
-              e is ApiError ? e.message : 'Không thể tra cứu mặt hàng lúc này.',
+              friendlySearchStatsError(
+                e,
+                fallback: 'Không thể tra cứu mặt hàng lúc này.',
+              ),
               style: const TextStyle(color: ExmaColors.dangerInk),
             ),
             const SizedBox(height: 8),
@@ -193,21 +216,119 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
           ],
           data: (env) {
             if (env.data.isEmpty) {
-              return const [
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Text(
-                    'Chưa có mặt hàng khớp điều kiện tìm kiếm trong các hóa đơn đã xác nhận.',
+              final hasConfirmedInVault = vaultBills == null
+                  ? (hasKeyword || query.hasActiveFilters)
+                  : vaultBills.any((b) => b.status == BillStatus.confirmed);
+
+              if (!hasKeyword && !query.hasActiveFilters ||
+                  !hasConfirmedInVault) {
+                return [
+                  Card(
+                    key: const Key('search-empty-vault-card'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Kho hóa đơn chưa có món để tra cứu',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Chưa có hóa đơn đã xác nhận nào trong kho. Hãy tạo và chốt hóa đơn trước để tra cứu đơn giá theo từng lần mua.',
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const Key('search-empty-open-vault'),
+                            onPressed: () => popOrGo(context, homeRoute),
+                            icon: const Icon(
+                              Icons.receipt_long_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Về kho hóa đơn'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ];
+              }
+
+              return [
+                Card(
+                  key: const Key('search-no-match-card'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Không tìm thấy mặt hàng phù hợp',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: ExmaColors.olive,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Chưa có mặt hàng khớp từ khóa hoặc bộ lọc đang chọn trong các hóa đơn đã xác nhận.',
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (query.hasActiveFilters)
+                              OutlinedButton.icon(
+                                key: const Key('empty-clear-search-filter'),
+                                onPressed: _clearFiltersOnly,
+                                icon: const Icon(
+                                  Icons.filter_alt_off_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Xóa bộ lọc'),
+                              ),
+                            if (hasKeyword)
+                              TextButton.icon(
+                                key: const Key('empty-clear-search-query'),
+                                onPressed: () {
+                                  _queryCtrl.clear();
+                                  _applyQueryText('');
+                                },
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                                label: const Text('Xóa từ khóa'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ];
             }
+
             return [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  !hasKeyword && !query.hasActiveFilters
+                      ? 'Món đã mua gần đây (${env.data.length})'
+                      : 'Kết quả phù hợp (${env.data.length})',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: ExmaColors.olive,
+                  ),
+                ),
+              ),
               for (final hit in env.data)
                 Card(
                   key: Key('search-hit-${hit.billItemId}'),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
                     onTap: () {
                       final uri = Uri(
                         path: '/search/history',
@@ -218,25 +339,67 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                       );
                       context.push(uri.toString());
                     },
-                    leading: const CircleAvatar(
-                      backgroundColor: ExmaColors.pastel,
-                      child: Icon(
-                        Icons.restaurant_menu_rounded,
-                        color: ExmaColors.olive,
-                      ),
-                    ),
-                    title: Text(
-                      hit.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${hit.merchantName?.isNotEmpty == true ? hit.merchantName : hit.billTitle} · ${hit.purchaseDate}',
-                    ),
-                    trailing: Text(
-                      '${formatVnd(hit.unitPriceVnd)}${hit.unit?.isNotEmpty == true ? '/${hit.unit}' : ''} ›',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: ExmaColors.olive,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            radius: 18,
+                            backgroundColor: ExmaColors.pastel,
+                            child: Icon(
+                              Icons.restaurant_menu_rounded,
+                              size: 20,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  hit.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${hit.merchantName?.isNotEmpty == true ? hit.merchantName : hit.billTitle} · ${formatDateVi(hit.purchaseDate)}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 104),
+                            child: Text(
+                              '${formatVnd(hit.unitPriceVnd)}${hit.unit?.isNotEmpty == true ? '/${hit.unit}' : ''} ›',
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: ExmaColors.olive,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            key: Key('search-hit-open-bill-${hit.billItemId}'),
+                            tooltip: 'Mở hóa đơn nguồn',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                context.push('/bills/${hit.billId}'),
+                            icon: const Icon(
+                              Icons.receipt_long_outlined,
+                              size: 20,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -291,6 +454,21 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
     super.dispose();
   }
 
+  String _isoDate(DateTime d) {
+    final yyyy = d.year.toString().padLeft(4, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    final dd = d.day.toString().padLeft(2, '0');
+    return '$yyyy-$mm-$dd';
+  }
+
+  void _setQuickRange(DateTime from, DateTime to) {
+    setState(() {
+      _fromCtrl.text = _isoDate(from);
+      _toCtrl.text = _isoDate(to);
+      _error = null;
+    });
+  }
+
   Future<void> _pickDate(TextEditingController target) async {
     final parsed = DateTime.tryParse(target.text.trim());
     final now = DateTime.now();
@@ -301,11 +479,8 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
       lastDate: DateTime(2100, 12, 31),
     );
     if (picked == null || !mounted) return;
-    final yyyy = picked.year.toString().padLeft(4, '0');
-    final mm = picked.month.toString().padLeft(2, '0');
-    final dd = picked.day.toString().padLeft(2, '0');
     setState(() {
-      target.text = '$yyyy-$mm-$dd';
+      target.text = _isoDate(picked);
       _error = null;
     });
   }
@@ -314,6 +489,21 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
       s.isEmpty ||
       (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s) &&
           DateTime.tryParse(s)?.toIso8601String().substring(0, 10) == s);
+
+  String? _dateHelperText(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    if (!_validDate(s)) return 'Định dạng YYYY-MM-DD';
+    return 'Ngày chọn: ${formatDateVi(s)}';
+  }
+
+  String? _priceHelperText(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    final parsed = int.tryParse(s);
+    if (parsed == null || parsed < 0) return 'Nhập số nguyên ≥ 0';
+    return formatVnd(parsed);
+  }
 
   void _apply() {
     final from = _fromCtrl.text.trim();
@@ -355,67 +545,121 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final today = DateTime.now();
+
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + bottomInset),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               'Lọc món đã mua',
-              style: Theme.of(context).textTheme.headlineSmall,
+              style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 4),
             const Text('Các điều kiện áp dụng cho kết quả tra cứu món.'),
-            const SizedBox(height: 14),
-            Row(
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('search-filter-from-date'),
-                    controller: _fromCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Từ ngày',
-                      hintText: 'YYYY-MM-DD',
-                      suffixIcon: IconButton(
-                        onPressed: () => _pickDate(_fromCtrl),
-                        icon: const Icon(Icons.calendar_today_outlined),
-                      ),
-                    ),
+                ActionChip(
+                  key: const Key('search-filter-quick-7d'),
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('7 ngày qua'),
+                  onPressed: () => _setQuickRange(
+                    today.subtract(const Duration(days: 6)),
+                    today,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    key: const Key('search-filter-to-date'),
-                    controller: _toCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Đến ngày',
-                      hintText: 'YYYY-MM-DD',
-                      suffixIcon: IconButton(
-                        onPressed: () => _pickDate(_toCtrl),
-                        icon: const Icon(Icons.calendar_today_outlined),
-                      ),
-                    ),
+                ActionChip(
+                  key: const Key('search-filter-quick-30d'),
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('30 ngày qua'),
+                  onPressed: () => _setQuickRange(
+                    today.subtract(const Duration(days: 29)),
+                    today,
                   ),
                 ),
+                ActionChip(
+                  key: const Key('search-filter-quick-this-month'),
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('Tháng này'),
+                  onPressed: () => _setQuickRange(
+                    DateTime(today.year, today.month, 1),
+                    DateTime(today.year, today.month + 1, 0),
+                  ),
+                ),
+                if (_fromCtrl.text.isNotEmpty || _toCtrl.text.isNotEmpty)
+                  ActionChip(
+                    key: const Key('search-filter-clear-dates'),
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Xóa ngày'),
+                    onPressed: () => setState(() {
+                      _fromCtrl.clear();
+                      _toCtrl.clear();
+                      _error = null;
+                    }),
+                  ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('search-filter-from-date'),
+              controller: _fromCtrl,
+              onChanged: (_) => setState(() => _error = null),
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: 'Từ ngày',
+                hintText: 'YYYY-MM-DD',
+                helperText: _dateHelperText(_fromCtrl.text),
+                suffixIcon: IconButton(
+                  key: const Key('pick-search-filter-from-date'),
+                  tooltip: 'Chọn từ ngày',
+                  onPressed: () => _pickDate(_fromCtrl),
+                  icon: const Icon(Icons.calendar_today_outlined, size: 20),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('search-filter-to-date'),
+              controller: _toCtrl,
+              onChanged: (_) => setState(() => _error = null),
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: 'Đến ngày',
+                hintText: 'YYYY-MM-DD',
+                helperText: _dateHelperText(_toCtrl.text),
+                suffixIcon: IconButton(
+                  key: const Key('pick-search-filter-to-date'),
+                  tooltip: 'Chọn đến ngày',
+                  onPressed: () => _pickDate(_toCtrl),
+                  icon: const Icon(Icons.calendar_today_outlined, size: 20),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             TextField(
               key: const Key('search-filter-merchant'),
               controller: _merchantCtrl,
               decoration: const InputDecoration(
+                isDense: true,
                 labelText: 'Nơi mua',
                 hintText: 'Ví dụ: Cà phê Sân',
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               key: const Key('search-filter-category'),
+              isExpanded: true,
               initialValue: _categoryCode ?? '',
-              decoration: const InputDecoration(labelText: 'Phân loại'),
+              decoration: const InputDecoration(
+                isDense: true,
+                labelText: 'Phân loại',
+              ),
               items: [
                 const DropdownMenuItem(
                   value: '',
@@ -427,19 +671,24 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                     child: Text(categoryLabel(c)),
                   ),
               ],
-              onChanged: (v) => _categoryCode = (v == null || v.isEmpty) ? null : v,
+              onChanged: (v) =>
+                  _categoryCode = (v == null || v.isEmpty) ? null : v,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: TextField(
                     key: const Key('search-filter-min-price'),
                     controller: _minPriceCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Đơn giá từ (đ)',
+                    onChanged: (_) => setState(() => _error = null),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: 'Giá từ (đ)',
                       hintText: '20000',
+                      helperText: _priceHelperText(_minPriceCtrl.text),
                     ),
                   ),
                 ),
@@ -449,9 +698,12 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                     key: const Key('search-filter-max-price'),
                     controller: _maxPriceCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Đến đơn giá (đ)',
+                    onChanged: (_) => setState(() => _error = null),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: 'Giá đến (đ)',
                       hintText: '40000',
+                      helperText: _priceHelperText(_maxPriceCtrl.text),
                     ),
                   ),
                 ),
@@ -464,7 +716,7 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                 style: const TextStyle(color: ExmaColors.dangerInk),
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             FilledButton(
               key: const Key('apply-search-filter'),
               onPressed: _apply,

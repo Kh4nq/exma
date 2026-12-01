@@ -70,11 +70,36 @@ String defaultStatsYearMonth([DateTime? now]) {
   return '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}';
 }
 
+/// Unfiltered vault bills list used to derive default stats month and empty-vault
+/// state without breaking when [billFilterProvider] filters `/bills`.
+final searchStatsVaultBillsProvider =
+    FutureProvider<DataEnvelope<List<BillSummaryDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode == AppMode.unauthenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  try {
+    return await ref
+        .watch(billRepositoryProvider)
+        .listBills(const BillFilterQuery(view: 'VAULT', limit: 100));
+  } catch (_) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+});
+
 final selectedStatsMonthProvider = StateProvider<String>((ref) {
-  // Default to the latest confirmed bill month if already loaded, else current month (or 2026-11 in demo).
+  // Default to the latest confirmed bill month from unfiltered vault bills if loaded,
+  // else current month (or 2026-11 in demo).
   final demo = ref.watch(demoModeProvider);
   if (demo) return '2026-11';
-  final bills = ref.watch(billListProvider).valueOrNull?.data;
+  final bills = ref.watch(searchStatsVaultBillsProvider).valueOrNull?.data;
   if (bills != null && bills.isNotEmpty) {
     final confirmed = bills
         .where((b) => b.status == BillStatus.confirmed)

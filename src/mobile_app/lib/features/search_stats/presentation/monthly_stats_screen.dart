@@ -4,16 +4,43 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
-import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/search_stats_providers.dart';
+import 'search_stats_ui.dart';
 
 /// `/stats` screen (`UI-39`, `UI-77`): monthly consumed-share statistics by
 /// `purchase_date` (`by_category` + `source_bills`, excluding `CANCELLED` bills
 /// and separating `totalAdvancedVnd` from `totalSpentVnd`).
-class MonthlyStatsScreen extends ConsumerWidget {
+class MonthlyStatsScreen extends ConsumerStatefulWidget {
   final String? initialMonth;
   const MonthlyStatsScreen({super.key, this.initialMonth});
+
+  @override
+  ConsumerState<MonthlyStatsScreen> createState() => _MonthlyStatsScreenState();
+}
+
+class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
+  String? _localSelectedMonth;
+  String? _selectedCategoryCode;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialMonth != null && widget.initialMonth!.isNotEmpty) {
+      _localSelectedMonth = widget.initialMonth;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MonthlyStatsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialMonth != oldWidget.initialMonth &&
+        widget.initialMonth != null &&
+        widget.initialMonth!.isNotEmpty) {
+      _localSelectedMonth = widget.initialMonth;
+      _selectedCategoryCode = null;
+    }
+  }
 
   List<String> _selectableMonths(String currentMonth) {
     final parts = currentMonth.split('-');
@@ -29,11 +56,7 @@ class MonthlyStatsScreen extends ConsumerWidget {
     return out.reversed.toList();
   }
 
-  Future<void> _pickMonth(
-    BuildContext context,
-    WidgetRef ref,
-    String current,
-  ) async {
+  Future<void> _pickMonth(BuildContext context, String current) async {
     final options = _selectableMonths(current);
     final chosen = await showModalBottomSheet<String>(
       context: context,
@@ -56,7 +79,8 @@ class MonthlyStatsScreen extends ConsumerWidget {
             for (final ym in options)
               ListTile(
                 key: Key('pick-stats-month-$ym'),
-                title: Text('Tháng ${ym.substring(5, 7)}/${ym.substring(0, 4)}'),
+                title:
+                    Text('Tháng ${ym.substring(5, 7)}/${ym.substring(0, 4)}'),
                 trailing: ym == current
                     ? const Icon(Icons.check_rounded, color: ExmaColors.olive)
                     : null,
@@ -66,17 +90,21 @@ class MonthlyStatsScreen extends ConsumerWidget {
         ),
       ),
     );
-    if (chosen != null) {
+    if (chosen != null && mounted) {
+      setState(() {
+        _localSelectedMonth = chosen;
+        _selectedCategoryCode = null;
+      });
       ref.read(selectedStatsMonthProvider.notifier).state = chosen;
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final session = ref.watch(billSessionProvider);
-    final selectedMonth = initialMonth != null && initialMonth!.isNotEmpty
-        ? initialMonth!
-        : ref.watch(selectedStatsMonthProvider);
+    final homeRoute = searchStatsHomeRoute(session);
+    final String selectedMonth =
+        _localSelectedMonth ?? ref.watch(selectedStatsMonthProvider);
     final statsAsync = ref.watch(monthlyStatsProvider(selectedMonth));
 
     final monthLabel = selectedMonth.length >= 7
@@ -87,18 +115,33 @@ class MonthlyStatsScreen extends ConsumerWidget {
         : selectedMonth;
 
     return statsAsync.when(
-      skipLoadingOnRefresh: false,
+      skipLoadingOnRefresh: true,
       loading: () => Scaffold(
-        appBar: AppBar(title: Text('Chi tiêu tháng $monthLabel')),
+        appBar: buildSearchStatsAppBar(
+          context,
+          title: 'Chi tiêu tháng $monthLabel',
+          fallbackRoute: homeRoute,
+        ),
         body: const Center(child: CircularProgressIndicator()),
       ),
-      error: (e, _) => BillPage(
+      error: (e, _) => SearchStatsPage(
         title: 'Chi tiêu tháng $monthLabel',
+        fallbackRoute: homeRoute,
+        onRefresh: () async {
+          final _ =
+              await ref.refresh(monthlyStatsProvider(selectedMonth).future);
+        },
+        bottom: FilledButton(
+          key: const Key('stats-back-overview'),
+          onPressed: () => popOrGo(context, homeRoute),
+          child: const Text('Về tổng quan'),
+        ),
         children: [
           Text(
-            e is ApiError
-                ? e.message
-                : 'Không tải được thống kê chi tiêu tháng.',
+            friendlySearchStatsError(
+              e,
+              fallback: 'Không tải được thống kê chi tiêu tháng.',
+            ),
             style: const TextStyle(color: ExmaColors.dangerInk),
           ),
           const SizedBox(height: 8),
@@ -111,20 +154,34 @@ class MonthlyStatsScreen extends ConsumerWidget {
       ),
       data: (env) {
         final stats = env.data;
+        final activeCategory = _selectedCategoryCode == null
+            ? null
+            : stats.byCategory
+                .where((c) => c.categoryCode == _selectedCategoryCode)
+                .firstOrNull;
+        final visibleSourceBills = activeCategory == null
+            ? stats.sourceBills
+            : stats.sourceBills
+                .where(
+                  (sb) => sb.categoryCodes.contains(activeCategory.categoryCode),
+                )
+                .toList();
 
-        return BillPage(
+        final periodStartText =
+            formatDateVi(stats.periodStart ?? '$selectedMonth-01');
+        final periodEndText =
+            formatDateVi(stats.periodEnd ?? '$selectedMonth-30');
+
+        return SearchStatsPage(
           title: 'Chi tiêu tháng $monthLabel',
+          fallbackRoute: homeRoute,
+          onRefresh: () async {
+            final _ =
+                await ref.refresh(monthlyStatsProvider(selectedMonth).future);
+          },
           bottom: FilledButton(
             key: const Key('stats-back-overview'),
-            onPressed: () {
-              if (context.canPop()) {
-                context.pop();
-              } else if (session.isGuest) {
-                context.go('/guest-home');
-              } else {
-                context.go('/profile');
-              }
-            },
+            onPressed: () => popOrGo(context, homeRoute),
             child: const Text('Về tổng quan'),
           ),
           children: [
@@ -134,17 +191,14 @@ class MonthlyStatsScreen extends ConsumerWidget {
                   ? 'Đang ngoại tuyến — hiển thị thống kê tháng đã lưu'
                   : 'Đang ngoại tuyến — thống kê trên kho cục bộ',
             ),
-            Text(
-              '${stats.periodStart ?? '$selectedMonth-01'} – ${stats.periodEnd ?? '$selectedMonth-30'} · Theo ngày mua',
-            ),
+            Text('$periodStartText – $periodEndText · Theo ngày mua'),
             const SizedBox(height: 12),
             Card(
+              clipBehavior: Clip.antiAlias,
               child: ListTile(
                 key: const Key('change-stats-month'),
                 contentPadding: const EdgeInsets.all(16),
-                onTap: initialMonth != null
-                    ? null
-                    : () => _pickMonth(context, ref, selectedMonth),
+                onTap: () => _pickMonth(context, selectedMonth),
                 leading: const CircleAvatar(
                   backgroundColor: ExmaColors.pastel,
                   child: Icon(
@@ -157,15 +211,13 @@ class MonthlyStatsScreen extends ConsumerWidget {
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(formattedPeriod),
-                trailing: initialMonth != null
-                    ? null
-                    : const Text(
-                        'Đổi ›',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
+                trailing: const Text(
+                  'Đổi ›',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: ExmaColors.olive,
+                  ),
+                ),
               ),
             ),
             Card(
@@ -186,11 +238,19 @@ class MonthlyStatsScreen extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        Text(
-                          formatVnd(stats.totalSpentVnd),
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 12),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 140),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              formatVnd(stats.totalSpentVnd),
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -222,27 +282,75 @@ class MonthlyStatsScreen extends ConsumerWidget {
               for (final cat in stats.byCategory)
                 Card(
                   key: Key('stats-category-${cat.categoryCode}'),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    leading: const CircleAvatar(
-                      backgroundColor: ExmaColors.pastel,
-                      child: Icon(
-                        Icons.pie_chart_outline_rounded,
-                        color: ExmaColors.olive,
-                      ),
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(
+                      color: activeCategory?.categoryCode == cat.categoryCode
+                          ? ExmaColors.olive
+                          : ExmaColors.border,
+                      width: activeCategory?.categoryCode == cat.categoryCode
+                          ? 1.6
+                          : 1,
                     ),
-                    title: Text(
-                      cat.displayName,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${cat.percentage.toStringAsFixed(1)}% · ${cat.itemCount} dòng hàng',
-                    ),
-                    trailing: Text(
-                      formatVnd(cat.spentVnd),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: ExmaColors.olive,
+                  ),
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        _selectedCategoryCode =
+                            _selectedCategoryCode == cat.categoryCode
+                                ? null
+                                : cat.categoryCode;
+                      });
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundColor: ExmaColors.pastel,
+                            child: Icon(
+                              activeCategory?.categoryCode == cat.categoryCode
+                                  ? Icons.filter_alt_rounded
+                                  : Icons.pie_chart_outline_rounded,
+                              size: 20,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  cat.displayName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${cat.percentage.toStringAsFixed(1)}% · ${cat.itemCount} dòng hàng',
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 118),
+                            child: Text(
+                              formatVnd(cat.spentVnd),
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: ExmaColors.olive,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -255,38 +363,83 @@ class MonthlyStatsScreen extends ConsumerWidget {
                     fontWeight: FontWeight.w700,
                   ),
             ),
-            if (stats.sourceBills.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  'Chưa có hóa đơn xác nhận nào phát sinh chi tiêu trong tháng này.',
+            if (activeCategory != null) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: InputChip(
+                  key: const Key('clear-stats-category-filter'),
+                  label: Text('Đang lọc: ${activeCategory.displayName}'),
+                  onPressed: () => setState(() => _selectedCategoryCode = null),
+                  onDeleted: () => setState(() => _selectedCategoryCode = null),
                 ),
               ),
-            for (final sb in stats.sourceBills)
+            ],
+            if (visibleSourceBills.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Text(
+                  activeCategory != null
+                      ? 'Không có hóa đơn nguồn nào thuộc phân loại ${activeCategory.displayName} trong tháng này.'
+                      : 'Chưa có hóa đơn xác nhận nào phát sinh chi tiêu trong tháng này.',
+                ),
+              ),
+            for (final sb in visibleSourceBills)
               Card(
                 key: Key('stats-source-bill-${sb.billId}'),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.all(16),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
                   onTap: () => context.push('/bills/${sb.billId}'),
-                  leading: const CircleAvatar(
-                    backgroundColor: ExmaColors.pastel,
-                    child: Icon(
-                      Icons.receipt_long_outlined,
-                      color: ExmaColors.olive,
-                    ),
-                  ),
-                  title: Text(
-                    sb.title,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    'Bạn đã ứng ${formatVnd(sb.userAdvancedVnd)} · ${sb.purchaseDate}',
-                  ),
-                  trailing: Text(
-                    'Phần bạn ${formatVnd(sb.userConsumedVnd)} ›',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: ExmaColors.olive,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        const CircleAvatar(
+                          radius: 18,
+                          backgroundColor: ExmaColors.pastel,
+                          child: Icon(
+                            Icons.receipt_long_outlined,
+                            size: 20,
+                            color: ExmaColors.olive,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                sb.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                sb.userAdvancedVnd > 0
+                                    ? 'Bạn đã ứng ${formatVnd(sb.userAdvancedVnd)} · ${formatDateVi(sb.purchaseDate)}'
+                                    : 'Tổng HĐ ${formatVnd(sb.billTotalVnd)} · ${formatDateVi(sb.purchaseDate)}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 118),
+                          child: Text(
+                            'Phần bạn ${formatVnd(sb.userConsumedVnd)} ›',
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

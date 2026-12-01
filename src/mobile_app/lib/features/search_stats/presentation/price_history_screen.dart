@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
-import '../../bills/domain/bill_repository.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/search_stats_providers.dart';
+import 'search_stats_ui.dart';
 
 /// `/search/history` screen (`UI-37`): displays unit-separated price history
 /// (`unit_groups`, e.g. `ly` vs `túi`) and opens source bills `/bills/:id`.
@@ -34,14 +35,31 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
     _selectedUnit = widget.initialUnit;
   }
 
+  List<Widget>? _vaultShortcutAction(BuildContext context, SessionState session) {
+    if (canPopRoute(context)) return null;
+    final homeRoute = searchStatsHomeRoute(session);
+    return [
+      IconButton(
+        key: const Key('history-open-vault'),
+        tooltip: 'Về kho hóa đơn',
+        onPressed: () => context.go(homeRoute),
+        icon: const Icon(Icons.receipt_long_outlined),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    final session = ref.watch(billSessionProvider);
     final normalized = widget.normalizedName.trim();
     if (normalized.isEmpty) {
-      return BillPage(
+      return SearchStatsPage(
         title: 'Lịch sử giá',
+        fallbackRoute: '/search',
+        actions: _vaultShortcutAction(context, session),
         bottom: FilledButton(
-          onPressed: () => context.go('/search'),
+          key: const Key('back-to-search-results'),
+          onPressed: () => popOrGo(context, '/search'),
           child: const Text('Về kết quả tìm kiếm'),
         ),
         children: const [
@@ -50,35 +68,44 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
       );
     }
 
-    // Fetch full unit_groups (unit: null) so user can switch between units cleanly,
-    // or respect server-side unit filter if explicitly requested.
-    final historyAsync = ref.watch(
-      priceHistoryProvider((normalizedName: normalized, unit: null)),
-    );
+    // Fetch full unit_groups (unit: null) so user can switch between units cleanly.
+    final providerKey = (normalizedName: normalized, unit: null as String?);
+    final historyAsync = ref.watch(priceHistoryProvider(providerKey));
 
     return historyAsync.when(
-      skipLoadingOnRefresh: false,
+      skipLoadingOnRefresh: true,
       loading: () => Scaffold(
-        appBar: AppBar(title: Text(widget.initialDisplayName ?? 'Lịch sử giá')),
+        appBar: buildSearchStatsAppBar(
+          context,
+          title: widget.initialDisplayName ?? 'Lịch sử giá',
+          fallbackRoute: '/search',
+          actions: _vaultShortcutAction(context, session),
+        ),
         body: const Center(child: CircularProgressIndicator()),
       ),
-      error: (e, _) => BillPage(
+      error: (e, _) => SearchStatsPage(
         title: widget.initialDisplayName ?? 'Lịch sử giá',
+        fallbackRoute: '/search',
+        actions: _vaultShortcutAction(context, session),
+        onRefresh: () async {
+          final _ = await ref.refresh(priceHistoryProvider(providerKey).future);
+        },
         bottom: FilledButton(
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/search'),
+          key: const Key('back-to-search-results'),
+          onPressed: () => popOrGo(context, '/search'),
           child: const Text('Về kết quả tìm kiếm'),
         ),
         children: [
           Text(
-            e is ApiError ? e.message : 'Không tải được lịch sử giá mặt hàng.',
+            friendlySearchStatsError(
+              e,
+              fallback: 'Không tải được lịch sử giá mặt hàng.',
+            ),
             style: const TextStyle(color: ExmaColors.dangerInk),
           ),
           const SizedBox(height: 8),
           OutlinedButton(
-            onPressed: () => ref.invalidate(
-              priceHistoryProvider((normalizedName: normalized, unit: null)),
-            ),
+            onPressed: () => ref.invalidate(priceHistoryProvider(providerKey)),
             child: const Text('Thử lại'),
           ),
         ],
@@ -90,20 +117,26 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
             ? allGroups
             : allGroups.where((g) => (g.unit ?? '') == _selectedUnit).toList();
 
-        return BillPage(
+        return SearchStatsPage(
           title: dto.displayName.isNotEmpty
               ? dto.displayName
               : (widget.initialDisplayName ?? 'Lịch sử giá'),
+          fallbackRoute: '/search',
+          actions: _vaultShortcutAction(context, session),
+          onRefresh: () async {
+            final _ = await ref.refresh(priceHistoryProvider(providerKey).future);
+          },
           bottom: FilledButton(
             key: const Key('back-to-search-results'),
-            onPressed: () =>
-                context.canPop() ? context.pop() : context.go('/search'),
+            onPressed: () => popOrGo(context, '/search'),
             child: const Text('Về kết quả tìm kiếm'),
           ),
           children: [
             OfflineBanner(
-              isOffline: env.isFromStaleCache,
-              message: 'Đang ngoại tuyến — hiển thị lịch sử giá đã lưu',
+              isOffline: env.isFromStaleCache || session.isOffline,
+              message: env.isFromStaleCache
+                  ? 'Đang ngoại tuyến — hiển thị lịch sử giá đã lưu'
+                  : 'Đang ngoại tuyến — đối chiếu lịch sử giá cục bộ',
             ),
             Text(
               allGroups.length > 1
@@ -114,6 +147,7 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
                   ChoiceChip(
                     key: const Key('unit-chip-all'),
@@ -139,66 +173,191 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
                 child: Text('Chưa có lịch sử mua cho đơn vị này.'),
               ),
             for (final group in visibleGroups) ...[
-              Card(
-                key: Key('unit-group-card-${group.unit ?? 'default'}'),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Giá gần nhất${group.unit != null ? ' · Đơn vị ${group.unit}' : ''}',
+              Builder(
+                builder: (context) {
+                  final prices = group.history.isEmpty
+                      ? <int>[group.latestUnitPriceVnd]
+                      : group.history.map((e) => e.unitPriceVnd).toList();
+                  final minPrice = prices.reduce((a, b) => a < b ? a : b);
+                  final maxPrice = prices.reduce((a, b) => a > b ? a : b);
+                  final unitKey = group.unit ?? 'default';
+
+                  return Card(
+                    key: Key('unit-group-card-$unitKey'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Giá gần nhất${group.unit != null ? ' · Đơn vị ${group.unit}' : ''}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: ExmaColors.olive,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Mỗi ${group.unit ?? 'đơn vị'} · ${formatDateVi(group.latestPurchaseDate)}${group.latestMerchantName?.isNotEmpty == true ? ' · ${group.latestMerchantName}' : ''} (${group.occurrencesCount} lần mua)',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 132),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    formatVnd(group.latestUnitPriceVnd),
+                                    style: const TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ExmaColors.cream,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: ExmaColors.border),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  key: Key('unit-min-price-$unitKey'),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Thấp nhất',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: ExmaColors.olive,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          formatVnd(minPrice),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  key: Key('unit-max-price-$unitKey'),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Cao nhất',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: ExmaColors.olive,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          formatVnd(maxPrice),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              for (final entry in group.history)
+                Card(
+                  key: Key('history-entry-${entry.billItemId}'),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => context.push('/bills/${entry.billId}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            radius: 18,
+                            backgroundColor: ExmaColors.pastel,
+                            child: Icon(
+                              Icons.receipt_long_outlined,
+                              size: 20,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  formatDateVi(entry.purchaseDate),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${entry.quantity}${entry.unit?.isNotEmpty == true ? ' ${entry.unit}' : ''} · ${entry.billTitle}${entry.merchantName?.isNotEmpty == true ? ' (${entry.merchantName})' : ''}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 118),
+                            child: Text(
+                              '${formatVnd(entry.unitPriceVnd)}${entry.unit?.isNotEmpty == true ? '/${entry.unit}' : ''} ›',
+                              textAlign: TextAlign.end,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                                 color: ExmaColors.olive,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Mỗi ${group.unit ?? 'đơn vị'} · ${group.latestPurchaseDate}${group.latestMerchantName != null ? ' · ${group.latestMerchantName}' : ''} (${group.occurrencesCount} lần mua)',
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        formatVnd(group.latestUnitPriceVnd),
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              for (final entry in group.history)
-                Card(
-                  key: Key('history-entry-${entry.billItemId}'),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    onTap: () => context.push('/bills/${entry.billId}'),
-                    leading: const CircleAvatar(
-                      backgroundColor: ExmaColors.pastel,
-                      child: Icon(
-                        Icons.receipt_long_outlined,
-                        color: ExmaColors.olive,
-                      ),
-                    ),
-                    title: Text(
-                      entry.purchaseDate,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${entry.quantity} ${entry.unit ?? ''} · ${entry.billTitle}${entry.merchantName != null ? ' (${entry.merchantName})' : ''}',
-                    ),
-                    trailing: Text(
-                      '${formatVnd(entry.unitPriceVnd)}${entry.unit != null ? '/${entry.unit}' : ''} ›',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: ExmaColors.olive,
+                          ),
+                        ],
                       ),
                     ),
                   ),
