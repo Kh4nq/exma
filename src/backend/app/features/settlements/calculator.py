@@ -341,8 +341,8 @@ def compute_debts_summary_data(
 
     if scope in ("GROUP", "PAIR"):
         my_net = net_by_user.get(current_user_id, 0)
-        my_to_pay = -my_net if my_net < 0 else 0
-        my_to_receive = my_net if my_net > 0 else 0
+        my_to_pay = max(0, -my_net)
+        my_to_receive = max(0, my_net)
     else:
         my_to_pay = sum(-bal for bal in net_by_context_for_me.values() if bal < 0)
         my_to_receive = sum(bal for bal in net_by_context_for_me.values() if bal > 0)

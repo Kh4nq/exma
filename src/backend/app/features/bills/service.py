@@ -765,13 +765,14 @@ def confirm_bill(
                     code="VALIDATION_ERROR",
                     message=f"Dòng '{it.name}' chưa có người hưởng.",
                 )
-        elif bill.scope == "PERSONAL":
-            if len(item_allocs) != 1 or item_allocs[0].beneficiary_id != bill.owner_id:
-                raise AppError(
-                    status_code=422,
-                    code="INVALID_BENEFICIARY_SCOPE",
-                    message="Hóa đơn cá nhân chỉ được có chính chủ hóa đơn làm người hưởng.",
-                )
+        elif bill.scope == "PERSONAL" and (
+            len(item_allocs) != 1 or item_allocs[0].beneficiary_id != bill.owner_id
+        ):
+            raise AppError(
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
+                message="Hóa đơn cá nhân chỉ được có chính chủ hóa đơn làm người hưởng.",
+            )
 
     debtor_totals: dict[str, int] = defaultdict(int)
     for it in items:

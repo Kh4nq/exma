@@ -11,7 +11,7 @@ import logging
 import re
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -81,7 +81,7 @@ class TestUtcTimeUtils(unittest.TestCase):
     def test_naive_datetime_treated_as_utc(self) -> None:
         naive = datetime(2026, 11, 7, 12, 0, 0)
         converted = ensure_utc(naive)
-        self.assertEqual(converted.tzinfo, timezone.utc)
+        self.assertEqual(converted.tzinfo, UTC)
         self.assertEqual(to_utc_iso(naive), "2026-11-07T12:00:00Z")
 
 

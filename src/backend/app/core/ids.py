@@ -29,8 +29,7 @@ def uuid7_str() -> str:
     global _last_ms, _last_rand_a
 
     now_ms = time.time_ns() // 1_000_000
-    if now_ms < 0:
-        now_ms = 0
+    now_ms = max(now_ms, 0)
 
     with _LOCK:
         if now_ms > _last_ms:
