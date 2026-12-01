@@ -12,10 +12,10 @@ import '../application/auth_controller.dart';
 
 /// `/profile` dashboard (`UI-64` & `UI-76`):
 /// - Search (`🔍` -> `/search`) & Settings (`⚙️` -> `/payment-profile` & Logout)
-/// - Preserves `'Hồ sơ cá nhân'` title and direct `Key('profile-logout')` button
+/// - Preserves `'Hồ sơ cá nhân'` title and direct `Key('profile-logout')` button (`y < 180px`)
 /// - `CHI TIÊU CỦA BẠN` card with 4-month `recent_months` bar chart (-> `/stats`)
 /// - `↗ Cần trả` & `↙ Cần nhận` cards (-> `/debts`)
-/// - `TRẠNG THÁI THANH TOÁN` 3 count tiles (-> `/bills`).
+/// - `TRẠNG THÁI THANH TOÁN` 3 count tiles (-> `/bills`, isolated from active vault filters).
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
@@ -91,25 +91,32 @@ class ProfileScreen extends ConsumerWidget {
     final stats =
         ref.watch(monthlyStatsProvider(selectedMonth)).valueOrNull?.data;
     final debts = ref.watch(myPersonalDebtsProvider).valueOrNull?.data;
-    final bills =
-        ref.watch(billListProvider).valueOrNull?.data ?? const <BillSummaryDto>[];
+    final bills = ref.watch(settlementAllBillsProvider).valueOrNull?.data ??
+        const <BillSummaryDto>[];
 
     final confirmedBills =
         bills.where((b) => b.status == BillStatus.confirmed).toList();
     final paidCount = confirmedBills
-        .where((b) =>
-            b.paymentStatus == 'PAID' || b.paymentStatus == 'NOT_APPLICABLE')
+        .where(
+          (b) =>
+              b.paymentStatus == BillPaymentStatus.paid ||
+              b.paymentStatus == BillPaymentStatus.notApplicable,
+        )
         .length;
-    final inProgressCount =
-        confirmedBills.where((b) => b.paymentStatus == 'IN_PROGRESS').length;
-    final unpaidCount =
-        confirmedBills.where((b) => b.paymentStatus == 'UNPAID').length;
+    final inProgressCount = confirmedBills
+        .where((b) => b.paymentStatus == BillPaymentStatus.inProgress)
+        .length;
+    final unpaidCount = confirmedBills
+        .where((b) => b.paymentStatus == BillPaymentStatus.unpaid)
+        .length;
 
     final recentMonths = stats?.recentMonths ?? const <RecentMonthSpendDto>[];
     final maxBar = recentMonths.fold<int>(
       1,
       (prev, e) => e.totalSpentVnd > prev ? e.totalSpentVnd : prev,
     );
+
+    final hasEmail = session.email != null && session.email!.trim().isNotEmpty;
 
     return BillPage(
       title: 'Hồ sơ cá nhân',
@@ -131,14 +138,14 @@ class ProfileScreen extends ConsumerWidget {
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
                     const CircleAvatar(
-                      radius: 22,
+                      radius: 20,
                       backgroundColor: ExmaColors.pastel,
                       child: Icon(
                         Icons.person_outline,
@@ -152,35 +159,37 @@ class ProfileScreen extends ConsumerWidget {
                         children: [
                           Text(
                             session.displayName ?? 'Người dùng',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          Text(session.email ?? session.scopeNamespace),
+                          if (hasEmail)
+                            Text(
+                              session.email!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
                         ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    OutlinedButton.icon(
-                      key: const Key('profile-open-payment-info'),
-                      onPressed: () => context.push('/payment-profile'),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('Thông tin nhận tiền'),
-                    ),
                     FilledButton.icon(
                       key: const Key('profile-logout'),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
+                        minimumSize: const Size(0, 40),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
+                          horizontal: 14,
+                          vertical: 8,
                         ),
                       ),
                       onPressed: authState.isLoading
@@ -188,6 +197,19 @@ class ProfileScreen extends ConsumerWidget {
                           : () => _performLogout(context, ref),
                       icon: const Icon(Icons.logout, size: 18),
                       label: const Text('Đăng xuất'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('profile-open-payment-info'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                      ),
+                      onPressed: () => context.push('/payment-profile'),
+                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                      label: const Text('Thông tin nhận tiền'),
                     ),
                   ],
                 ),
@@ -216,11 +238,15 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    formatVnd(stats?.totalSpentVnd ?? 0),
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      formatVnd(stats?.totalSpentVnd ?? 0),
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   Text(
@@ -246,17 +272,20 @@ class ProfileScreen extends ConsumerWidget {
                                   const EdgeInsets.symmetric(horizontal: 4),
                               child: Column(
                                 children: [
-                                  Text(
-                                    rm.hasData
-                                        ? formatVnd(rm.totalSpentVnd)
-                                        : 'Chưa có',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: rm.month == selectedMonth
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      rm.hasData
+                                          ? formatVnd(rm.totalSpentVnd)
+                                          : 'Chưa có',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: rm.month == selectedMonth
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                      textAlign: TextAlign.center,
                                     ),
-                                    textAlign: TextAlign.center,
                                   ),
                                   const SizedBox(height: 6),
                                   Container(
@@ -324,98 +353,109 @@ class ProfileScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: Card(
-                key: const Key('profile-to-pay-card'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => context.push('/debts'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: const [
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: ExmaColors.pastel,
-                              child: Icon(
-                                Icons.north_east_rounded,
-                                size: 18,
-                                color: ExmaColors.olive,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Card(
+                  key: const Key('profile-to-pay-card'),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => context.push('/debts'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 16,
+                                backgroundColor: ExmaColors.pastel,
+                                child: Icon(
+                                  Icons.north_east_rounded,
+                                  size: 18,
+                                  color: ExmaColors.olive,
+                                ),
+                              ),
+                              Spacer(),
+                              Icon(Icons.chevron_right_rounded, size: 18),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Cần trả',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              formatVnd(debts?.myToPayVnd ?? 0),
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Spacer(),
-                            Icon(Icons.chevron_right_rounded, size: 18),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Cần trả',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          formatVnd(debts?.myToPayVnd ?? 0),
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Card(
-                key: const Key('profile-to-receive-card'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => context.push('/debts'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: const [
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: ExmaColors.pastel,
-                              child: Icon(
-                                Icons.south_west_rounded,
-                                size: 18,
-                                color: ExmaColors.olive,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Card(
+                  key: const Key('profile-to-receive-card'),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => context.push('/debts'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 16,
+                                backgroundColor: ExmaColors.pastel,
+                                child: Icon(
+                                  Icons.south_west_rounded,
+                                  size: 18,
+                                  color: ExmaColors.olive,
+                                ),
+                              ),
+                              Spacer(),
+                              Icon(Icons.chevron_right_rounded, size: 18),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Cần nhận',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              formatVnd(debts?.myToReceiveVnd ?? 0),
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Spacer(),
-                            Icon(Icons.chevron_right_rounded, size: 18),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Cần nhận',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          formatVnd(debts?.myToReceiveVnd ?? 0),
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         const Text(
@@ -428,50 +468,59 @@ class ProfileScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final (label, count, statusKey) in [
-              ('Đã thanh toán', paidCount, 'PAID'),
-              ('Đang thanh toán', inProgressCount, 'IN_PROGRESS'),
-              ('Chưa thanh toán', unpaidCount, 'UNPAID'),
-            ])
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: Card(
-                    key: Key('profile-payment-count-$statusKey'),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () {
-                        ref.read(billFilterProvider.notifier).state =
-                            BillFilter(paymentStatus: statusKey, limit: 100);
-                        context.go('/bills');
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '$count',
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (label, count, statusKey) in [
+                ('Đã thanh toán', paidCount, 'PAID'),
+                ('Đang thanh toán', inProgressCount, 'IN_PROGRESS'),
+                ('Chưa thanh toán', unpaidCount, 'UNPAID'),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Card(
+                      key: Key('profile-payment-count-$statusKey'),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          ref.read(billFilterProvider.notifier).state =
+                              BillFilter(paymentStatus: statusKey, limit: 100);
+                          context.push('/bills');
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '$count',
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              label,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ],
+                              const SizedBox(height: 4),
+                              Text(
+                                label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         Card(
           color: ExmaColors.pastel,
@@ -484,7 +533,11 @@ class ProfileScreen extends ConsumerWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
             ),
-            onTap: () => context.go('/bills'),
+            onTap: () {
+              ref.read(billFilterProvider.notifier).state =
+                  const BillFilter(limit: 100);
+              context.push('/bills');
+            },
             leading: const Icon(
               Icons.receipt_long_outlined,
               color: ExmaColors.olive,

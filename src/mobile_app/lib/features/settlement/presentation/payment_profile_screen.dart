@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -12,7 +12,7 @@ import '../domain/settlement_models.dart';
 
 /// `/payment-profile` screen (`UI-26`–`UI-28` / `UC-15`): edit bank name,
 /// account holder, account number (`PUT` without touching `qr_storage_key`),
-/// and preview/upload/delete private QR image via `postMultipart` & `delete`.
+/// and preview/upload/delete private QR image safely across Mobile & Web.
 class PaymentProfileScreen extends ConsumerStatefulWidget {
   const PaymentProfileScreen({super.key});
 
@@ -27,7 +27,11 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
   final _numberCtrl = TextEditingController();
   String? _hydratedUserId;
   int? _hydratedVersion;
-  String? _localPreviewPath;
+  String _lastHydratedBank = '';
+  String _lastHydratedHolder = '';
+  String _lastHydratedNumber = '';
+  bool _forceHydrateAll = false;
+  Uint8List? _localPreviewBytes;
   bool _busy = false;
   String? _feedback;
   bool _isError = false;
@@ -41,14 +45,36 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
   }
 
   void _hydrateFrom(PaymentProfileDto dto) {
-    if (_hydratedUserId == dto.userId && _hydratedVersion == dto.version) {
+    if (!_forceHydrateAll &&
+        _hydratedUserId == dto.userId &&
+        _hydratedVersion == dto.version) {
       return;
     }
+    final serverBank = dto.bankName ?? '';
+    final serverHolder = dto.accountHolder ?? '';
+    final serverNumber = dto.accountNumber ?? '';
+    final isInitialOrNewUser =
+        _forceHydrateAll || _hydratedUserId != dto.userId;
+
+    if (isInitialOrNewUser || _bankCtrl.text == _lastHydratedBank) {
+      _bankCtrl.text = serverBank;
+    }
+    if (isInitialOrNewUser || _holderCtrl.text == _lastHydratedHolder) {
+      _holderCtrl.text = serverHolder;
+    }
+    if (isInitialOrNewUser || _numberCtrl.text == _lastHydratedNumber) {
+      _numberCtrl.text = serverNumber;
+    }
+    if (_hydratedUserId != dto.userId || !dto.hasQr) {
+      _localPreviewBytes = null;
+    }
+
     _hydratedUserId = dto.userId;
     _hydratedVersion = dto.version;
-    _bankCtrl.text = dto.bankName ?? '';
-    _holderCtrl.text = dto.accountHolder ?? '';
-    _numberCtrl.text = dto.accountNumber ?? '';
+    _lastHydratedBank = serverBank;
+    _lastHydratedHolder = serverHolder;
+    _lastHydratedNumber = serverNumber;
+    _forceHydrateAll = false;
   }
 
   Future<void> _saveBankDetails(PaymentProfileDto current) async {
@@ -58,16 +84,19 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       _feedback = null;
       _isError = false;
     });
+    final sanitizedNumber = _numberCtrl.text.replaceAll(RegExp(r'\s+'), '');
     try {
-      final saved =
-          await ref.read(paymentProfileRepositoryProvider).updateMyPaymentProfile(
-                expectedVersion: current.version,
-                bankName: _bankCtrl.text,
-                accountHolder: _holderCtrl.text,
-                accountNumber: _numberCtrl.text,
-                idempotencyKey: const Uuid().v4(),
-              );
+      final saved = await ref
+          .read(paymentProfileRepositoryProvider)
+          .updateMyPaymentProfile(
+            expectedVersion: current.version,
+            bankName: _bankCtrl.text,
+            accountHolder: _holderCtrl.text,
+            accountNumber: sanitizedNumber,
+            idempotencyKey: const Uuid().v4(),
+          );
       if (!mounted) return;
+      _forceHydrateAll = true;
       _hydratedVersion = null;
       ref.invalidate(myPaymentProfileProvider);
       setState(() {
@@ -80,12 +109,13 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     } on ApiError catch (e) {
       if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT') {
+        _forceHydrateAll = true;
         _hydratedVersion = null;
         ref.invalidate(myPaymentProfileProvider);
       }
       setState(() {
         _busy = false;
-        _feedback = '${e.message} (${e.code})';
+        _feedback = e.message;
         _isError = true;
       });
     } catch (_) {
@@ -100,12 +130,20 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
 
   Future<void> _pickAndUploadQr() async {
     if (_busy) return;
-    final path = await ref.read(qrImagePickerProvider).pickQrImagePath();
+    final picker = ref.read(qrImagePickerProvider);
+    String? path;
+    Uint8List? pickedBytes;
+    if (picker is BytesQrImagePicker) {
+      final picked = await picker.pickQrImageWithBytes();
+      path = picked?.path;
+      pickedBytes = picked?.bytes;
+    } else {
+      path = await picker.pickQrImagePath();
+    }
     if (path == null || path.isEmpty || !mounted) return;
 
     setState(() {
       _busy = true;
-      _localPreviewPath = path;
       _feedback = null;
       _isError = false;
     });
@@ -115,10 +153,10 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
           .read(paymentProfileRepositoryProvider)
           .uploadMyQrImage(filePath: path);
       if (!mounted) return;
-      _hydratedVersion = null;
       ref.invalidate(myPaymentProfileProvider);
       setState(() {
         _busy = false;
+        _localPreviewBytes = pickedBytes;
         _feedback =
             'Đã tải lên ảnh QR nhận tiền. Ảnh chỉ chia sẻ cho người trả liên quan.';
         _isError = false;
@@ -127,13 +165,15 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _feedback = '${e.message} (${e.code})';
+        _localPreviewBytes = null;
+        _feedback = e.message;
         _isError = true;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        _localPreviewBytes = null;
         _feedback = 'Không thể tải ảnh QR lên máy chủ.';
         _isError = true;
       });
@@ -150,11 +190,10 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     try {
       await ref.read(paymentProfileRepositoryProvider).deleteMyQrImage();
       if (!mounted) return;
-      _hydratedVersion = null;
       ref.invalidate(myPaymentProfileProvider);
       setState(() {
         _busy = false;
-        _localPreviewPath = null;
+        _localPreviewBytes = null;
         _feedback = 'Đã xóa ảnh QR nhận tiền.';
         _isError = false;
       });
@@ -162,7 +201,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _feedback = '${e.message} (${e.code})';
+        _feedback = e.message;
         _isError = true;
       });
     } catch (_) {
@@ -182,9 +221,14 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
 
     return profileAsync.when(
       skipLoadingOnRefresh: false,
-      loading: () => Scaffold(
-        appBar: AppBar(title: const Text('Thông tin nhận tiền')),
-        body: const Center(child: CircularProgressIndicator()),
+      loading: () => const BillPage(
+        title: 'Thông tin nhận tiền',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
       error: (e, _) => BillPage(
         title: 'Thông tin nhận tiền',
@@ -249,6 +293,8 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                 key: const Key('payment-bank-name'),
                 controller: _bankCtrl,
                 enabled: !isStale && !_busy,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Ngân hàng',
                   hintText: 'Ví dụ: Vietcombank, Techcombank...',
@@ -259,6 +305,8 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                 key: const Key('payment-account-holder'),
                 controller: _holderCtrl,
                 enabled: !isStale && !_busy,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Chủ tài khoản',
                   hintText: 'NGUYEN VAN AN',
@@ -270,9 +318,10 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                 controller: _numberCtrl,
                 enabled: !isStale && !_busy,
                 keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
                   labelText: 'Số tài khoản',
-                  hintText: '0000 0000 2036',
+                  hintText: '000000002036',
                 ),
               ),
               const SizedBox(height: 14),
@@ -311,15 +360,49 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                           ),
                         ],
                       ),
-                      if (_localPreviewPath != null &&
-                          File(_localPreviewPath!).existsSync()) ...[
+                      if (_localPreviewBytes != null) ...[
                         const SizedBox(height: 12),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.file(
-                            File(_localPreviewPath!),
+                          child: Image.memory(
+                            _localPreviewBytes!,
+                            key: const Key('local-qr-preview-image'),
                             height: 160,
                             fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.qr_code_2_rounded,
+                              size: 96,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                        ),
+                      ] else if (profile.hasQr) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          key: const Key('active-qr-status-card'),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: ExmaColors.pastel,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(
+                                Icons.verified_outlined,
+                                color: ExmaColors.olive,
+                                size: 20,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Mã QR đang hoạt động trên máy chủ',
+                                  style: TextStyle(
+                                    color: ExmaColors.pastelInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],

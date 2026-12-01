@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../../../core/network/api_error.dart';
 import '../../../shared/data_envelope.dart';
 import '../../bills/data/bill_fixtures.dart';
+import '../../bills/domain/bill_models.dart';
 import '../domain/settlement_models.dart';
 import '../domain/settlement_repository.dart';
 
@@ -16,8 +17,12 @@ class _MockLedgerRow {
   final String? groupId;
   final String debtorId;
   final String creditorId;
+  final int originalAmountVnd;
+  int paidSettledVnd = 0;
+  int nettedSettledVnd = 0;
   int remainingAmountVnd;
-  String status = 'OPEN'; // OPEN | RESERVED | SETTLED
+  String status = 'OPEN'; // OPEN | RESERVED | SETTLED | VOIDED
+  String? activeBatchId;
   int version = 1;
 
   _MockLedgerRow({
@@ -27,7 +32,7 @@ class _MockLedgerRow {
     required this.debtorId,
     required this.creditorId,
     required this.remainingAmountVnd,
-  });
+  }) : originalAmountVnd = remainingAmountVnd;
 }
 
 /// Deterministic in-memory [SettlementRepository] & [PaymentProfileRepository]
@@ -52,6 +57,13 @@ class MockSettlementRepository
   final Map<String, Map<String, int>> _batchNetted = {};
   final Map<String, PaymentProfileDto> _profiles = {};
   final Map<String, List<int>> _qrBytesByUser = {};
+  final Map<String, String> _customNames = {};
+  final Map<String, SettlementBatchDto> _idempotentReplays = {};
+  void Function(
+    String billId,
+    String paymentStatus,
+    String? activeBatchId,
+  )? onBillSettlementChanged;
   int _seq = 1;
 
   MockSettlementRepository({
@@ -115,7 +127,74 @@ class MockSettlementRepository
     );
   }
 
-  String _nameOf(String uid) => defaultNames[uid] ?? uid;
+  void registerUserDisplayName(String userId, String displayName) {
+    if (userId.isNotEmpty && displayName.trim().isNotEmpty) {
+      _customNames[userId] = displayName.trim();
+    }
+  }
+
+  /// Synchronizes obligations from a newly confirmed bill in demo mode.
+  void syncConfirmedBill(BillDetail bill) {
+    for (final p in bill.participantSummaries) {
+      registerUserDisplayName(p.userId, p.displayName);
+    }
+    for (final ob in bill.obligations) {
+      final exists = _obligations.any((r) => r.id == ob.id);
+      if (exists || ob.remainingAmountVnd <= 0) continue;
+      _obligations.add(
+        _MockLedgerRow(
+          id: ob.id,
+          billId: bill.id,
+          groupId: bill.groupId,
+          debtorId: ob.debtorId,
+          creditorId: ob.creditorId,
+          remainingAmountVnd: ob.remainingAmountVnd,
+        ),
+      );
+    }
+  }
+
+  /// Voids open obligations when a confirmed bill is cancelled in demo mode.
+  void syncCancelledBill(String billId) {
+    for (final ob in _obligations) {
+      if (ob.billId == billId && ob.status == 'OPEN') {
+        ob.remainingAmountVnd = 0;
+        ob.status = 'VOIDED';
+        ob.activeBatchId = null;
+        ob.version += 1;
+      }
+    }
+  }
+
+  void _notifyAffectedBills(Iterable<String> billIds) {
+    final cb = onBillSettlementChanged;
+    if (cb == null) return;
+    for (final billId in billIds.toSet()) {
+      final rows = _obligations
+          .where((o) => o.billId == billId && o.status != 'VOIDED')
+          .toList();
+      if (rows.isEmpty) continue;
+      final allSettled = rows.every((o) => o.remainingAmountVnd == 0);
+      final anyProgress = rows.any(
+        (o) =>
+            o.status == 'RESERVED' ||
+            o.remainingAmountVnd < o.originalAmountVnd,
+      );
+      final activeBatchId = rows
+          .where((o) => o.status == 'RESERVED' && o.activeBatchId != null)
+          .map((o) => o.activeBatchId)
+          .firstOrNull;
+      final paymentStatus = allSettled
+          ? 'PAID'
+          : anyProgress
+              ? 'IN_PROGRESS'
+              : 'UNPAID';
+      cb(billId, paymentStatus, activeBatchId);
+    }
+  }
+
+  String _nameOf(String uid) =>
+      _customNames[uid] ?? defaultNames[uid] ?? 'Thành viên';
 
   @override
   Future<DataEnvelope<DebtsSummaryDto>> getDebtsSummary({
@@ -128,7 +207,12 @@ class MockSettlementRepository
     final openSources = <OpenObligationSourceDto>[];
 
     for (final ob in _obligations) {
-      if (ob.status == 'SETTLED') continue;
+      if (ob.status == 'SETTLED' || ob.status == 'VOIDED') continue;
+      if (sc == 'PERSONAL' &&
+          ob.debtorId != currentUserId &&
+          ob.creditorId != currentUserId) {
+        continue;
+      }
       if (sc == 'GROUP' && ob.groupId != groupId) continue;
       if (sc == 'PAIR' &&
           counterpartyId != null &&
@@ -169,7 +253,19 @@ class MockSettlementRepository
     final activeBatches = [
       for (final b in _batches.values)
         if (b.status == 'ISSUED' &&
-            (sc != 'GROUP' || b.groupId == groupId))
+            (sc == 'GROUP'
+                ? b.groupId == groupId
+                : (sc == 'PAIR' && counterpartyId != null)
+                    ? b.transfers.any(
+                        (t) => {t.fromUserId, t.toUserId}
+                            .containsAll({currentUserId, counterpartyId}),
+                      )
+                    : (b.createdBy == currentUserId ||
+                        b.transfers.any(
+                          (t) =>
+                              t.fromUserId == currentUserId ||
+                              t.toUserId == currentUserId,
+                        ))))
           ActiveBatchSummaryDto(
             batchId: b.id,
             status: b.status,
@@ -200,10 +296,16 @@ class MockSettlementRepository
     List<String>? billIds,
     List<String>? obligationIds,
   }) {
+    final sc = scope.toUpperCase();
     return _obligations.where((ob) {
       if (ob.status != 'OPEN') return false;
-      if (scope.toUpperCase() == 'GROUP' && ob.groupId != groupId) return false;
-      if (scope.toUpperCase() == 'PAIR' &&
+      if (sc == 'PERSONAL' &&
+          ob.debtorId != currentUserId &&
+          ob.creditorId != currentUserId) {
+        return false;
+      }
+      if (sc == 'GROUP' && ob.groupId != groupId) return false;
+      if (sc == 'PAIR' &&
           counterpartyId != null &&
           !({ob.debtorId, ob.creditorId}
               .containsAll({currentUserId, counterpartyId}))) {
@@ -364,6 +466,11 @@ class MockSettlementRepository
     List<String>? obligationIds,
     required String idempotencyKey,
   }) async {
+    final replayKey = 'issue:$idempotencyKey';
+    if (idempotencyKey.isNotEmpty &&
+        _idempotentReplays.containsKey(replayKey)) {
+      return _idempotentReplays[replayKey]!;
+    }
     if (scope.toUpperCase() == 'GROUP' && currentUserId != groupOwnerId) {
       throw const ApiError(
         statusCode: 403,
@@ -394,8 +501,10 @@ class MockSettlementRepository
 
     if (proposed.isEmpty) {
       for (final r in rows) {
+        r.nettedSettledVnd += r.remainingAmountVnd;
         r.remainingAmountVnd = 0;
         r.status = 'SETTLED';
+        r.activeBatchId = null;
         r.version += 1;
       }
       final zeroBatch = SettlementBatchDto(
@@ -412,11 +521,16 @@ class MockSettlementRepository
         transfers: const [],
       );
       _batches[batchId] = zeroBatch;
+      if (idempotencyKey.isNotEmpty) {
+        _idempotentReplays[replayKey] = zeroBatch;
+      }
+      _notifyAffectedBills(rows.map((r) => r.billId));
       return zeroBatch;
     }
 
     for (final r in rows) {
       r.status = 'RESERVED';
+      r.activeBatchId = batchId;
       r.version += 1;
     }
     _batchNetted[batchId] = netted;
@@ -455,6 +569,10 @@ class MockSettlementRepository
       transfers: transferItems,
     );
     _batches[batchId] = batch;
+    if (idempotencyKey.isNotEmpty) {
+      _idempotentReplays[replayKey] = batch;
+    }
+    _notifyAffectedBills(rows.map((r) => r.billId));
     return batch;
   }
 
@@ -550,6 +668,11 @@ class MockSettlementRepository
     String? note,
     required String idempotencyKey,
   }) async {
+    final replayKey = 'report:$transferId:$idempotencyKey';
+    if (idempotencyKey.isNotEmpty &&
+        _idempotentReplays.containsKey(replayKey)) {
+      return _idempotentReplays[replayKey]!;
+    }
     final found = _findTransfer(transferId);
     if (found == null) {
       throw const ApiError(
@@ -603,6 +726,9 @@ class MockSettlementRepository
       transfers: nextTransfers,
     );
     _batches[batch.id] = nextBatch;
+    if (idempotencyKey.isNotEmpty) {
+      _idempotentReplays['report:$transferId:$idempotencyKey'] = nextBatch;
+    }
     return nextBatch;
   }
 
@@ -613,6 +739,11 @@ class MockSettlementRepository
     String? reason,
     required String idempotencyKey,
   }) async {
+    final replayKey = 'dispute:$transferId:$idempotencyKey';
+    if (idempotencyKey.isNotEmpty &&
+        _idempotentReplays.containsKey(replayKey)) {
+      return _idempotentReplays[replayKey]!;
+    }
     final found = _findTransfer(transferId);
     if (found == null) {
       throw const ApiError(
@@ -667,6 +798,9 @@ class MockSettlementRepository
       transfers: nextTransfers,
     );
     _batches[batch.id] = nextBatch;
+    if (idempotencyKey.isNotEmpty) {
+      _idempotentReplays['dispute:$transferId:$idempotencyKey'] = nextBatch;
+    }
     return nextBatch;
   }
 
@@ -676,6 +810,11 @@ class MockSettlementRepository
     required int expectedVersion,
     required String idempotencyKey,
   }) async {
+    final replayKey = 'confirm:$transferId:$idempotencyKey';
+    if (idempotencyKey.isNotEmpty &&
+        _idempotentReplays.containsKey(replayKey)) {
+      return _idempotentReplays[replayKey]!;
+    }
     final found = _findTransfer(transferId);
     if (found == null) {
       throw const ApiError(
@@ -709,14 +848,20 @@ class MockSettlementRepository
     }
 
     // HD06 §1.3 & §2: Instant deduction on allocated obligations!
+    final affectedBillIds = <String>{};
     final allocMap = _transferAllocations[t.id] ?? const {};
     for (final entry in allocMap.entries) {
       final ob = _obligations.where((o) => o.id == entry.key).firstOrNull;
       if (ob == null) continue;
+      affectedBillIds.add(ob.billId);
+      final deducted =
+          entry.value > ob.remainingAmountVnd ? ob.remainingAmountVnd : entry.value;
+      ob.paidSettledVnd += deducted;
       ob.remainingAmountVnd =
           (ob.remainingAmountVnd - entry.value).clamp(0, ob.remainingAmountVnd);
       if (ob.remainingAmountVnd == 0) {
         ob.status = 'SETTLED';
+        ob.activeBatchId = null;
       }
       ob.version += 1;
     }
@@ -746,9 +891,17 @@ class MockSettlementRepository
       for (final entry in netted.entries) {
         final ob = _obligations.where((o) => o.id == entry.key).firstOrNull;
         if (ob == null) continue;
+        affectedBillIds.add(ob.billId);
+        final deducted = entry.value > ob.remainingAmountVnd
+            ? ob.remainingAmountVnd
+            : entry.value;
+        ob.nettedSettledVnd += deducted;
         ob.remainingAmountVnd =
             (ob.remainingAmountVnd - entry.value).clamp(0, ob.remainingAmountVnd);
-        if (ob.remainingAmountVnd == 0) ob.status = 'SETTLED';
+        if (ob.remainingAmountVnd == 0) {
+          ob.status = 'SETTLED';
+          ob.activeBatchId = null;
+        }
         ob.version += 1;
       }
     }
@@ -767,6 +920,10 @@ class MockSettlementRepository
       transfers: nextTransfers,
     );
     _batches[batch.id] = nextBatch;
+    if (idempotencyKey.isNotEmpty) {
+      _idempotentReplays['confirm:$transferId:$idempotencyKey'] = nextBatch;
+    }
+    _notifyAffectedBills(affectedBillIds);
     return nextBatch;
   }
 
@@ -802,13 +959,18 @@ class MockSettlementRepository
       );
     }
     // Preserves existing QR image when updating bank account details!
+    final cleanBank = bankName?.trim();
+    final cleanHolder = accountHolder?.trim();
+    final cleanNumber = accountNumber?.replaceAll(RegExp(r'\s+'), '');
     final next = PaymentProfileDto(
       id: prev?.id ?? 'pp_$currentUserId',
       userId: currentUserId,
       displayName: _nameOf(currentUserId),
-      bankName: bankName?.trim(),
-      accountHolder: accountHolder?.trim(),
-      accountNumber: accountNumber?.trim(),
+      bankName: (cleanBank != null && cleanBank.isEmpty) ? null : cleanBank,
+      accountHolder:
+          (cleanHolder != null && cleanHolder.isEmpty) ? null : cleanHolder,
+      accountNumber:
+          (cleanNumber != null && cleanNumber.isEmpty) ? null : cleanNumber,
       hasQr: _qrBytesByUser.containsKey(currentUserId),
       qrStorageKey: prev?.qrStorageKey,
       version: (prev?.version ?? 0) + 1,

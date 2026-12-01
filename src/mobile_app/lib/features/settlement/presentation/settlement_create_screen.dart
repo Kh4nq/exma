@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../groups/application/group_providers.dart';
 import '../application/settlement_providers.dart';
 import '../domain/settlement_models.dart';
 
@@ -53,8 +54,36 @@ class _SettlementCreateScreenState
     _counterpartyId = widget.initialCounterpartyId;
   }
 
+  void _invalidateSettlementProviders() {
+    ref.invalidate(myPersonalDebtsProvider);
+    ref.invalidate(debtsSummaryProvider);
+    ref.invalidate(billListProvider);
+    ref.invalidate(settlementAllBillsProvider);
+  }
+
+  void _navigateToIssuedBatch(String batchId) {
+    if (context.canPop()) {
+      context.pushReplacement('/settlements/$batchId');
+    } else {
+      context.go('/settlements/$batchId');
+    }
+  }
+
+  void _switchToPairScope(List<MemberBalanceDto> counterparties) {
+    setState(() {
+      _scope = 'PAIR';
+      _counterpartyId ??= counterparties.firstOrNull?.userId;
+      _step = 0;
+      _preview = null;
+      _error = null;
+      _initializedBills = false;
+      _selectedBillIds.clear();
+    });
+  }
+
   Future<void> _loadPreview(List<String> candidateBillIds) async {
-    final chosen = _selectedBillIds.intersection(candidateBillIds.toSet()).toList();
+    final chosen =
+        _selectedBillIds.intersection(candidateBillIds.toSet()).toList();
     if (chosen.isEmpty) {
       setState(() => _error = 'Vui lòng chọn ít nhất một hóa đơn nguồn.');
       return;
@@ -91,7 +120,7 @@ class _SettlementCreateScreenState
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = '${e.message} (${e.code})';
+        _error = e.message;
       });
     } catch (_) {
       if (!mounted) return;
@@ -124,10 +153,8 @@ class _SettlementCreateScreenState
               );
       _issueKey = null;
       if (!mounted) return;
-      ref.invalidate(myPersonalDebtsProvider);
-      ref.invalidate(debtsSummaryProvider);
-      ref.invalidate(billListProvider);
-      context.go('/settlements/${created.id}');
+      _invalidateSettlementProviders();
+      _navigateToIssuedBatch(created.id);
     } on NetworkUncertainException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -135,11 +162,22 @@ class _SettlementCreateScreenState
         _uncertain = e;
       });
     } on ApiError catch (e) {
-      _issueKey = null;
       if (!mounted) return;
+      if (e.code == 'IDEMPOTENCY_IN_PROGRESS') {
+        setState(() {
+          _busy = false;
+          _uncertain = NetworkUncertainException(
+            idempotencyKey: key,
+            endpoint: '/settlements',
+            message: e.message,
+          );
+        });
+        return;
+      }
+      _issueKey = null;
       setState(() {
         _busy = false;
-        _error = '${e.message} (${e.code})';
+        _error = e.message;
       });
     } catch (_) {
       _issueKey = null;
@@ -158,44 +196,52 @@ class _SettlementCreateScreenState
       _error = null;
     });
     try {
-      final batches =
-          await ref.read(settlementRepositoryProvider).listBatches();
-      if (batches.data.isEmpty) {
-        final created =
-            await ref.read(settlementRepositoryProvider).issueSettlement(
-                  scope: _preview!.scope,
-                  groupId: _preview!.groupId,
-                  counterpartyId: _scope == 'PAIR' ? _counterpartyId : null,
-                  sourceSnapshots: _preview!.sourceSnapshots,
-                  billIds: _selectedBillIds.toList(),
-                  idempotencyKey: _issueKey!,
-                );
-        _issueKey = null;
-        if (!mounted) return;
-        ref.invalidate(myPersonalDebtsProvider);
-        ref.invalidate(debtsSummaryProvider);
-        context.go('/settlements/${created.id}');
-        return;
-      }
-      final latest = batches.data.first;
+      // HD01 / HD06 §3.2: Replay POST /settlements directly with the exact
+      // original Idempotency-Key so existing historical batches are never hijacked.
+      final created =
+          await ref.read(settlementRepositoryProvider).issueSettlement(
+                scope: _preview!.scope,
+                groupId: _preview!.groupId,
+                counterpartyId: _scope == 'PAIR' ? _counterpartyId : null,
+                sourceSnapshots: _preview!.sourceSnapshots,
+                billIds: _selectedBillIds.toList(),
+                idempotencyKey: _issueKey!,
+              );
       _issueKey = null;
       if (!mounted) return;
-      ref.invalidate(myPersonalDebtsProvider);
-      ref.invalidate(debtsSummaryProvider);
-      context.go('/settlements/${latest.id}');
+      _invalidateSettlementProviders();
+      _navigateToIssuedBatch(created.id);
     } on NetworkUncertainException catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
         _uncertain = e;
+        _error =
+            'Chưa nhận được phản hồi chắc chắn từ máy chủ. Vui lòng thử kiểm tra lại.';
       });
     } on ApiError catch (e) {
-      _issueKey = null;
       if (!mounted) return;
+      if (e.code == 'NETWORK_ERROR' ||
+          e.code == 'OFFLINE' ||
+          e.code == 'IDEMPOTENCY_IN_PROGRESS') {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+        return;
+      }
+      _issueKey = null;
       setState(() {
         _busy = false;
         _uncertain = null;
-        _error = '${e.message} (${e.code})';
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error =
+            'Không thể kết nối máy chủ để kiểm tra trạng thái. Vui lòng thử lại hoặc quay lại sau.';
       });
     }
   }
@@ -204,6 +250,8 @@ class _SettlementCreateScreenState
   Widget build(BuildContext context) {
     final session = ref.watch(billSessionProvider);
     final groups = ref.watch(billGroupsProvider);
+    final groupDetails =
+        ref.watch(groupsListProvider).valueOrNull?.data ?? const [];
     if (_scope == 'GROUP' && _groupId == null && groups.isNotEmpty) {
       _groupId = groups.first.id;
     } else if (_scope == 'GROUP' && _groupId == null && groups.isEmpty) {
@@ -211,7 +259,7 @@ class _SettlementCreateScreenState
     }
 
     final personalDebtsAsync = ref.watch(myPersonalDebtsProvider);
-    final billsEnv = ref.watch(billListProvider).valueOrNull;
+    final billsEnv = ref.watch(settlementAllBillsProvider).valueOrNull;
     final allBills = billsEnv?.data ?? const <BillSummaryDto>[];
 
     if (_uncertain != null) {
@@ -219,25 +267,53 @@ class _SettlementCreateScreenState
         canPop: false,
         child: BillPage(
           title: 'Chưa rõ kết quả tạo đợt',
-          bottom: FilledButton(
-            key: const Key('settlement-issue-check-status'),
-            onPressed: _busy ? null : _reconcileIssue,
-            child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                key: const Key('settlement-issue-check-status'),
+                onPressed: _busy ? null : _reconcileIssue,
+                child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+              ),
+              const SizedBox(height: 8),
+              ExmaSecondaryPillButton(
+                key: const Key('settlement-uncertain-exit'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _invalidateSettlementProviders();
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go('/debts');
+                        }
+                      },
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
           children: [
             billCard(
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.hourglass_top_rounded,
                     size: 44,
                     color: ExmaColors.olive,
                   ),
-                  SizedBox(height: 12),
-                  Text(
+                  const SizedBox(height: 12),
+                  const Text(
                     'Đợt thanh toán có thể đã được ghi nhận. Hãy kiểm tra trạng thái với cùng khóa giao dịch trước khi gửi lại.',
                   ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: ExmaColors.dangerInk),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -246,12 +322,26 @@ class _SettlementCreateScreenState
       );
     }
 
-    // Determine candidate open bills for current scope
+    // Build counterparties prioritized by open net balances
     final summary = personalDebtsAsync.valueOrNull?.data;
-    final counterparties = [
+    final counterpartyById = <String, MemberBalanceDto>{
+      for (final g in groups)
+        for (final m in g.members)
+          if (m.id != session.userId)
+            m.id: MemberBalanceDto(
+              userId: m.id,
+              displayName: m.name,
+              netBalanceVnd: 0,
+            ),
       for (final m in summary?.memberBalances ?? const <MemberBalanceDto>[])
-        if (m.userId != session.userId) m,
-    ];
+        if (m.userId != session.userId) m.userId: m,
+    };
+    final counterparties = counterpartyById.values.toList()
+      ..sort((a, b) {
+        final cmp = b.netBalanceVnd.abs().compareTo(a.netBalanceVnd.abs());
+        return cmp != 0 ? cmp : a.displayName.compareTo(b.displayName);
+      });
+
     if (_scope == 'PAIR' &&
         _counterpartyId == null &&
         counterparties.isNotEmpty) {
@@ -313,7 +403,11 @@ class _SettlementCreateScreenState
       }
 
       return PopScope(
-        canPop: !_busy,
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || _busy) return;
+          setState(() => _step = 0);
+        },
         child: BillPage(
           title: 'Cách thanh toán',
           bottom: Column(
@@ -355,12 +449,31 @@ class _SettlementCreateScreenState
                   color: const Color(0xFFFDECEA),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Text(
-                  'Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.',
-                  style: TextStyle(
-                    color: ExmaColors.dangerInk,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.',
+                      style: TextStyle(
+                        color: ExmaColors.dangerInk,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Thành viên có thể tất toán trực tiếp 1-1 ngay với từng người trong nhóm.',
+                      style: TextStyle(color: ExmaColors.dangerInk),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const Key('switch-to-pair-settlement-button'),
+                      onPressed: _busy
+                          ? null
+                          : () => _switchToPairScope(counterparties),
+                      icon: const Icon(Icons.people_outline_rounded, size: 18),
+                      label: const Text('Chuyển sang Theo cặp trực tiếp'),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -403,7 +516,7 @@ class _SettlementCreateScreenState
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
-                          'Nợ chéo triệt tiêu hoàn toàn về 0 đ (COMPLETED_BY_NETTING) — không cần chuyển khoản ngoài ứng dụng.',
+                          'Nợ chéo triệt tiêu hoàn toàn về 0 đ — hoàn tất ngay, không cần chuyển khoản ngoài ứng dụng.',
                           style: TextStyle(
                             color: ExmaColors.olive,
                             fontWeight: FontWeight.w600,
@@ -480,6 +593,13 @@ class _SettlementCreateScreenState
     final activeSelectedCount =
         _selectedBillIds.where(openBillIds.contains).length;
 
+    final selectedGroupDetail = _scope == 'GROUP' && _groupId != null
+        ? groupDetails.where((g) => g.id == _groupId).firstOrNull
+        : null;
+    final isNonOwnerGroupMember = selectedGroupDetail != null &&
+        session.userId != null &&
+        selectedGroupDetail.ownerId != session.userId;
+
     return PopScope(
       canPop: !_busy,
       child: BillPage(
@@ -496,6 +616,7 @@ class _SettlementCreateScreenState
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               if (groups.isNotEmpty)
                 ChoiceChip(
@@ -527,10 +648,14 @@ class _SettlementCreateScreenState
             DropdownButtonFormField<String>(
               key: ValueKey('group-$_groupId'),
               initialValue: _groupId,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Nhóm'),
               items: [
                 for (final g in groups)
-                  DropdownMenuItem(value: g.id, child: Text(g.name)),
+                  DropdownMenuItem(
+                    value: g.id,
+                    child: Text(g.name, overflow: TextOverflow.ellipsis),
+                  ),
               ],
               onChanged: (v) => setState(() {
                 _groupId = v;
@@ -538,16 +663,52 @@ class _SettlementCreateScreenState
                 _selectedBillIds.clear();
               }),
             ),
+          if (isNonOwnerGroupMember) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('step0-non-owner-group-hint'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: ExmaColors.pastel,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Chủ nhóm (${selectedGroupDetail.ownerDisplayName}) phát hành đợt tất toán chung. Bạn có thể xem trước bù trừ nhóm hoặc chuyển sang Theo cặp trực tiếp để trả 1-1 ngay.',
+                    style: const TextStyle(color: ExmaColors.pastelInk),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _switchToPairScope(counterparties),
+                    icon: const Icon(Icons.people_outline_rounded, size: 18),
+                    label: const Text('Chuyển sang Theo cặp trực tiếp'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (_scope == 'PAIR' && counterparties.isNotEmpty)
             DropdownButtonFormField<String>(
               key: ValueKey('pair-$_counterpartyId'),
-              initialValue: _counterpartyId,
+              initialValue: counterparties.any((c) => c.userId == _counterpartyId)
+                  ? _counterpartyId
+                  : counterparties.first.userId,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Người đối ứng'),
               items: [
                 for (final cp in counterparties)
                   DropdownMenuItem(
                     value: cp.userId,
-                    child: Text(cp.displayName),
+                    child: Text(
+                      cp.netBalanceVnd == 0
+                          ? cp.displayName
+                          : '${cp.displayName} (${cp.netBalanceVnd > 0 ? '+' : ''}${formatVnd(cp.netBalanceVnd)})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
               onChanged: (v) => setState(() {
@@ -576,12 +737,16 @@ class _SettlementCreateScreenState
               final bid = openBillIds.elementAt(i);
               final bill = candidateBills[i];
               final checked = _selectedBillIds.contains(bid);
-              final displayAmount =
-                  bill?.totalAmountVnd ?? (byBillRemaining[bid] ?? 0);
+              final remainingVnd = byBillRemaining[bid] ?? 0;
+              final displayAmount = bill?.totalAmountVnd ?? remainingVnd;
               return Card(
                 key: Key('select-source-bill-$bid'),
                 child: CheckboxListTile(
-                  contentPadding: const EdgeInsets.all(14),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   value: checked,
                   onChanged: (v) {
                     setState(() {
@@ -593,13 +758,13 @@ class _SettlementCreateScreenState
                     });
                   },
                   title: Text(
-                    bill?.title ?? 'Hóa đơn $bid',
+                    bill?.title ?? 'Hóa đơn nguồn',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    checked
-                        ? 'Đã chọn · Bấm để bỏ chọn'
-                        : 'Chưa chọn · Bấm để đưa vào đợt',
+                    'Còn mở: ${formatVnd(remainingVnd)} · ${checked ? 'Đã chọn' : 'Chưa chọn'}',
                   ),
                   secondary: Text(
                     formatVnd(displayAmount),
@@ -629,12 +794,15 @@ class _SettlementCreateScreenState
                       ],
                     ),
                   ),
-                  Text(
-                    formatVnd(selectedTotalVnd),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: ExmaColors.olive,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      formatVnd(selectedTotalVnd),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: ExmaColors.olive,
+                      ),
                     ),
                   ),
                 ],

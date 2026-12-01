@@ -9,8 +9,8 @@ import '../../bills/presentation/bill_widgets.dart';
 import '../application/settlement_providers.dart';
 
 /// `/debts` screen (`UI-22` / `UC-13`): displays `Cần nhận` / `Cần trả`,
-/// open obligation sources, active batches, group settlement shortcuts, and
-/// `OfflineBanner` when offline / reading stale cache.
+/// open obligation sources, active batches, group/pair settlement shortcuts,
+/// creditor payment-profile setup nudge, and `OfflineBanner` when offline.
 class DebtsScreen extends ConsumerStatefulWidget {
   const DebtsScreen({super.key});
 
@@ -26,10 +26,10 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
   Widget build(BuildContext context) {
     final session = ref.watch(billSessionProvider);
     final groups = ref.watch(billGroupsProvider);
+    final allBills = ref.watch(settlementAllBillsProvider).valueOrNull?.data ??
+        const <BillSummaryDto>[];
     final billsMap = {
-      for (final b in ref.watch(billListProvider).valueOrNull?.data ??
-          const <BillSummaryDto>[])
-        b.id: b,
+      for (final b in allBills) b.id: b,
     };
 
     final queryArgs = (
@@ -40,9 +40,26 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
     final summaryAsync = ref.watch(debtsSummaryProvider(queryArgs));
     final isStale = summaryAsync.valueOrNull?.isFromStaleCache ?? false;
     final isOffline = isStale || session.isOffline;
+    final myProfile = isOffline
+        ? null
+        : ref.watch(myPaymentProfileProvider).valueOrNull?.data;
 
     return BillPage(
       title: 'Công nợ',
+      actions: [
+        IconButton(
+          key: const Key('debts-go-bills-action'),
+          tooltip: 'Kho hóa đơn',
+          onPressed: () => context.go('/bills'),
+          icon: const Icon(Icons.receipt_long_outlined),
+        ),
+        IconButton(
+          key: const Key('debts-go-profile-action'),
+          tooltip: 'Hồ sơ cá nhân',
+          onPressed: () => context.push('/profile'),
+          icon: const Icon(Icons.person_outline_rounded),
+        ),
+      ],
       bottom: FilledButton(
         key: const Key('open-new-settlement'),
         onPressed: isOffline
@@ -121,74 +138,127 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
           ],
           data: (env) {
             final summary = env.data;
-            final namesById = {
-              for (final m in summary.memberBalances) m.userId: m.displayName,
+            final namesById = <String, String>{
+              for (final g in groups)
+                for (final m in g.members)
+                  if (m.name.trim().isNotEmpty) m.id: m.name,
+              for (final b in allBills)
+                for (final p in b.participantSummaries)
+                  if (p.displayName.trim().isNotEmpty) p.userId: p.displayName,
+              for (final m in summary.memberBalances)
+                if (m.displayName.trim().isNotEmpty) m.userId: m.displayName,
               if (session.userId != null)
                 session.userId!: session.displayName ?? 'Bạn',
             };
 
+            final missingPaymentSetup = myProfile != null &&
+                !myProfile.hasQr &&
+                (myProfile.accountNumber == null ||
+                    myProfile.accountNumber!.trim().isEmpty);
+
             return [
-              Row(
-                children: [
-                  Expanded(
-                    child: Card(
-                      key: const Key('debts-to-receive-card'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Tổng cần nhận',
-                              style: TextStyle(
-                                color: ExmaColors.olive,
-                                fontWeight: FontWeight.w700,
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Card(
+                        key: const Key('debts-to-receive-card'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Tổng cần nhận',
+                                style: TextStyle(
+                                  color: ExmaColors.olive,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              formatVnd(summary.myToReceiveVnd),
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  formatVnd(summary.myToReceiveVnd),
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Card(
-                      key: const Key('debts-to-pay-card'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Tổng cần trả',
-                              style: TextStyle(
-                                color: ExmaColors.dangerInk,
-                                fontWeight: FontWeight.w700,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Card(
+                        key: const Key('debts-to-pay-card'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Tổng cần trả',
+                                style: TextStyle(
+                                  color: ExmaColors.dangerInk,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              formatVnd(summary.myToPayVnd),
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  formatVnd(summary.myToPayVnd),
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              if (summary.myToReceiveVnd > 0 &&
+                  missingPaymentSetup &&
+                  !isOffline)
+                Card(
+                  key: const Key('debts-payment-profile-nudge'),
+                  color: ExmaColors.pastel,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    onTap: () => context.push('/payment-profile'),
+                    leading: const Icon(
+                      Icons.qr_code_2_rounded,
+                      color: ExmaColors.olive,
+                    ),
+                    title: const Text(
+                      'Cập nhật tài khoản / mã QR nhận tiền',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: ExmaColors.pastelInk,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Bạn đang có khoản cần nhận — thêm STK hoặc mã QR để người trả chuyển nhanh hơn.',
+                      style: TextStyle(color: ExmaColors.pastelInk),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ),
               if (summary.activeBatches.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -197,29 +267,35 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                         fontWeight: FontWeight.w700,
                       ),
                 ),
-                for (final ab in summary.activeBatches)
-                  Card(
-                    key: Key('active-batch-${ab.batchId}'),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.all(16),
-                      onTap: () => context.push('/settlements/${ab.batchId}'),
-                      leading: const CircleAvatar(
-                        backgroundColor: ExmaColors.pastel,
-                        child: Icon(
-                          Icons.sync_alt_rounded,
-                          color: ExmaColors.olive,
+                for (var i = 0; i < summary.activeBatches.length; i++)
+                  Builder(builder: (context) {
+                    final ab = summary.activeBatches[i];
+                    final batchTitle = summary.activeBatches.length > 1
+                        ? 'Đợt tất toán đang mở #${i + 1}'
+                        : 'Đợt tất toán đang mở';
+                    return Card(
+                      key: Key('active-batch-${ab.batchId}'),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(16),
+                        onTap: () => context.push('/settlements/${ab.batchId}'),
+                        leading: const CircleAvatar(
+                          backgroundColor: ExmaColors.pastel,
+                          child: Icon(
+                            Icons.sync_alt_rounded,
+                            color: ExmaColors.olive,
+                          ),
                         ),
+                        title: Text(
+                          batchTitle,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'Tiến độ: Đã nhận đủ ${ab.confirmedTransferCount}/${ab.totalTransferCount} khoản',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
                       ),
-                      title: const Text(
-                        'Đợt tất toán đang mở',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        'Tiến độ: Đã nhận đủ ${ab.confirmedTransferCount}/${ab.totalTransferCount} khoản',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                    ),
-                  ),
+                    );
+                  }),
               ],
               if (summary.memberBalances.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -230,44 +306,71 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       ),
                 ),
                 for (final mb in summary.memberBalances)
-                  Card(
-                    key: Key('member-balance-${mb.userId}'),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 6,
-                      ),
-                      leading: const CircleAvatar(
-                        backgroundColor: ExmaColors.pastel,
-                        child: Icon(
-                          Icons.person_outline_rounded,
-                          color: ExmaColors.olive,
+                  Builder(builder: (context) {
+                    final isSelf = mb.userId == session.userId;
+                    final canTapPair = !isSelf && !isOffline;
+                    final baseStatus = mb.netBalanceVnd > 0
+                        ? 'Cần nhận ròng'
+                        : mb.netBalanceVnd < 0
+                            ? 'Cần trả ròng'
+                            : 'Đã cân bằng';
+                    return Card(
+                      key: Key('member-balance-${mb.userId}'),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        onTap: canTapPair
+                            ? () => context.push(
+                                  Uri(
+                                    path: '/settlements/new',
+                                    queryParameters: {
+                                      'scope': 'PAIR',
+                                      'counterpartyId': mb.userId,
+                                    },
+                                  ).toString(),
+                                )
+                            : null,
+                        leading: const CircleAvatar(
+                          backgroundColor: ExmaColors.pastel,
+                          child: Icon(
+                            Icons.person_outline_rounded,
+                            color: ExmaColors.olive,
+                          ),
+                        ),
+                        title: Text(
+                          isSelf ? '${mb.displayName} (Bạn)' : mb.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          canTapPair && mb.netBalanceVnd != 0
+                              ? '$baseStatus · Chạm để tất toán 1-1'
+                              : baseStatus,
+                        ),
+                        trailing: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 132),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              mb.netBalanceVnd > 0
+                                  ? '+${formatVnd(mb.netBalanceVnd)}'
+                                  : formatVnd(mb.netBalanceVnd),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: mb.netBalanceVnd < 0
+                                    ? ExmaColors.dangerInk
+                                    : ExmaColors.olive,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      title: Text(
-                        mb.displayName,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        mb.netBalanceVnd > 0
-                            ? 'Cần nhận ròng'
-                            : mb.netBalanceVnd < 0
-                                ? 'Cần trả ròng'
-                                : 'Đã cân bằng',
-                      ),
-                      trailing: Text(
-                        mb.netBalanceVnd > 0
-                            ? '+${formatVnd(mb.netBalanceVnd)}'
-                            : formatVnd(mb.netBalanceVnd),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: mb.netBalanceVnd < 0
-                              ? ExmaColors.dangerInk
-                              : ExmaColors.olive,
-                        ),
-                      ),
-                    ),
-                  ),
+                    );
+                  }),
               ],
               const SizedBox(height: 12),
               Text(
@@ -277,12 +380,35 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     ),
               ),
               if (summary.openSources.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'Không còn nghĩa vụ mở nào cần tạo đợt mới.',
+                if (summary.activeBatches.isNotEmpty)
+                  Card(
+                    key: const Key('reserved-obligations-hint-card'),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.all(16),
+                      onTap: () => context.push(
+                        '/settlements/${summary.activeBatches.first.batchId}',
+                      ),
+                      leading: const Icon(
+                        Icons.info_outline_rounded,
+                        color: ExmaColors.olive,
+                      ),
+                      title: const Text(
+                        'Không còn nghĩa vụ mở nào cần tạo đợt mới.',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: const Text(
+                        'Số dư bên trên đang chờ xác nhận nhận tiền trong đợt thanh toán đang thực hiện.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  )
+                else
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'Không còn nghĩa vụ mở nào cần tạo đợt mới.',
+                    ),
                   ),
-                ),
               for (final src in summary.openSources)
                 Card(
                   key: Key('open-source-${src.obligationId}'),
@@ -297,17 +423,28 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       ),
                     ),
                     title: Text(
-                      '${namesById[src.debtorId] ?? src.debtorId} → ${namesById[src.creditorId] ?? src.creditorId}',
+                      '${namesById[src.debtorId] ?? 'Thành viên'} → ${namesById[src.creditorId] ?? 'Thành viên'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
                       billsMap[src.billId]?.title ?? 'Hóa đơn nguồn',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: Text(
-                      '${formatVnd(src.remainingAmountVnd)} ›',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: ExmaColors.olive,
+                    trailing: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 132),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '${formatVnd(src.remainingAmountVnd)} ›',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: ExmaColors.olive,
+                          ),
+                        ),
                       ),
                     ),
                   ),

@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme.dart';
 import '../../bills/domain/bill_repository.dart';
@@ -7,8 +7,8 @@ import '../../bills/presentation/bill_widgets.dart';
 import '../application/settlement_providers.dart';
 
 /// `/transfers/:id/qr` screen (`UI-31`–`UI-32` / `UC-16`): fetches private QR
-/// bytes via JWT (`ApiClient.getBytes`) and opens external banking app without
-/// mutating transfer state when returning to ExMa.
+/// bytes via JWT (`ApiClient.getBytes`), surfaces recipient bank details + copy
+/// shortcuts, and opens external banking app without mutating transfer state.
 class TransferQrScreen extends ConsumerStatefulWidget {
   final String transferId;
   const TransferQrScreen({super.key, required this.transferId});
@@ -20,6 +20,14 @@ class TransferQrScreen extends ConsumerStatefulWidget {
 class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
   String? _hint;
 
+  Future<void> _copyToClipboard(String value, String snackMessage) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(snackMessage)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final detailAsync = ref.watch(transferDetailProvider(widget.transferId));
@@ -27,14 +35,26 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
 
     final detail = detailAsync.valueOrNull?.data;
     final recipientName = detail?.recipientName ?? 'Người nhận';
+    final cleanAccount =
+        detail?.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
+    final memo = detail == null
+        ? null
+        : 'ExMa ${detail.fromDisplayName} chuyen $recipientName';
 
     return BillPage(
       title: 'Mã QR của $recipientName',
       bottom: FilledButton(
         key: const Key('qr-open-bank-app'),
         onPressed: () async {
+          if (cleanAccount.isEmpty) {
+            setState(() {
+              _hint =
+                  '$recipientName chưa cập nhật số tài khoản nhận tiền. Hãy quét mã QR trong ứng dụng ngân hàng hoặc hỏi trực tiếp.';
+            });
+            return;
+          }
           final uri = Uri.parse(
-            'https://img.vietqr.io/?account=${Uri.encodeComponent(detail?.accountNumber ?? '')}&amount=${detail?.amountVnd ?? 0}',
+            'https://img.vietqr.io/?account=${Uri.encodeComponent(cleanAccount)}&amount=${detail?.amountVnd ?? 0}',
           );
           await ref.read(externalBankLauncherProvider).openBankApp(uri);
           if (!mounted) return;
@@ -46,11 +66,75 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
         child: const Text('Mở ứng dụng ngân hàng'),
       ),
       children: [
-        if (detail != null)
+        if (detail != null) ...[
           Text(
             '${detail.fromDisplayName} cần chuyển ${formatVnd(detail.amountVnd)} cho $recipientName',
           ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          Card(
+            key: const Key('qr-bank-summary-card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${detail.bankName ?? 'Chưa cập nhật ngân hàng'} · ${detail.accountHolder ?? recipientName}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Số tài khoản: ${detail.accountNumber ?? 'Chưa cập nhật'}',
+                  ),
+                  const SizedBox(height: 4),
+                  Text('Số tiền: ${formatVnd(detail.amountVnd)}'),
+                  if (memo != null) ...[
+                    const SizedBox(height: 4),
+                    Text('Nội dung gợi ý: $memo'),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        key: const Key('qr-copy-account-number'),
+                        onPressed: cleanAccount.isEmpty
+                            ? null
+                            : () => _copyToClipboard(
+                                  cleanAccount,
+                                  'Đã sao chép số tài khoản',
+                                ),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        label: const Text('Sao chép STK'),
+                      ),
+                      FilledButton.tonalIcon(
+                        key: const Key('qr-copy-amount'),
+                        onPressed: () => _copyToClipboard(
+                          '${detail.amountVnd}',
+                          'Đã sao chép số tiền ${detail.amountVnd} đ',
+                        ),
+                        icon: const Icon(Icons.payments_outlined, size: 18),
+                        label: const Text('Sao chép số tiền'),
+                      ),
+                      if (memo != null)
+                        FilledButton.tonalIcon(
+                          key: const Key('qr-copy-memo'),
+                          onPressed: () => _copyToClipboard(
+                            memo,
+                            'Đã sao chép nội dung chuyển khoản',
+                          ),
+                          icon: const Icon(Icons.notes_rounded, size: 18),
+                          label: const Text('Sao chép nội dung'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -33,17 +34,41 @@ final externalBankLauncherProvider = Provider<ExternalBankLauncher>(
   (ref) => const UrlLauncherBankLauncher(),
 );
 
+class PickedQrImage {
+  final String path;
+  final Uint8List? bytes;
+
+  const PickedQrImage({required this.path, this.bytes});
+}
+
 abstract class QrImagePicker {
   Future<String?> pickQrImagePath();
 }
 
-class GalleryQrImagePicker implements QrImagePicker {
+abstract class BytesQrImagePicker implements QrImagePicker {
+  Future<PickedQrImage?> pickQrImageWithBytes();
+}
+
+class GalleryQrImagePicker implements BytesQrImagePicker {
   const GalleryQrImagePicker();
 
   @override
   Future<String?> pickQrImagePath() async {
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     return picked?.path;
+  }
+
+  @override
+  Future<PickedQrImage?> pickQrImageWithBytes() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return null;
+    Uint8List? bytes;
+    try {
+      bytes = await picked.readAsBytes();
+    } catch (_) {
+      bytes = null;
+    }
+    return PickedQrImage(path: picked.path, bytes: bytes);
   }
 }
 
@@ -55,9 +80,14 @@ final _mockSettlementSingletonProvider = Provider<MockSettlementRepository>((ref
   final repo = MockSettlementRepository();
   ref.listen<SessionState>(billSessionProvider, (_, next) {
     if (next.userId != null) repo.currentUserId = next.userId!;
+    if (next.userId != null && next.displayName != null) {
+      repo.registerUserDisplayName(next.userId!, next.displayName!);
+    }
   });
   return repo;
 });
+
+final mockSettlementSingletonProvider = _mockSettlementSingletonProvider;
 
 final remoteSettlementRepositoryProvider =
     Provider<RemoteSettlementRepository>((ref) {
@@ -162,4 +192,22 @@ final transferRecipientQrProvider = FutureProvider.autoDispose
 final myPaymentProfileProvider =
     FutureProvider.autoDispose<DataEnvelope<PaymentProfileDto>>((ref) async {
   return ref.watch(paymentProfileRepositoryProvider).getMyPaymentProfile();
+});
+
+/// Unfiltered vault bills (`limit: 100`) used by `ProfileScreen`, `DebtsScreen`,
+/// and `SettlementCreateScreen` so active `billFilterProvider` filters on `/bills`
+/// never corrupt payment status counts or strip source bill titles/summaries.
+final settlementAllBillsProvider =
+    FutureProvider.autoDispose<DataEnvelope<List<BillSummaryDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode == AppMode.unauthenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  return ref
+      .watch(billRepositoryProvider)
+      .listBills(const BillFilterQuery(view: 'VAULT', limit: 100));
 });

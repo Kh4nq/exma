@@ -13,11 +13,11 @@ import '../domain/settlement_models.dart';
 enum _PendingTransferMutation { reportPaid, confirmReceived, dispute }
 
 /// `/transfers/:id` screen (`UI-29`–`UI-35`, `UI-61`–`UI-62`):
-/// - Payer (`from_user_id`): copy account number, view QR, open bank app (without
-///   changing status), and `report-paid` (`PENDING_CONFIRMATION`, balance unchanged;
-///   no `MR-05` withdraw button).
+/// - Payer (`from_user_id`): copy space-stripped account number, exact integer VND,
+///   and suggested memo; view QR; open bank app (without changing status); and
+///   `report-paid` (`PENDING_CONFIRMATION`, balance unchanged; no `MR-05` withdraw).
 /// - Payee (`to_user_id`): `confirm-received` (instant ledger deduction) or
-///   `dispute` (`DISPUTED` with mandatory/optional reason, balance unchanged).
+///   `dispute` (`DISPUTED` with reason, balance unchanged).
 /// - Timeout reconciliation (`UI-61`–`UI-62`) preserving original `Idempotency-Key`.
 class TransferDetailScreen extends ConsumerStatefulWidget {
   final String transferId;
@@ -55,12 +55,33 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
     ref.invalidate(billListProvider);
+    ref.invalidate(settlementAllBillsProvider);
+  }
+
+  String _suggestedMemo(TransferDetailDto t) =>
+      'ExMa ${t.fromDisplayName} chuyen ${t.recipientName}';
+
+  Future<void> _copyToClipboard(String value, String snackMessage) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(snackMessage)),
+    );
   }
 
   Future<void> _openExternalBankApp(TransferDetailDto t) async {
+    final cleanAccount = t.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
+    if (cleanAccount.isEmpty) {
+      setState(() {
+        _feedback =
+            '${t.recipientName} chưa cập nhật số tài khoản nhận tiền. Hãy chuyển khoản thủ công trong ứng dụng ngân hàng rồi bấm báo đã chuyển bên dưới.';
+        _isError = false;
+      });
+      return;
+    }
     // UC-16: Opening an external banking app NEVER mutates transfer status.
     final uri = Uri.parse(
-      'https://img.vietqr.io/?account=${Uri.encodeComponent(t.accountNumber ?? '')}&amount=${t.amountVnd}',
+      'https://img.vietqr.io/?account=${Uri.encodeComponent(cleanAccount)}&amount=${t.amountVnd}',
     );
     final launched =
         await ref.read(externalBankLauncherProvider).openBankApp(uri);
@@ -167,7 +188,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       }
       setState(() {
         _busy = false;
-        _feedback = '${e.message} (${e.code})';
+        _feedback = e.message;
         _isError = true;
       });
     } catch (_) {
@@ -269,14 +290,35 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       setState(() {
         _busy = false;
         _uncertain = e;
+        _feedback =
+            'Chưa nhận được phản hồi chắc chắn từ máy chủ. Vui lòng thử lại.';
+        _isError = true;
       });
     } on ApiError catch (e) {
-      _clearPending();
       if (!mounted) return;
+      if (e.code == 'NETWORK_ERROR' ||
+          e.code == 'OFFLINE' ||
+          e.code == 'IDEMPOTENCY_IN_PROGRESS') {
+        setState(() {
+          _busy = false;
+          _feedback = e.message;
+          _isError = true;
+        });
+        return;
+      }
+      _clearPending();
       setState(() {
         _busy = false;
         _uncertain = null;
-        _feedback = '${e.message} (${e.code})';
+        _feedback = e.message;
+        _isError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback =
+            'Không thể kết nối máy chủ để kiểm tra trạng thái. Vui lòng thử lại hoặc quay lại sau.';
         _isError = true;
       });
     }
@@ -299,10 +341,35 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         canPop: false,
         child: BillPage(
           title: 'Chưa rõ kết quả giao dịch',
-          bottom: FilledButton(
-            key: const Key('transfer-check-status'),
-            onPressed: _busy ? null : _reconcileUncertain,
-            child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                key: const Key('transfer-check-status'),
+                onPressed: _busy ? null : _reconcileUncertain,
+                child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+              ),
+              const SizedBox(height: 8),
+              ExmaSecondaryPillButton(
+                key: const Key('transfer-uncertain-exit'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        ref.invalidate(
+                          transferDetailProvider(widget.transferId),
+                        );
+                        ref.invalidate(myPersonalDebtsProvider);
+                        ref.invalidate(debtsSummaryProvider);
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go('/debts');
+                        }
+                      },
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
           children: [
             billCard(
@@ -335,9 +402,14 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
 
     return detailAsync.when(
       skipLoadingOnRefresh: false,
-      loading: () => Scaffold(
-        appBar: AppBar(title: const Text('Khoản chuyển')),
-        body: const Center(child: CircularProgressIndicator()),
+      loading: () => const BillPage(
+        title: 'Khoản chuyển',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
       error: (e, _) => BillPage(
         title: 'Khoản chuyển',
@@ -360,8 +432,12 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         final t = env.data;
         final isPayer = session.userId == t.fromUserId;
         final isPayee = session.userId == t.toUserId;
+        final cleanAccount =
+            t.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
+        final memo = _suggestedMemo(t);
 
-        Widget? bottomActions;
+        var hasBottomBatchButton = false;
+        Widget bottomActions;
         if (isPayer &&
             (t.status == 'UNREPORTED' || t.status == 'DISPUTED')) {
           bottomActions = FilledButton(
@@ -430,6 +506,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                   ],
                 );
         } else {
+          hasBottomBatchButton = true;
           bottomActions = ExmaSecondaryPillButton(
             key: const Key('transfer-open-batch'),
             onPressed: _busy
@@ -451,8 +528,22 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
             title: titleText,
             bottom: bottomActions,
             children: [
-              Text(
-                '${t.fromDisplayName} → ${t.toDisplayName} · Đợt ${t.scope == 'GROUP' ? 'Nhóm' : 'Trực tiếp'}',
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${t.fromDisplayName} → ${t.toDisplayName} · Đợt ${t.scope == 'GROUP' ? 'Nhóm' : 'Trực tiếp'}',
+                    ),
+                  ),
+                  if (!hasBottomBatchButton)
+                    TextButton(
+                      key: const Key('transfer-inline-batch-link'),
+                      onPressed: _busy
+                          ? null
+                          : () => context.push('/settlements/${t.batchId}'),
+                      child: const Text('Xem đợt ›'),
+                    ),
+                ],
               ),
               if (_feedback != null) ...[
                 const SizedBox(height: 10),
@@ -490,11 +581,15 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        formatVnd(t.amountVnd),
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          formatVnd(t.amountVnd),
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -547,6 +642,25 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                         Text(
                           'Số tài khoản: ${t.accountNumber ?? 'Chưa cập nhật'}',
                         ),
+                        const SizedBox(height: 4),
+                        Text('Nội dung gợi ý: $memo'),
+                        if (cleanAccount.isEmpty && !t.hasQr) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            key: const Key('payee-missing-bank-hint'),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: ExmaColors.pastel,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${t.recipientName} chưa thiết lập STK / mã QR trên ExMa. Hãy hỏi trực tiếp thông tin nhận tiền rồi bấm báo đã chuyển bên dưới.',
+                              style: const TextStyle(
+                                color: ExmaColors.pastelInk,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         Wrap(
                           spacing: 8,
@@ -554,24 +668,38 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                           children: [
                             FilledButton.tonalIcon(
                               key: const Key('copy-account-number'),
-                              onPressed: t.accountNumber == null
+                              onPressed: cleanAccount.isEmpty
                                   ? null
-                                  : () async {
-                                      await Clipboard.setData(
-                                        ClipboardData(text: t.accountNumber!),
-                                      );
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Đã sao chép số tài khoản',
-                                          ),
-                                        ),
-                                      );
-                                    },
+                                  : () => _copyToClipboard(
+                                        cleanAccount,
+                                        'Đã sao chép số tài khoản',
+                                      ),
                               icon: const Icon(Icons.copy_rounded, size: 18),
                               label: const Text('Sao chép số tài khoản'),
+                            ),
+                            FilledButton.tonalIcon(
+                              key: const Key('copy-transfer-amount'),
+                              onPressed: () => _copyToClipboard(
+                                '${t.amountVnd}',
+                                'Đã sao chép số tiền ${t.amountVnd} đ',
+                              ),
+                              icon: const Icon(
+                                Icons.payments_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Sao chép số tiền'),
+                            ),
+                            FilledButton.tonalIcon(
+                              key: const Key('copy-transfer-memo'),
+                              onPressed: () => _copyToClipboard(
+                                memo,
+                                'Đã sao chép nội dung chuyển khoản',
+                              ),
+                              icon: const Icon(
+                                Icons.notes_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Sao chép nội dung'),
                             ),
                             FilledButton.tonalIcon(
                               key: const Key('open-transfer-qr'),

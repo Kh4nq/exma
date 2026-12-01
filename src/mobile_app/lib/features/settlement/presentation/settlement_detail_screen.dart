@@ -21,18 +21,35 @@ class SettlementDetailScreen extends ConsumerWidget {
         _ => status,
       };
 
+  void _backToDebts(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/debts');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final batchAsync = ref.watch(settlementBatchProvider(batchId));
 
     return batchAsync.when(
       skipLoadingOnRefresh: false,
-      loading: () => Scaffold(
-        appBar: AppBar(title: const Text('Chi tiết đợt thanh toán')),
-        body: const Center(child: CircularProgressIndicator()),
+      loading: () => const BillPage(
+        title: 'Chi tiết đợt thanh toán',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
       error: (e, _) => BillPage(
         title: 'Chi tiết đợt thanh toán',
+        bottom: ExmaSecondaryPillButton(
+          onPressed: () => _backToDebts(context),
+          child: const Text('Về tổng hợp công nợ'),
+        ),
         children: [
           Text(
             e is ApiError
@@ -54,14 +71,35 @@ class SettlementDetailScreen extends ConsumerWidget {
           title: batch.scope == 'GROUP'
               ? 'Thanh toán nhóm'
               : 'Thanh toán trực tiếp',
+          actions: [
+            IconButton(
+              key: const Key('batch-detail-go-bills-action'),
+              tooltip: 'Kho hóa đơn',
+              onPressed: () => context.go('/bills'),
+              icon: const Icon(Icons.receipt_long_outlined),
+            ),
+          ],
           bottom: batch.isCompleted
-              ? FilledButton(
-                  key: const Key('batch-completed-go-profile'),
-                  onPressed: () => context.go('/profile'),
-                  child: const Text('Về cá nhân'),
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton(
+                      key: const Key('batch-completed-go-profile'),
+                      onPressed: () => context.go('/profile'),
+                      child: const Text('Về cá nhân'),
+                    ),
+                    const SizedBox(height: 8),
+                    ExmaSecondaryPillButton(
+                      key: const Key('batch-go-debts'),
+                      onPressed: () => _backToDebts(context),
+                      child: const Text('Về tổng hợp công nợ'),
+                    ),
+                  ],
                 )
               : ExmaSecondaryPillButton(
-                  onPressed: () => context.go('/debts'),
+                  key: const Key('batch-go-debts'),
+                  onPressed: () => _backToDebts(context),
                   child: const Text('Về tổng hợp công nợ'),
                 ),
           children: [
@@ -126,17 +164,26 @@ class SettlementDetailScreen extends ConsumerWidget {
                   ),
                   title: Text(
                     'Khoản ${tr.fromDisplayName} trả ${tr.toDisplayName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(_transferStatusLabel(tr.status)),
-                  trailing: Text(
-                    '${formatVnd(tr.amountVnd)} ›',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: tr.status == 'DISPUTED'
-                          ? ExmaColors.dangerInk
-                          : ExmaColors.olive,
+                  trailing: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 132),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '${formatVnd(tr.amountVnd)} ›',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: tr.status == 'DISPUTED'
+                              ? ExmaColors.dangerInk
+                              : ExmaColors.olive,
+                        ),
+                      ),
                     ),
                   ),
                 ),

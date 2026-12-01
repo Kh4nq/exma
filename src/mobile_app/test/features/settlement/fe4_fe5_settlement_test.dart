@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -213,6 +215,63 @@ class _UncertainConfirmRepo extends MockSettlementRepository {
     return super.confirmReceived(
       transferId,
       expectedVersion: expectedVersion,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+}
+
+class _UncertainIssueRepo extends MockSettlementRepository {
+  bool timeoutNextIssue = false;
+  bool throwSocketOnNextIssue = false;
+  bool commitBeforeTimeout = true;
+  final List<String> issueKeys = [];
+
+  _UncertainIssueRepo({
+    super.currentUserId,
+    super.groupOwnerId,
+  });
+
+  @override
+  Future<SettlementBatchDto> issueSettlement({
+    required String scope,
+    String? groupId,
+    String? counterpartyId,
+    List<SourceSnapshotDto>? sourceSnapshots,
+    List<String>? billIds,
+    List<String>? obligationIds,
+    required String idempotencyKey,
+  }) async {
+    issueKeys.add(idempotencyKey);
+    if (throwSocketOnNextIssue) {
+      throwSocketOnNextIssue = false;
+      throw const SocketException('Offline during reconcile');
+    }
+    if (timeoutNextIssue) {
+      timeoutNextIssue = false;
+      if (commitBeforeTimeout) {
+        await super.issueSettlement(
+          scope: scope,
+          groupId: groupId,
+          counterpartyId: counterpartyId,
+          sourceSnapshots: sourceSnapshots,
+          billIds: billIds,
+          obligationIds: obligationIds,
+          idempotencyKey: idempotencyKey,
+        );
+      }
+      throw NetworkUncertainException(
+        idempotencyKey: idempotencyKey,
+        endpoint: '/settlements',
+        message: 'timeout',
+      );
+    }
+    return super.issueSettlement(
+      scope: scope,
+      groupId: groupId,
+      counterpartyId: counterpartyId,
+      sourceSnapshots: sourceSnapshots,
+      billIds: billIds,
+      obligationIds: obligationIds,
       idempotencyKey: idempotencyKey,
     );
   }
@@ -769,6 +828,378 @@ void main() {
       expect(find.byKey(const Key('settings-payment-profile')), findsOneWidget);
       await _tap(t, find.byKey(const Key('settings-payment-profile')));
       expect(find.text('Thông tin nhận tiền'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'UX P0-1/P0-2/P1-1: Back-stack preserved on issue, Step 1 back -> Step 0, MEMBER 1-tap switch to PAIR, and _reconcileIssue replays idempotencyKey without hijacking historical batches or hanging on SocketException',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository(
+        currentUserId: BillFixtures.an,
+        currentDisplayName: 'An',
+      );
+      final settleRepo = _UncertainIssueRepo(
+        currentUserId: BillFixtures.an,
+        groupOwnerId: BillFixtures.chi,
+      );
+
+      // Seed an unrelated historical batch so listBatches() is NOT empty!
+      settleRepo.addOpenObligation(
+        id: 'old_ob_pair',
+        billId: BillFixtures.coffee.id,
+        debtorId: BillFixtures.chi,
+        creditorId: BillFixtures.binh,
+        amountVnd: 40000,
+      );
+      settleRepo.currentUserId = BillFixtures.binh;
+      final oldHistoricalBatch = await settleRepo.issueSettlement(
+        scope: 'PAIR',
+        counterpartyId: BillFixtures.chi,
+        obligationIds: const ['old_ob_pair'],
+        idempotencyKey: 'idem_old_hist_batch',
+      );
+      settleRepo.issueKeys.clear();
+      settleRepo.currentUserId = BillFixtures.an;
+
+      final container = await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/bills',
+        userId: BillFixtures.an,
+        displayName: 'An',
+      );
+
+      // Navigate /bills -> /profile -> /debts -> /settlements/new (GROUP)
+      await _tap(t, find.byKey(const Key('vault-profile-action')));
+      expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+      await _tap(t, find.byKey(const Key('profile-to-receive-card')));
+      expect(find.text('Công nợ'), findsOneWidget);
+      final groupEntryFinder =
+          find.byKey(Key('group-settlement-entry-${BillFixtures.groupId}'));
+      await t.scrollUntilVisible(groupEntryFinder, 200);
+      await _tap(t, groupEntryFinder);
+      expect(find.text('Chọn hóa đơn'), findsOneWidget);
+      expect(find.byKey(const Key('step0-non-owner-group-hint')), findsOneWidget);
+
+      // Advance to Step 1 -> verify system/AppBar back returns to Step 0 instead of popping route
+      await _tap(t, find.byKey(const Key('preview-settlement-cta')));
+      expect(find.text('Cách thanh toán'), findsOneWidget);
+      expect(find.byKey(const Key('cannot-issue-group-banner')), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('Chọn hóa đơn'), findsOneWidget);
+
+      // Preview again -> use 1-tap 'Chuyển sang Theo cặp trực tiếp' inside cannot-issue-group-banner
+      await _tap(t, find.byKey(const Key('preview-settlement-cta')));
+      await _tap(
+        t,
+        find.byKey(const Key('switch-to-pair-settlement-button')),
+      );
+      expect(find.text('Chọn hóa đơn'), findsOneWidget);
+
+      // Preview PAIR settlement as An -> issue hits NetworkUncertainException
+      await _tap(t, find.byKey(const Key('preview-settlement-cta')));
+      expect(find.text('Cách thanh toán'), findsOneWidget);
+      settleRepo.timeoutNextIssue = true;
+      settleRepo.commitBeforeTimeout = false;
+      await _tap(t, find.byKey(const Key('issue-settlement-cta')));
+
+      expect(find.text('Chưa rõ kết quả tạo đợt'), findsOneWidget);
+      expect(find.byKey(const Key('settlement-uncertain-exit')), findsOneWidget);
+      expect(settleRepo.issueKeys, hasLength(1));
+      final firstKey = settleRepo.issueKeys.single;
+
+      // Offline SocketException during reconcile resets _busy and preserves idempotencyKey
+      settleRepo.throwSocketOnNextIssue = true;
+      await _tap(t, find.byKey(const Key('settlement-issue-check-status')));
+      expect(find.text('Chưa rõ kết quả tạo đợt'), findsOneWidget);
+      final retryBtn = t.widget<FilledButton>(
+        find.byKey(const Key('settlement-issue-check-status')),
+      );
+      expect(retryBtn.onPressed, isNotNull);
+
+      // Reconcile succeeds with exact same idempotencyKey and does NOT hijack oldHistoricalBatch!
+      await _tap(t, find.byKey(const Key('settlement-issue-check-status')));
+      expect(settleRepo.issueKeys.last, firstKey);
+      expect(find.byKey(const Key('batch-progress-text')), findsOneWidget);
+      final currentRoute = container
+          .read(billRouterProvider)
+          .routerDelegate
+          .currentConfiguration
+          .uri
+          .toString();
+      expect(currentRoute, isNot('/settlements/${oldHistoricalBatch.id}'));
+
+      // Because pushReplacement preserved stack, 'Về tổng hợp công nợ' pops back to /debts -> /profile -> /bills!
+      await _tap(t, find.byKey(const Key('batch-go-debts')));
+      expect(find.text('Công nợ'), findsOneWidget);
+      expect(find.byKey(const Key('debts-go-bills-action')), findsOneWidget);
+      expect(find.byKey(const Key('debts-go-profile-action')), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'UX P0-4 & P1-3: PaymentProfileScreen preserves dirty fields across QR upload/delete & strips STK spaces; TransferDetailScreen copies space-stripped STK, exact amount, and memo',
+    (t) async {
+      final copiedValues = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final map = call.arguments as Map<dynamic, dynamic>;
+          copiedValues.add(map['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository();
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.binh,
+        groupOwnerId: BillFixtures.chi,
+      );
+
+      await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/payment-profile',
+        userId: BillFixtures.binh,
+        displayName: 'Bình',
+        qrPicker: const _FakeQrPicker('binh_qr.png'),
+      );
+
+      // Type bank details WITHOUT saving first, then upload QR -> dirty fields stay intact!
+      await t.enterText(
+        find.byKey(const Key('payment-bank-name')),
+        'Techcombank',
+      );
+      await t.enterText(
+        find.byKey(const Key('payment-account-holder')),
+        'TRAN VAN BINH',
+      );
+      await t.enterText(
+        find.byKey(const Key('payment-account-number')),
+        '1903 8888 9999',
+      );
+      await _tap(t, find.byKey(const Key('upload-qr-button')));
+
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('payment-bank-name')))
+            .controller!
+            .text,
+        'Techcombank',
+      );
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('payment-account-holder')))
+            .controller!
+            .text,
+        'TRAN VAN BINH',
+      );
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('payment-account-number')))
+            .controller!
+            .text,
+        '1903 8888 9999',
+      );
+
+      // Save -> spaces stripped from STK, QR preserved with exact message
+      await _tap(t, find.byKey(const Key('save-payment-profile')));
+      expect(
+        find.text('Đã lưu thông tin ngân hàng (giữ nguyên mã QR hiện có).'),
+        findsOneWidget,
+      );
+      final savedBinh = await settleRepo.getMyPaymentProfile();
+      expect(savedBinh.data.accountNumber, '190388889999');
+      expect(savedBinh.data.hasQr, isTrue);
+
+      // Create odd-amount transfer An -> Bình (33.334 đ) and verify 1-tap copy chips
+      settleRepo.addOpenObligation(
+        id: 'ob_odd_33334',
+        billId: BillFixtures.coffee.id,
+        debtorId: BillFixtures.an,
+        creditorId: BillFixtures.binh,
+        amountVnd: 33334,
+      );
+      settleRepo.currentUserId = BillFixtures.an;
+      final oddBatch = await settleRepo.issueSettlement(
+        scope: 'PAIR',
+        counterpartyId: BillFixtures.binh,
+        obligationIds: const ['ob_odd_33334'],
+        idempotencyKey: 'idem_odd_33334',
+      );
+      final oddTransfer = oddBatch.transfers.single;
+
+      // Mount fresh ProviderScope on /transfers/:id as An
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump();
+      await _pumpSettlementApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        settlementRepo: settleRepo,
+        paymentRepo: settleRepo,
+        location: '/transfers/${oddTransfer.id}',
+        userId: BillFixtures.an,
+        displayName: 'An',
+        qrPicker: const _FakeQrPicker('binh_qr.png'),
+      );
+
+      expect(
+        find.byKey(const Key('transfer-inline-batch-link')),
+        findsOneWidget,
+      );
+      await _tap(t, find.byKey(const Key('copy-account-number')));
+      await _tap(t, find.byKey(const Key('copy-transfer-amount')));
+      await _tap(t, find.byKey(const Key('copy-transfer-memo')));
+
+      expect(copiedValues, contains('190388889999'));
+      expect(copiedValues, contains('33334'));
+      expect(
+        copiedValues.any((v) => v.contains('ExMa An chuyen Bình')),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'UX P0-3, P0-5 & P1-4: PERSONAL scope isolation, ProfileScreen filter isolation & enum status counts, creditor QR nudge, and 360x800 (1.2x) zero-overflow with profile-logout y < 180px',
+    (t) async {
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository();
+      final settleRepo = MockSettlementRepository(
+        currentUserId: BillFixtures.binh,
+        groupOwnerId: BillFixtures.chi,
+      );
+
+      // P0-5: PERSONAL scope for Bình excludes Chi -> An obligation
+      final binhPersonal =
+          await settleRepo.getDebtsSummary(scope: 'PERSONAL');
+      expect(binhPersonal.data.myToPayVnd, 180000);
+      expect(binhPersonal.data.openSources, hasLength(1));
+      expect(binhPersonal.data.openSources.single.debtorId, BillFixtures.binh);
+
+      // Unrelated user Mai sees 0đ and 0 open sources in PERSONAL scope
+      settleRepo.currentUserId = '01930000-0000-7000-8000-000000000004';
+      final maiPersonal =
+          await settleRepo.getDebtsSummary(scope: 'PERSONAL');
+      expect(maiPersonal.data.myToPayVnd, 0);
+      expect(maiPersonal.data.myToReceiveVnd, 0);
+      expect(maiPersonal.data.openSources, isEmpty);
+
+      // P1-3: Creditor Chi (without bank/QR) gets payment-profile setup nudge on DebtsScreen
+      settleRepo.addOpenObligation(
+        id: 'ob_an_owes_chi_200k',
+        billId: BillFixtures.coffee.id,
+        debtorId: BillFixtures.an,
+        creditorId: BillFixtures.chi,
+        amountVnd: 200000,
+      );
+      settleRepo.currentUserId = BillFixtures.chi;
+
+      // Test on small phone 360x800 at 1.2x text scale!
+      t.view.physicalSize = const Size(360, 800);
+      t.view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 1.2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final router = createBillRouter(initialLocation: '/debts');
+      addTearDown(router.dispose);
+      final searchStatsRepo =
+          MockSearchStatsRepository(billRepo, ownerId: BillFixtures.chi);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            groupRepositoryProvider.overrideWithValue(groupRepo),
+            settlementRepositoryProvider.overrideWithValue(settleRepo),
+            paymentProfileRepositoryProvider.overrideWithValue(settleRepo),
+            searchRepositoryProvider.overrideWithValue(searchStatsRepo),
+            statsRepositoryProvider.overrideWithValue(searchStatsRepo),
+            billRouterProvider.overrideWithValue(router),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.authenticated,
+                userId: BillFixtures.chi,
+                displayName: 'Chi',
+                email: 'chi@example.com',
+              ),
+            ),
+            billParticipantsProvider.overrideWithValue(_participants),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(
+        find.byKey(const Key('debts-payment-profile-nudge')),
+        findsOneWidget,
+      );
+      await t.scrollUntilVisible(find.text('Chi (Bạn)'), 150);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('Chi (Bạn)'), findsOneWidget);
+
+      // Navigate to /profile on 360x800 @ 1.2x -> check zero overflow, logout y < 180px, and filter isolation!
+      await _tap(t, find.byKey(const Key('debts-go-profile-action')));
+      expect(t.takeException(), isNull);
+      expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+      final logoutCenter = t.getCenter(find.byKey(const Key('profile-logout')));
+      expect(logoutCenter.dy, lessThan(180));
+
+      await t.scrollUntilVisible(
+        find.byKey(const Key('profile-payment-count-PAID')),
+        150,
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+
+      // Verify enum status counts: coffee is NOT_APPLICABLE (paidCount = 1), h01 is UNPAID (unpaidCount = 1)
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('profile-payment-count-PAID')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('profile-payment-count-UNPAID')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+
+      // Tap PAID tile -> mutates billFilterProvider and pushes /bills -> pop back -> UNPAID count stays 1!
+      await _tap(t, find.byKey(const Key('profile-payment-count-PAID')));
+      expect(t.takeException(), isNull);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('profile-payment-count-UNPAID')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }

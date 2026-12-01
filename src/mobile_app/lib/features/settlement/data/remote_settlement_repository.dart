@@ -372,6 +372,7 @@ class RemotePaymentProfileRepository implements PaymentProfileRepository {
     String? accountNumber,
     required String idempotencyKey,
   }) async {
+    final cleanNumber = accountNumber?.replaceAll(RegExp(r'\s+'), '');
     final res = await _client.put(
       '/users/me/payment-profile',
       idempotencyKey: idempotencyKey,
@@ -379,7 +380,8 @@ class RemotePaymentProfileRepository implements PaymentProfileRepository {
         'expected_version': expectedVersion,
         'bank_name': bankName?.trim(),
         'account_holder': accountHolder?.trim(),
-        'account_number': accountNumber?.trim(),
+        'account_number':
+            (cleanNumber != null && cleanNumber.isEmpty) ? null : cleanNumber,
       },
     );
     return PaymentProfileDto.fromJson(res.data);
