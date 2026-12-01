@@ -485,4 +485,94 @@ void main() {
     );
     expect(storedPath, '/tmp/scanned_receipt_h01.jpg');
   });
+
+  testWidgets(
+      'Step 1 OCR shortcut auto-fills draft, and OcrReviewScreen supports rescan, image preview, and localized review reasons',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final picker = FakePicker(path: '/tmp/receipt_preview.jpg');
+    final router = createBillRouter(initialLocation: '/bills/new');
+    addTearDown(router.dispose);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          billRouterProvider.overrideWithValue(router),
+          billRepositoryProvider.overrideWithValue(SpyRepo()),
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+            ),
+          ),
+          mockOcrScenarioProvider
+              .overrideWith((ref) => MockOcrScenario.totalMismatch),
+          mockOcrServiceProvider.overrideWith(
+            (ref) => MockOcrService(
+              scenario: ref.watch(mockOcrScenarioProvider),
+              bundle: FixtureBundle(),
+            ),
+          ),
+          receiptImagePickerProvider.overrideWithValue(picker),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    // Launch OCR directly from Step 1 without pre-filling title/merchant/date
+    await tap(t, find.byKey(const Key('step0-scan-receipt')));
+    await tap(t, find.text('Chọn từ thư viện'));
+
+    expect(find.text('Kiểm tra hóa đơn'), findsOneWidget);
+    expect(find.text('Ngày hóa đơn: 2026-11-07'), findsOneWidget);
+    expect(find.byKey(const Key('ocr-rescan')), findsOneWidget);
+    expect(find.byKey(const Key('ocr-preview-image')), findsOneWidget);
+
+    // Preview receipt image dialog safely even when local file does not exist on disk
+    await tap(t, find.byKey(const Key('ocr-preview-image')));
+    expect(find.text('Ảnh hóa đơn gốc'), findsOneWidget);
+    await tap(t, find.text('Đóng'));
+
+    // Scroll to flagged row #3 on 360x800 to inspect localized review reasons & rawLine
+    await t.scrollUntilVisible(
+      find.text('Cần kiểm tra'),
+      150,
+      scrollable: find.byType(Scrollable),
+    );
+    await t.pumpAndSettle();
+    expect(find.textContaining('Lý do:'), findsWidgets);
+    expect(find.textContaining('Dòng gốc:'), findsWidgets);
+
+    // Scroll back up and rescan -> returns to OcrScanScreen without popping BillEditorScreen
+    await t.scrollUntilVisible(
+      find.byKey(const Key('ocr-rescan')),
+      -150,
+      scrollable: find.byType(Scrollable),
+    );
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const Key('ocr-rescan')));
+    expect(find.text('Quét hóa đơn'), findsOneWidget);
+
+    // Switch scenario to clear & scan again -> auto-fills title, merchant, date, and items
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    container.read(mockOcrScenarioProvider.notifier).state =
+        MockOcrScenario.clear;
+    await t.pumpAndSettle();
+    await tap(t, find.text('Chọn từ thư viện'));
+    await tap(t, find.byKey(const Key('ocr-apply')));
+
+    final editor = container.read(billEditorProvider('new'));
+    expect(editor.title, 'Hóa đơn Quán Nhà');
+    expect(editor.merchantName, 'Quán Nhà');
+    expect(editor.purchaseDate, '2026-11-07');
+    expect(editor.items.length, 3);
+    expect(t.takeException(), isNull);
+  });
 }

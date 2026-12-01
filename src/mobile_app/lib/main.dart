@@ -14,6 +14,10 @@ export 'app/bills_app.dart' show BillsApp, ExmaApp;
 
 /// Opt-in mock overrides used only when `--dart-define=EXMA_DEMO_MOCK=true`
 /// or explicitly injected in tests.
+///
+/// Note: `billGroupsProvider` and `billParticipantsProvider` are intentionally
+/// NOT statically overridden so newly created groups and added participants
+/// propagate live across `BillVaultScreen` and `BillEditorScreen`.
 List<Override> buildDemoMockOverrides({
   KeywordCategoryClassifier? classifier,
   BillRepository? repository,
@@ -28,18 +32,6 @@ List<Override> buildDemoMockOverrides({
       userId: BillFixtures.an,
       displayName: 'An',
     )),
-    billParticipantsProvider.overrideWithValue(const [
-      BillParticipant(BillFixtures.an, 'An'),
-      BillParticipant(BillFixtures.binh, 'Bình'),
-      BillParticipant(BillFixtures.chi, 'Chi'),
-    ]),
-    billGroupsProvider.overrideWithValue(const [
-      BillGroup(BillFixtures.groupId, 'Nhà chung', [
-        BillParticipant(BillFixtures.an, 'An'),
-        BillParticipant(BillFixtures.binh, 'Bình'),
-        BillParticipant(BillFixtures.chi, 'Chi'),
-      ]),
-    ]),
   ];
 }
 

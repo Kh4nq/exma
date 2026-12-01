@@ -20,6 +20,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   bool busy = false;
   String? error;
   OcrReviewController? review;
+
   @override
   void dispose() {
     review?.dispose();
@@ -34,6 +35,14 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     }
   }
 
+  void rescan() {
+    setState(() {
+      review?.dispose();
+      review = null;
+      error = null;
+    });
+  }
+
   String message(OcrErrorCode? code) => switch (code) {
         OcrErrorCode.permissionDenied =>
           'Chưa có quyền camera hoặc thư viện. Bạn có thể cấp quyền hoặc chuyển sang nhập tay.',
@@ -43,8 +52,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           'Không tìm thấy văn bản trên ảnh. Chọn ảnh khác hoặc chuyển sang nhập tay.',
         OcrErrorCode.engineUnavailable =>
           'Chưa thể mở công cụ quét. Bạn có thể chuyển sang nhập tay.',
-        _ => 'Không xử lý được ảnh. Thử lại hoặc chuyển sang nhập tay.'
+        _ => 'Không xử lý được ảnh. Thử lại hoặc chuyển sang nhập tay.',
       };
+
   Future<void> scan({ImageSource? source}) async {
     if (busy) return;
     setState(() {
@@ -71,25 +81,32 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         setState(() => error = message(OcrErrorCode.noTextDetected));
         return;
       }
-      setState(
-        () => review = OcrReviewController(
+      setState(() {
+        review?.dispose();
+        review = OcrReviewController(
           result,
           imagePath: source == null ? null : path,
-        ),
-      );
+        );
+      });
     } on PlatformException catch (e) {
-      if (mounted)
-        setState(() => error = message(
+      if (mounted) {
+        setState(
+          () => error = message(
             e.code.toLowerCase().contains('access') ||
                     e.code.toLowerCase().contains('denied')
                 ? OcrErrorCode.permissionDenied
-                : OcrErrorCode.imageUnreadable));
+                : OcrErrorCode.imageUnreadable,
+          ),
+        );
+      }
     } on MissingPluginException catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = message(OcrErrorCode.engineUnavailable));
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = message(OcrErrorCode.imageUnreadable));
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -97,67 +114,96 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (review != null)
-      return OcrReviewScreen(controller: review!, onCancel: cancel);
+    if (review != null) {
+      return OcrReviewScreen(
+        controller: review!,
+        onCancel: cancel,
+        onRescan: rescan,
+      );
+    }
     final mock = ref.watch(isMockOcrProvider);
     return BillPage(
-        title: 'Quét hóa đơn',
-        actions: [TextButton(onPressed: cancel, child: const Text('Hủy OCR'))],
-        children: [
-          billCard(
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Icon(Icons.document_scanner_outlined,
-                size: 68, color: Color(0xFF4A582C)),
-            const SizedBox(height: 18),
-            Text('Đưa hóa đơn vào khung hình',
-                style: Theme.of(context).textTheme.headlineSmall),
-            const Text(
-                'Chụp rõ toàn bộ dòng hàng và tổng tiền. Bạn sẽ kiểm tra kết quả trước khi đưa vào nháp.')
-          ])),
-          if (mock) ...[
-            const Text(
-                'Bản thử OCR dùng dữ liệu mẫu HD05; chưa nhận dạng ảnh thật.'),
-            DropdownButtonFormField<MockOcrScenario>(
-                initialValue: ref.read(mockOcrScenarioProvider),
-                decoration: const InputDecoration(labelText: 'Kịch bản mẫu'),
-                items: [
-                  for (final s in MockOcrScenario.values)
-                    DropdownMenuItem(
-                        value: s,
-                        child: Text(const [
-                          'Ảnh chuẩn 360.000 đ',
-                          'Lệch tổng 30.000 đ',
-                          'Thiếu giá / số lượng',
-                          'Không có văn bản',
-                          'Lỗi quyền camera',
-                          'Ảnh hỏng'
-                        ][s.index]))
-                ],
-                onChanged: busy
-                    ? null
-                    : (s) =>
-                        ref.read(mockOcrScenarioProvider.notifier).state = s!),
-            TextButton(
-                onPressed: busy ? null : () => scan(),
-                child: const Text('Dùng ảnh mẫu'))
-          ],
-          if (busy) const Center(child: CircularProgressIndicator()),
-          if (error != null)
-            Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(error!,
-                    style: const TextStyle(color: Color(0xFF9C3F22)))),
-          FilledButton.icon(
-              onPressed: busy ? null : () => scan(source: ImageSource.camera),
-              icon: const Icon(Icons.camera_alt_outlined),
-              label: const Text('Chụp ảnh')),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-              onPressed: busy ? null : () => scan(source: ImageSource.gallery),
-              icon: const Icon(Icons.photo_library_outlined),
-              label: const Text('Chọn từ thư viện')),
+      title: 'Quét hóa đơn',
+      actions: [TextButton(onPressed: cancel, child: const Text('Hủy OCR'))],
+      children: [
+        billCard(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(
+                Icons.document_scanner_outlined,
+                size: 68,
+                color: Color(0xFF4A582C),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Đưa hóa đơn vào khung hình',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const Text(
+                'Chụp rõ toàn bộ dòng hàng và tổng tiền. Bạn sẽ kiểm tra kết quả trước khi đưa vào nháp.',
+              ),
+            ],
+          ),
+        ),
+        if (mock) ...[
+          const Text(
+            'Bản thử OCR dùng dữ liệu mẫu HD05; chưa nhận dạng ảnh thật.',
+          ),
+          DropdownButtonFormField<MockOcrScenario>(
+            initialValue: ref.read(mockOcrScenarioProvider),
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Kịch bản mẫu'),
+            items: [
+              for (final s in MockOcrScenario.values)
+                DropdownMenuItem(
+                  value: s,
+                  child: Text(
+                    const [
+                      'Ảnh chuẩn 360.000 đ',
+                      'Lệch tổng 30.000 đ',
+                      'Thiếu giá / số lượng',
+                      'Không có văn bản',
+                      'Lỗi quyền camera',
+                      'Ảnh hỏng',
+                    ][s.index],
+                  ),
+                ),
+            ],
+            onChanged: busy
+                ? null
+                : (s) => ref.read(mockOcrScenarioProvider.notifier).state = s!,
+          ),
+          TextButton(
+            onPressed: busy ? null : () => scan(),
+            child: const Text('Dùng ảnh mẫu'),
+          ),
         ],
-        bottom: TextButton(
-            onPressed: cancel, child: const Text('Chuyển sang nhập tay')));
+        if (busy) const Center(child: CircularProgressIndicator()),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              error!,
+              style: const TextStyle(color: Color(0xFF9C3F22)),
+            ),
+          ),
+        FilledButton.icon(
+          onPressed: busy ? null : () => scan(source: ImageSource.camera),
+          icon: const Icon(Icons.camera_alt_outlined),
+          label: const Text('Chụp ảnh'),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: busy ? null : () => scan(source: ImageSource.gallery),
+          icon: const Icon(Icons.photo_library_outlined),
+          label: const Text('Chọn từ thư viện'),
+        ),
+      ],
+      bottom: TextButton(
+        onPressed: cancel,
+        child: const Text('Chuyển sang nhập tay'),
+      ),
+    );
   }
 }

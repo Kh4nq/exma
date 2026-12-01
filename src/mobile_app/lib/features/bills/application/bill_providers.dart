@@ -82,10 +82,6 @@ final addedParticipantsProvider =
   (ref) => AddedParticipantsNotifier(ref),
 );
 
-final billParticipantsProvider = Provider<List<BillParticipant>>(
-  (ref) => ref.watch(addedParticipantsProvider),
-);
-
 final billGroupsProvider = Provider<List<BillGroup>>((ref) {
   final session = ref.watch(billSessionProvider);
   final demo = ref.watch(demoModeProvider);
@@ -104,6 +100,105 @@ final billGroupsProvider = Provider<List<BillGroup>>((ref) {
         ],
       ),
   ];
+});
+
+/// Unfiltered vault bills snapshot (`limit: 100`) so cross-feature summaries,
+/// stats defaults, and known participants never break when [billFilterProvider] is active.
+final unfilteredBillListProvider =
+    FutureProvider<DataEnvelope<List<BillSummaryDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode == AppMode.unauthenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  return ref
+      .watch(billRepositoryProvider)
+      .listBills(const BillFilter(view: 'VAULT', limit: 100));
+});
+
+final _guestKnownParticipantsProvider =
+    FutureProvider<List<BillParticipant>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (demo || !session.isGuest) return const [];
+  try {
+    final names =
+        await ref.watch(guestBillRepositoryProvider).listParticipantNames();
+    return [
+      for (final entry in names.entries)
+        if (entry.value.trim().isNotEmpty)
+          BillParticipant(entry.key, entry.value.trim()),
+    ];
+  } catch (_) {
+    return const [];
+  }
+});
+
+final billParticipantsProvider = Provider<List<BillParticipant>>((ref) {
+  final session = ref.watch(billSessionProvider);
+  final groups = ref.watch(billGroupsProvider);
+  final allBills = ref.watch(unfilteredBillListProvider).valueOrNull?.data;
+  final guestSaved = ref.watch(_guestKnownParticipantsProvider).valueOrNull;
+  final added = ref.watch(addedParticipantsProvider);
+
+  final merged = <String, BillParticipant>{};
+
+  void register(String id, String rawName) {
+    final trimmed = rawName.trim();
+    if (id.isEmpty || trimmed.isEmpty) return;
+    final existing = merged[id];
+    if (existing != null && trimmed == id && existing.name != id) {
+      return;
+    }
+    merged[id] = BillParticipant(id, trimmed);
+  }
+
+  final selfId = session.userId ?? (session.isGuest ? 'guest_0001' : null);
+  if (selfId != null &&
+      session.displayName != null &&
+      session.displayName!.trim().isNotEmpty) {
+    register(selfId, session.displayName!);
+  }
+
+  for (final g in groups) {
+    for (final m in g.members) {
+      register(m.id, m.name);
+    }
+  }
+
+  if (allBills != null) {
+    for (final bill in allBills) {
+      for (final summary in bill.participantSummaries) {
+        if (summary.displayName.trim().isNotEmpty &&
+            summary.displayName != summary.userId) {
+          register(summary.userId, summary.displayName);
+        }
+      }
+      for (final item in bill.items) {
+        for (final alloc in item.allocations) {
+          if (alloc.displayName.trim().isNotEmpty &&
+              alloc.displayName != alloc.beneficiaryId) {
+            register(alloc.beneficiaryId, alloc.displayName);
+          }
+        }
+      }
+    }
+  }
+
+  if (guestSaved != null) {
+    for (final p in guestSaved) {
+      register(p.id, p.name);
+    }
+  }
+
+  for (final p in added) {
+    register(p.id, p.name);
+  }
+
+  return merged.values.toList();
 });
 
 final categoryClassifierProvider =

@@ -107,7 +107,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
         _clearPending();
         setState(() {
           _busy = false;
-          _actionError = '${e.message} (${e.code})';
+          _actionError = friendlyBillApiError(e);
         });
       }
     } catch (_) {
@@ -197,7 +197,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
       }
       setState(() {
         _busy = false;
-        _actionError = '${e.message} (${e.code})';
+        _actionError = friendlyBillApiError(e);
       });
     } catch (_) {
       if (!mounted) return;
@@ -218,6 +218,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
           'Bản nháp đã được cập nhật từ thiết bị khác. Vui lòng xem lại trước khi thao tác.';
     });
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billDetailProvider(widget.billId));
   }
@@ -228,10 +229,15 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
       _uncertain = null;
     });
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billDetailProvider(widget.billId));
     if (action == _DetailPendingAction.trash) {
-      context.go('/bills/trash');
+      if (context.canPop()) {
+        context.pushReplacement('/bills/trash');
+      } else {
+        context.go('/bills/trash');
+      }
     }
   }
 
@@ -245,254 +251,393 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
   Widget build(BuildContext context) {
     if (_uncertain != null) {
       return PopScope(
-          canPop: false,
-          child: BillPage(
-            title: 'Chưa rõ kết quả thao tác',
-            bottom: FilledButton(
-              key: const Key('detail-check-status'),
-              onPressed: _busy ? null : _checkUncertainStatus,
-              child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
-            ),
-            children: [
-              billCard(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.hourglass_top_rounded,
-                      size: 44,
-                      color: Color(0xFF4A582C),
+        canPop: false,
+        child: BillPage(
+          title: 'Chưa rõ kết quả thao tác',
+          bottom: FilledButton(
+            key: const Key('detail-check-status'),
+            onPressed: _busy ? null : _checkUncertainStatus,
+            child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+          ),
+          children: [
+            billCard(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.hourglass_top_rounded,
+                    size: 44,
+                    color: Color(0xFF4A582C),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Yêu cầu có thể đã được ghi nhận. Hãy kiểm tra trạng thái trước khi thực hiện lại.',
+                  ),
+                  if (_actionError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _actionError!,
+                      style: const TextStyle(color: Colors.red),
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Yêu cầu có thể đã được ghi nhận. Hãy kiểm tra trạng thái trước khi thực hiện lại.',
-                    ),
-                    if (_actionError != null) ...[
-                      const SizedBox(height: 8),
-                      Text(_actionError!,
-                          style: const TextStyle(color: Colors.red)),
-                    ],
                   ],
-                ),
+                ],
               ),
-            ],
-          ));
+            ),
+          ],
+        ),
+      );
     }
 
     return PopScope(
-        canPop: !_busy,
-        child: ref.watch(billDetailProvider(widget.billId)).when(
-              skipLoadingOnRefresh: false,
-              loading: () => const Scaffold(
-                  body: Center(child: CircularProgressIndicator())),
-              error: (e, st) => BillPage(
-                title: 'Chi tiết hóa đơn',
-                children: [
-                  const Text('Không tải được hóa đơn'),
-                  TextButton(
-                    onPressed: () =>
-                        ref.invalidate(billDetailProvider(widget.billId)),
-                    child: const Text('Thử lại'),
-                  ),
-                ],
-              ),
-              data: (envelope) {
-                final b = envelope.data;
-                final session = ref.watch(billSessionProvider);
-                final isOwnerOnline =
-                    b.ownerId == session.userId && !envelope.isFromStaleCache;
-                final names = {
-                  for (final p in b.participantSummaries)
-                    p.userId: p.displayName,
-                  for (final i in b.items)
-                    for (final a in i.allocations)
+      canPop: !_busy,
+      child: ref.watch(billDetailProvider(widget.billId)).when(
+            skipLoadingOnRefresh: false,
+            loading: () => const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            ),
+            error: (e, st) => BillPage(
+              title: 'Chi tiết hóa đơn',
+              children: [
+                const Text('Không tải được hóa đơn'),
+                TextButton(
+                  onPressed: () =>
+                      ref.invalidate(billDetailProvider(widget.billId)),
+                  child: const Text('Thử lại'),
+                ),
+              ],
+            ),
+            data: (envelope) {
+              final b = envelope.data;
+              final session = ref.watch(billSessionProvider);
+              final currentUserId = effectiveSessionUserId(session);
+              final isOwner = currentUserId != null && b.ownerId == currentUserId;
+              final isOwnerOnline = isOwner && !envelope.isFromStaleCache;
+              final names = {
+                for (final p in b.participantSummaries)
+                  if (p.displayName.trim().isNotEmpty) p.userId: p.displayName,
+                for (final i in b.items)
+                  for (final a in i.allocations)
+                    if (a.displayName.trim().isNotEmpty)
                       a.beneficiaryId: a.displayName,
-                };
-                final payer = names[b.payerId] ?? b.payerId;
-                return BillPage(
-                  title: 'Chi tiết hóa đơn',
-                  bottom: OutlinedButton(
-                    onPressed: _busy ? null : () => context.go('/bills'),
-                    child: const Text('Về kho hóa đơn'),
+                if (currentUserId != null &&
+                    session.displayName != null &&
+                    session.displayName!.trim().isNotEmpty)
+                  currentUserId: session.displayName!,
+              };
+              final payer = names[b.payerId] ?? b.payerId;
+              final headerMeta = [
+                formatDateVi(b.purchaseDate),
+                if (b.merchantName != null &&
+                    b.merchantName!.trim().isNotEmpty)
+                  b.merchantName!.trim(),
+              ].join(' • ');
+              final hasOpenDebt = b.obligations.any(
+                (o) =>
+                    o.status != ObligationStatus.voided &&
+                    o.remainingAmountVnd > 0,
+              );
+
+              return BillPage(
+                title: 'Chi tiết hóa đơn',
+                onRefresh: _busy
+                    ? null
+                    : () async {
+                        ref.invalidate(billDetailProvider(widget.billId));
+                        try {
+                          await ref
+                              .read(billDetailProvider(widget.billId).future);
+                        } catch (_) {}
+                      },
+                bottom: OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go(
+                              session.isGuest ? '/guest-home' : '/bills',
+                            );
+                          }
+                        },
+                  child: const Text('Về kho hóa đơn'),
+                ),
+                children: [
+                  if (envelope.isFromStaleCache)
+                    const Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
+                  if (_actionError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        _actionError!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  billCard(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          b.title,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(headerMeta),
+                        amountRow('Tổng hóa đơn', b.totalAmountVnd),
+                        Text(
+                          'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
+                        ),
+                        if (b.scope == BillScopeType.group &&
+                            (b.groupName != null || b.groupId != null)) ...[
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: ActionChip(
+                              key: const Key('detail-open-group-chip'),
+                              avatar: const Icon(
+                                Icons.groups_outlined,
+                                size: 16,
+                              ),
+                              label: Text(b.groupName ?? 'Nhóm'),
+                              onPressed: !session.isGuest && b.groupId != null
+                                  ? () => context.push('/groups/${b.groupId}')
+                                  : null,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              statusLabel(b.status),
+                              style: TextStyle(
+                                color: b.status == BillStatus.cancelled
+                                    ? const Color(0xFF8C2D19)
+                                    : const Color(0xFF4A582C),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            if (b.status == BillStatus.confirmed &&
+                                b.paymentStatus !=
+                                    BillPaymentStatus.notApplicable)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  'Thanh toán: ${paymentStatusLabel(b.paymentStatus)}',
+                                ),
+                              ),
+                            if (b.status == BillStatus.draft &&
+                                b.scope == BillScopeType.group &&
+                                b.claimStatus != BillClaimStatus.none)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(claimStatusLabel(b.claimStatus)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  children: [
-                    if (envelope.isFromStaleCache)
-                      const Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
-                    if (_actionError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          _actionError!,
-                          style: const TextStyle(color: Colors.red),
-                        ),
-                      ),
-                    billCard(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            b.title,
-                            style: Theme.of(context).textTheme.headlineSmall,
-                          ),
-                          Text('${b.purchaseDate} • ${b.merchantName ?? ''}'),
-                          amountRow('Tổng hóa đơn', b.totalAmountVnd),
-                          Text(
-                            'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
-                          ),
-                          Text(
-                            statusLabel(b.status),
-                            style: TextStyle(
-                              color: b.status == BillStatus.cancelled
-                                  ? const Color(0xFF8C2D19)
-                                  : const Color(0xFF4A582C),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
+                  if (b.status == BillStatus.draft && isOwnerOnline) ...[
+                    FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () => context.push('/bills/${b.id}/edit'),
+                      child: const Text('Sửa bản nháp'),
                     ),
-                    if (b.status == BillStatus.draft && isOwnerOnline) ...[
-                      FilledButton(
-                        onPressed: _busy
-                            ? null
-                            : () => context.push('/bills/${b.id}/edit'),
-                        child: const Text('Sửa bản nháp'),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        key: const Key('trash-draft-button'),
-                        onPressed: _busy ? null : () => _confirmAndTrash(b),
-                        icon: const Icon(Icons.delete_outline),
-                        label: Text(_busy ? 'Đang xử lý…' : 'Bỏ vào thùng rác'),
-                      ),
-                    ],
-                    if (b.status == BillStatus.draft &&
-                        b.scope == BillScopeType.group &&
-                        !envelope.isFromStaleCache &&
-                        !session.isGuest) ...[
-                      const SizedBox(height: 8),
-                      FilledButton.tonalIcon(
-                        key: const Key('open-bill-claims-button'),
-                        onPressed:
-                            _busy ? null : () => context.push('/bills/${b.id}/claims'),
-                        icon: const Icon(Icons.playlist_add_check_outlined),
-                        label: Text(
-                          b.ownerId == session.userId
-                              ? 'Quản lý khai phần nhóm'
-                              : 'Khai phần sử dụng',
-                        ),
-                      ),
-                    ],
-                    if (b.status == BillStatus.trashed && isOwnerOnline) ...[
-                      const ListTile(
-                        leading: Icon(Icons.delete_outline),
-                        title: Text('Bản nháp đang ở thùng rác'),
-                        subtitle: Text(
-                          'Bạn có thể khôi phục để tiếp tục chỉnh sửa hoặc xác nhận.',
-                        ),
-                      ),
-                      FilledButton.icon(
-                        key: const Key('restore-draft-button'),
-                        onPressed: _busy
-                            ? null
-                            : () =>
-                                _runTransition(b, _DetailPendingAction.restore),
-                        icon: const Icon(Icons.restore_from_trash_outlined),
-                        label: Text(
-                          _busy ? 'Đang khôi phục…' : 'Khôi phục bản nháp',
-                        ),
-                      ),
-                    ],
-                    if (b.status == BillStatus.confirmed) ...[
-                      const ListTile(
-                        leading: Icon(Icons.lock_outline),
-                        title: Text('Đã khóa chỉnh sửa tài chính'),
-                        subtitle: Text('Hóa đơn đã xác nhận được giữ nguyên.'),
-                      ),
-                      if (isOwnerOnline)
-                        OutlinedButton.icon(
-                          key: const Key('cancel-bill-button'),
-                          onPressed: () =>
-                              context.push('/bills/${b.id}/cancel'),
-                          icon: const Icon(Icons.cancel_outlined),
-                          label: const Text('Hủy hóa đơn'),
-                        ),
-                    ],
-                    if (b.status == BillStatus.cancelled)
-                      billCard(
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Thông tin hủy hóa đơn',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 6),
-                            Text('Lý do: ${b.cancelReason ?? 'Không có'}'),
-                            Text(
-                              'Người hủy: ${names[b.cancelledBy] ?? b.cancelledBy ?? 'Chủ hóa đơn'}',
-                            ),
-                            if (b.cancelledAt != null)
-                              Text('Thời điểm: ${b.cancelledAt}'),
-                            const SizedBox(height: 6),
-                            const Text(
-                              'Bản gốc được giữ nguyên; các nghĩa vụ đã chuyển sang VOIDED và không tính vào thống kê chi tiêu.',
-                            ),
-                          ],
-                        ),
-                      ),
-                    for (final i in b.items)
-                      billCard(
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              i.name,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            Text(
-                              '${i.quantity} ${i.unit} × ${formatVnd(i.unitPriceVnd)} • ${categoryLabel(i.categoryCode)}',
-                            ),
-                            amountRow('Thành tiền', i.lineTotalVnd),
-                            for (final a in i.allocations)
-                              amountRow(a.displayName, a.shareAmountVnd),
-                          ],
-                        ),
-                      ),
-                    billCard(
-                      Column(
-                        children: [
-                          const Text('Phần sử dụng'),
-                          for (final p in b.participantSummaries)
-                            amountRow(p.displayName, p.consumedVnd),
-                        ],
-                      ),
-                    ),
-                    billCard(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text(
-                            'Nghĩa vụ phát sinh',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          if (b.obligations.isEmpty)
-                            const Text('Không phát sinh nợ'),
-                          for (final o in b.obligations)
-                            amountRow(
-                              o.status == ObligationStatus.voided
-                                  ? '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (VOIDED)'
-                                  : '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
-                              o.status == ObligationStatus.voided
-                                  ? 0
-                                  : o.remainingAmountVnd,
-                            ),
-                        ],
+                  ],
+                  if (b.status == BillStatus.draft &&
+                      b.scope == BillScopeType.group &&
+                      !envelope.isFromStaleCache &&
+                      !session.isGuest) ...[
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      key: const Key('open-bill-claims-button'),
+                      onPressed: _busy
+                          ? null
+                          : () => context.push('/bills/${b.id}/claims'),
+                      icon: const Icon(Icons.playlist_add_check_outlined),
+                      label: Text(
+                        isOwner
+                            ? 'Quản lý khai phần nhóm'
+                            : 'Khai phần sử dụng',
                       ),
                     ),
                   ],
-                );
-              },
-            ));
+                  if (b.status == BillStatus.draft && isOwnerOnline) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('trash-draft-button'),
+                      onPressed: _busy ? null : () => _confirmAndTrash(b),
+                      icon: const Icon(Icons.delete_outline),
+                      label: Text(_busy ? 'Đang xử lý…' : 'Bỏ vào thùng rác'),
+                    ),
+                  ],
+                  if (b.status == BillStatus.trashed && isOwnerOnline) ...[
+                    const ListTile(
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('Bản nháp đang ở thùng rác'),
+                      subtitle: Text(
+                        'Bạn có thể khôi phục để tiếp tục chỉnh sửa hoặc xác nhận.',
+                      ),
+                    ),
+                    FilledButton.icon(
+                      key: const Key('restore-draft-button'),
+                      onPressed: _busy
+                          ? null
+                          : () =>
+                              _runTransition(b, _DetailPendingAction.restore),
+                      icon: const Icon(Icons.restore_from_trash_outlined),
+                      label: Text(
+                        _busy ? 'Đang khôi phục…' : 'Khôi phục bản nháp',
+                      ),
+                    ),
+                  ],
+                  if (b.status == BillStatus.confirmed) ...[
+                    const ListTile(
+                      leading: Icon(Icons.lock_outline),
+                      title: Text('Đã khóa chỉnh sửa tài chính'),
+                      subtitle: Text('Hóa đơn đã xác nhận được giữ nguyên.'),
+                    ),
+                    if (!session.isGuest &&
+                        b.activeSettlementBatchId != null &&
+                        b.activeSettlementBatchId!.isNotEmpty) ...[
+                      FilledButton.tonalIcon(
+                        key: const Key('detail-open-settlement-batch'),
+                        onPressed: () => context.push(
+                          '/settlements/${b.activeSettlementBatchId}',
+                        ),
+                        icon: const Icon(Icons.receipt_outlined),
+                        label: const Text('Xem đợt tất toán đang mở'),
+                      ),
+                      const SizedBox(height: 8),
+                    ] else if (!session.isGuest && hasOpenDebt) ...[
+                      FilledButton.tonalIcon(
+                        key: const Key('detail-settle-cta'),
+                        onPressed: () {
+                          if (b.scope == BillScopeType.group &&
+                              b.groupId != null &&
+                              isOwner) {
+                            context.push(
+                              '/settlements/new?scope=GROUP&groupId=${b.groupId}',
+                            );
+                          } else {
+                            context.push('/debts');
+                          }
+                        },
+                        icon: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                        ),
+                        label: Text(
+                          b.scope == BillScopeType.group &&
+                                  b.groupId != null &&
+                                  isOwner
+                              ? 'Tất toán công nợ nhóm'
+                              : 'Xem & tất toán công nợ',
+                        ),
+                      ),
+                      if (b.scope == BillScopeType.group &&
+                          b.groupId != null &&
+                          isOwner)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => context.push('/debts'),
+                            child: const Text('Xem tổng hợp công nợ'),
+                          ),
+                        )
+                      else
+                        const SizedBox(height: 8),
+                    ],
+                    if (isOwnerOnline)
+                      OutlinedButton.icon(
+                        key: const Key('cancel-bill-button'),
+                        onPressed: () => context.push('/bills/${b.id}/cancel'),
+                        icon: const Icon(Icons.cancel_outlined),
+                        label: const Text('Hủy hóa đơn'),
+                      ),
+                  ],
+                  if (b.status == BillStatus.cancelled)
+                    billCard(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Thông tin hủy hóa đơn',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          Text('Lý do: ${b.cancelReason ?? 'Không có'}'),
+                          Text(
+                            'Người hủy: ${names[b.cancelledBy] ?? b.cancelledBy ?? 'Chủ hóa đơn'}',
+                          ),
+                          if (b.cancelledAt != null)
+                            Text(
+                              'Thời điểm: ${formatDateTimeVi(b.cancelledAt!)}',
+                            ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Bản gốc được giữ nguyên; các nghĩa vụ đã chuyển sang VOIDED và không tính vào thống kê chi tiêu.',
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final i in b.items)
+                    billCard(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            i.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            '${i.quantity} ${i.unit} × ${formatVnd(i.unitPriceVnd)} • ${categoryLabel(i.categoryCode)}',
+                          ),
+                          amountRow('Thành tiền', i.lineTotalVnd),
+                          for (final a in i.allocations)
+                            amountRow(a.displayName, a.shareAmountVnd),
+                        ],
+                      ),
+                    ),
+                  billCard(
+                    Column(
+                      children: [
+                        const Text('Phần sử dụng'),
+                        for (final p in b.participantSummaries)
+                          amountRow(p.displayName, p.consumedVnd),
+                      ],
+                    ),
+                  ),
+                  billCard(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Nghĩa vụ phát sinh',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        if (b.obligations.isEmpty)
+                          const Text('Không phát sinh nợ'),
+                        for (final o in b.obligations)
+                          amountRow(
+                            o.status == ObligationStatus.voided
+                                ? '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (VOIDED)'
+                                : '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
+                            o.status == ObligationStatus.voided
+                                ? 0
+                                : o.remainingAmountVnd,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+    );
   }
 }

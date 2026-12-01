@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../domain/bill_repository.dart';
+import '../presentation/bill_widgets.dart';
 import 'bill_providers.dart';
 
 /// Error codes blocking conditional bill cancellation (HD01 & HD03 §4.6).
@@ -92,7 +93,8 @@ class BillCancelController extends ChangeNotifier {
         return;
       }
       bill = detail.data;
-      if (detail.data.ownerId != session.userId) {
+      final currentUserId = effectiveSessionUserId(session);
+      if (currentUserId == null || detail.data.ownerId != currentUserId) {
         error = 'Chỉ chủ hóa đơn mới có quyền hủy.';
         return;
       }
@@ -112,7 +114,10 @@ class BillCancelController extends ChangeNotifier {
       }
     } on ApiError catch (e) {
       if (!_tryHandleBlockError(e)) {
-        error = '${e.message} (${e.code})';
+        error = friendlyBillApiError(
+          e,
+          fallback: 'Không tải được thông tin xem trước khi hủy.',
+        );
       }
     } on NetworkUncertainException catch (e) {
       error = e.message;
@@ -172,7 +177,10 @@ class BillCancelController extends ChangeNotifier {
         _clearPendingMutation();
       } else {
         _clearPendingMutation();
-        error = '${e.message} (${e.code})';
+        error = friendlyBillApiError(
+          e,
+          fallback: 'Không thể hủy hóa đơn. Vui lòng thử lại.',
+        );
       }
       return false;
     } catch (_) {
@@ -238,7 +246,10 @@ class BillCancelController extends ChangeNotifier {
         uncertain = null;
         _clearPendingMutation();
       } else {
-        error = '${e.message} (${e.code})';
+        error = friendlyBillApiError(
+          e,
+          fallback: 'Chưa kiểm tra được trạng thái. Vui lòng thử lại.',
+        );
       }
       return false;
     } catch (_) {

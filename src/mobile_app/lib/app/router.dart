@@ -126,7 +126,13 @@ GoRouter createBillRouter({
         ),
         GoRoute(path: '/home', redirect: (_, s) => '/bills'),
         GoRoute(path: '/bills', builder: (_, s) => const BillVaultScreen()),
-        GoRoute(path: '/bills/new', builder: (_, s) => const BillEditorScreen()),
+        GoRoute(
+          path: '/bills/new',
+          builder: (_, s) => BillEditorScreen(
+            initialScope: s.uri.queryParameters['scope'],
+            initialGroupId: s.uri.queryParameters['groupId'],
+          ),
+        ),
         GoRoute(
           path: '/bills/trash',
           builder: (_, s) => const BillTrashScreen(),
