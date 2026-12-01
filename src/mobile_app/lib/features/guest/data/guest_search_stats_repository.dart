@@ -2,6 +2,8 @@ import '../../../core/domain/vi_text_normalizer.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/storage/exma_local_db.dart';
 import '../../../shared/data_envelope.dart';
+import '../../../shared/enums.dart';
+import '../../bills/presentation/bill_widgets.dart' show categoryLabel;
 import '../../search_stats/domain/search_stats_repository.dart';
 
 /// Offline Guest [SearchRepository] & [StatsRepository] backed by SQLite (HD07).
@@ -159,9 +161,9 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     ''', args);
 
     final byUnit = <String, List<PriceHistoryEntryDto>>{};
-    String displayName = normalizedName;
+    final displayName =
+        rows.isNotEmpty ? (rows.first['name'] as String) : normalizedName;
     for (final r in rows) {
-      displayName = r['name'] as String;
       final u = r['unit'] as String;
       byUnit.putIfAbsent(u, () => []).add(PriceHistoryEntryDto(
             billItemId: r['bill_item_id'] as String,
@@ -198,11 +200,45 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     );
   }
 
+  static (String start, String end) _monthPeriod(String yearMonth) {
+    final parts = yearMonth.split('-');
+    if (parts.length != 2) return ('$yearMonth-01', '$yearMonth-30');
+    final y = int.tryParse(parts[0]) ?? 2026;
+    final m = int.tryParse(parts[1]) ?? 1;
+    if (y < 1970 || m < 1 || m > 12) {
+      throw const ApiError(
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Tháng thống kê không hợp lệ.',
+      );
+    }
+    final lastDay = DateTime(y, m + 1, 0).day.toString().padLeft(2, '0');
+    final mm = m.toString().padLeft(2, '0');
+    final yyyy = y.toString().padLeft(4, '0');
+    return ('$yyyy-$mm-01', '$yyyy-$mm-$lastDay');
+  }
+
+  static List<String> _trailing4Months(String yearMonth) {
+    final parts = yearMonth.split('-');
+    final y = int.tryParse(parts.firstOrNull ?? '') ?? 2026;
+    final m = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 11;
+    final out = <String>[];
+    for (var delta = 3; delta >= 0; delta--) {
+      final d = DateTime(y, m - delta, 1);
+      out.add(
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}',
+      );
+    }
+    return out;
+  }
+
   @override
   Future<DataEnvelope<MonthlyStatsDto>> getMonthlyStats(
     String yearMonth,
   ) async {
+    final (periodStart, periodEnd) = _monthPeriod(yearMonth);
     final db = await _localDb.database;
+
     final spentRows = await db.rawQuery('''
       SELECT COALESCE(SUM(a.share_amount_vnd), 0) AS total_spent
       FROM guest_item_allocations a
@@ -221,11 +257,105 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
         AND payer_id = ?
     ''', [yearMonth, _guestOwnerId]);
 
+    final totalSpent = (spentRows.first['total_spent'] as int?) ?? 0;
+    final totalAdvanced = (advRows.first['total_advanced'] as int?) ?? 0;
+
+    final catRows = await db.rawQuery('''
+      SELECT i.category_code AS category_code,
+             COALESCE(SUM(a.share_amount_vnd), 0) AS spent_vnd,
+             COUNT(DISTINCT i.id) AS item_count
+      FROM guest_item_allocations a
+      JOIN guest_bill_items i ON i.id = a.bill_item_id
+      JOIN guest_bills b ON b.id = i.bill_id
+      WHERE b.status = 'CONFIRMED'
+        AND substr(b.purchase_date, 1, 7) = ?
+        AND a.beneficiary_id = ?
+      GROUP BY i.category_code
+      ORDER BY spent_vnd DESC, i.category_code ASC
+    ''', [yearMonth, _guestOwnerId]);
+
+    final byCategory = [
+      for (final row in catRows)
+        if (((row['spent_vnd'] as int?) ?? 0) > 0)
+          CategorySpendDto(
+            categoryCode: row['category_code'] as String,
+            displayName: categoryLabel(
+              ItemCategory.fromJson(row['category_code'] as String),
+            ),
+            spentVnd: row['spent_vnd'] as int,
+            percentage: totalSpent > 0
+                ? double.parse(
+                    (((row['spent_vnd'] as int) * 100.0) / totalSpent)
+                        .toStringAsFixed(1),
+                  )
+                : 0,
+            itemCount: (row['item_count'] as int?) ?? 0,
+          ),
+    ];
+
+    final billRows = await db.rawQuery('''
+      SELECT b.id AS bill_id, b.title, b.purchase_date, b.total_amount_vnd,
+             b.payer_id,
+             COALESCE(SUM(CASE WHEN a.beneficiary_id = ? THEN a.share_amount_vnd ELSE 0 END), 0) AS user_consumed_vnd,
+             GROUP_CONCAT(DISTINCT i.category_code) AS cat_csv
+      FROM guest_bills b
+      LEFT JOIN guest_bill_items i ON i.bill_id = b.id
+      LEFT JOIN guest_item_allocations a ON a.bill_item_id = i.id
+      WHERE b.status = 'CONFIRMED'
+        AND substr(b.purchase_date, 1, 7) = ?
+      GROUP BY b.id
+      ORDER BY b.purchase_date DESC, b.id ASC
+    ''', [_guestOwnerId, yearMonth]);
+
+    final sourceBills = <SourceBillStatsDto>[];
+    for (final r in billRows) {
+      final consumed = (r['user_consumed_vnd'] as int?) ?? 0;
+      final adv =
+          (r['payer_id'] as String?) == _guestOwnerId ? (r['total_amount_vnd'] as int) : 0;
+      if (consumed == 0 && adv == 0) continue;
+      final csv = (r['cat_csv'] as String?) ?? '';
+      sourceBills.add(
+        SourceBillStatsDto(
+          billId: r['bill_id'] as String,
+          title: r['title'] as String,
+          purchaseDate: r['purchase_date'] as String,
+          categoryCodes:
+              csv.isEmpty ? const [] : csv.split(',').where((s) => s.isNotEmpty).toList(),
+          billTotalVnd: r['total_amount_vnd'] as int,
+          userAdvancedVnd: adv,
+          userConsumedVnd: consumed,
+        ),
+      );
+    }
+
+    final recentMonths = <RecentMonthSpendDto>[];
+    for (final m in _trailing4Months(yearMonth)) {
+      final mSpent = await db.rawQuery('''
+        SELECT COUNT(DISTINCT b.id) AS bill_cnt,
+               COALESCE(SUM(CASE WHEN a.beneficiary_id = ? THEN a.share_amount_vnd ELSE 0 END), 0) AS spent_vnd
+        FROM guest_bills b
+        LEFT JOIN guest_bill_items i ON i.bill_id = b.id
+        LEFT JOIN guest_item_allocations a ON a.bill_item_id = i.id
+        WHERE b.status = 'CONFIRMED'
+          AND substr(b.purchase_date, 1, 7) = ?
+      ''', [_guestOwnerId, m]);
+      final cnt = (mSpent.first['bill_cnt'] as int?) ?? 0;
+      final s = (mSpent.first['spent_vnd'] as int?) ?? 0;
+      recentMonths.add(
+        RecentMonthSpendDto(month: m, totalSpentVnd: s, hasData: cnt > 0),
+      );
+    }
+
     return DataEnvelope(
       data: MonthlyStatsDto(
         month: yearMonth,
-        totalSpentVnd: (spentRows.first['total_spent'] as int?) ?? 0,
-        totalAdvancedVnd: (advRows.first['total_advanced'] as int?) ?? 0,
+        periodStart: periodStart,
+        periodEnd: periodEnd,
+        totalSpentVnd: totalSpent,
+        totalAdvancedVnd: totalAdvanced,
+        recentMonths: recentMonths,
+        byCategory: byCategory,
+        sourceBills: sourceBills,
       ),
       fetchedAt: DateTime.now().toUtc(),
     );

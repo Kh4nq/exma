@@ -19,6 +19,9 @@ import '../features/groups/presentation/group_detail_screen.dart';
 import '../features/groups/presentation/groups_list_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
+import '../features/search_stats/presentation/item_search_screen.dart';
+import '../features/search_stats/presentation/monthly_stats_screen.dart';
+import '../features/search_stats/presentation/price_history_screen.dart';
 
 const _authRoutes = {'/login', '/register', '/verify-otp'};
 const _guestAllowedRoutes = {
@@ -201,18 +204,21 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/search',
-          builder: (_, __) =>
-              _placeholderScreen('Tra cứu', 'Tra cứu mặt hàng (FE7).'),
+          builder: (_, __) => const ItemSearchScreen(),
         ),
         GoRoute(
           path: '/search/history',
-          builder: (_, __) =>
-              _placeholderScreen('Lịch sử giá', 'Đối chiếu lịch sử giá (FE7).'),
+          builder: (_, s) => PriceHistoryScreen(
+            normalizedName: s.uri.queryParameters['name'] ?? '',
+            initialDisplayName: s.uri.queryParameters['display'],
+            initialUnit: s.uri.queryParameters['unit'],
+          ),
         ),
         GoRoute(
           path: '/stats',
-          builder: (_, __) =>
-              _placeholderScreen('Thống kê', 'Thống kê chi tiêu (FE7).'),
+          builder: (_, s) => MonthlyStatsScreen(
+            initialMonth: s.uri.queryParameters['month'],
+          ),
         ),
         GoRoute(
           path: '/profile',
