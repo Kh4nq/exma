@@ -1,11 +1,11 @@
 # FE9–FE12 — Biên bản kiểm chứng tự động Flutter (`flutter analyze` & `flutter test`)
 
 - **Thành viên thực hiện:** Nguyễn Lê Minh Quân (`24120219`) — Vai trò FE (Giao diện Flutter)
-- **Thời điểm thực thi:** `2026-12-01T21:35:20+07:00` (`Asia/Saigon`, `UTC+07:00`)
+- **Thời điểm thực thi:** `2026-12-02T00:37:36+07:00` (`Asia/Saigon`, `UTC+07:00`)
 - **Nhánh Git kiểm chứng:** `feat/24120219-template3-fe` (tạo từ baseline `refactor/24120219-pre-template3-cleanup` `475f7df`)
 - **Môi trường chạy test:** Windows (`x64`), `Flutter 3.50.1` (`channel stable`, revision `ae9b586f34`), `Dart 3.14.0`, SQLite FFI in-memory (`sqflite_common_ffi`)
 - **Phạm vi kiểm chứng đạt được:**
-  - Hoàn thiện toàn bộ các gói giao diện MVP của FE ở Template 3: `FE9` (`FE3` nhóm, lời mời, khai–duyệt phần dùng + thanh phân đoạn Kho/Thùng rác `FE2`/`FE8`), `FE10` (`FE4`/`FE5` sổ công nợ, bù trừ tất toán, hồ sơ nhận tiền, ảnh QR private web-safe, đối soát chuyển/nhận, `UI-61` timeout reconciliation + bảng điều khiển `ProfileScreen` `UI-64`/`UI-76`), `FE11` (`FE7` tra cứu không dấu, bộ lọc 4 trường xếp dọc chống tràn `360px`, lịch sử giá tách `unit_groups`, thống kê chi tiêu tháng `by_category` loại hóa đơn hủy), xóa sạch 14 `_placeholderScreen` trong `lib/app/router.dart`, bổ sung dải điều hướng nhanh trên `BillVaultScreen`, nút quay lại dự phòng khi deep-link/`context.go`, và đồng bộ xuyên tính năng ở chế độ Demo (`Journey A–D`).
+  - Hoàn thiện toàn bộ các gói giao diện MVP của FE ở Template 3: `FE9` (`FE3` nhóm, lời mời, khai–duyệt phần dùng + thanh phân đoạn Kho/Thùng rác `FE2`/`FE8`), `FE10` (`FE4`/`FE5` sổ công nợ, bù trừ tất toán, hồ sơ nhận tiền, ảnh QR private web-safe, đối soát chuyển/nhận, `UI-61` timeout reconciliation + bảng điều khiển `ProfileScreen` `UI-64`/`UI-76`), `FE11` (`FE7` tra cứu không dấu, bộ lọc 4 trường xếp dọc chống tràn `360px`, lịch sử giá tách `unit_groups`, thống kê chi tiêu tháng `by_category` loại hóa đơn hủy), nâng cấp đồng bộ Visual UI chuẩn Figma (`ExmaWaveBackground`, tiêu đề `BillPage`, `ExmaAccentGroupCard`, `ExmaFieldCard`, `ExmaCalloutCard`, `ExmaBadgeIcon`, `ExmaAvatar`), gộp và xóa `group_ui_helpers.dart` + `search_stats_ui.dart` cùng thư mục sinh tạm `web/`/`android/`, xóa sạch 14 `_placeholderScreen` trong `lib/app/router.dart`, bổ sung dải điều hướng nhanh trên `BillVaultScreen`, nút quay lại dự phòng khi deep-link/`context.go`, và đồng bộ xuyên tính năng ở chế độ Demo (`Journey A–D`).
   - Không xâm phạm phạm vi của gói `DP10` (`MainShell` 4 tab, `HomeScreen` `UI-04`, `GuestHomeScreen` `UI-57`, `.github/workflows/ci.yml`), `BE11`–`BE12` hay `AI8`–`AI10`; không sinh code cho các hạng mục mở rộng ngoài MVP (`MR-01`–`MR-07`, `FR-044`).
 - **Ranh giới minh chứng trung thực:**
   - Bộ `248/248` test tự động kiểm chứng toàn diện logic miền (`BillSplitter`, `ExactQuantity`), adapter REST (`FakeApiClient` kiểm tra method/path/query/body/`Idempotency-Key`/cache ngoại tuyến `AccountReadCacheStore`), kho SQLite ngoại tuyến thực (`sqflite_common_ffi` cho `GuestBillRepository` & `GuestSearchStatsRepository`), đồng bộ liên miền Demo (`Journey D`), an toàn ngăn xếp điều hướng (`Journey A` & `Journey B`) và không tràn bố cục ở màn hình nhỏ `360×800` với `TextScaler.linear(1.2)`.
@@ -31,8 +31,8 @@ flutter test --no-pub -j 1 -r expanded `
 
 | Hạng mục kiểm tra | Mã thoát (`Exit Code`) | Kết quả ghi nhận |
 | --- | --- | --- |
-| `flutter analyze --no-pub` | `0` | `No issues found! (ran in 2.0s)` |
-| `flutter test --no-pub -r expanded` (toàn bộ suite) | `0` | **`248/248` tests passed** (`00:24 +248: All tests passed!`) — vượt ngưỡng yêu cầu `>= 220` tests |
+| `flutter analyze --no-pub` | `0` | `No issues found! (ran in 1.6s)` |
+| `flutter test --no-pub -r expanded` (toàn bộ suite) | `0` | **`248/248` tests passed** (`00:21 +248: All tests passed!`) — vượt ngưỡng yêu cầu `>= 220` tests |
 | Bộ test mới `FE12` + UX Journeys (`fe3` + `fe4_fe5` + `fe7` + `ux_bills` + `ocr` + `ux_journeys`) | `0` | **`35/35` tests mới pass** (`8` ca `FE3` + `10` ca `FE4/FE5/Profile` + `7` ca `FE7` + `5` ca `UX Bills/Nav` + `1` ca `UX OCR` + `4` ca `Journeys A/B/D & 360×800`) |
 | Kiểm tra không sinh file rác trong `tmp/` hoặc working tree | `0` | `git status --short` sạch |
 
@@ -111,16 +111,17 @@ flutter test --no-pub -j 1 -r expanded `
 ## 4. Kết quả chạy toàn bộ Suite (`248/248` tests)
 
 ```text
-Timestamp: 2026-12-01T21:35:20+07:00
+Timestamp: 2026-12-02T00:37:36+07:00
 Analyzing mobile_app...
-No issues found! (ran in 2.0s)
+No issues found! (ran in 1.6s)
 
 00:00 +0: loading E:/exma/src/mobile_app/test/ai/ai_fe_integration_test.dart
 ...
-00:21 +236: E:/exma/src/mobile_app/test/features/search_stats/fe7_search_stats_test.dart: UX & 360x800 (1.2x scale): PriceHistory min/max bounds, MonthlyStats unlocked month picker, category filter chip, non-payer bill total label, and error/guest exit safety
-00:22 +241: E:/exma/src/mobile_app/test/features/settlement/fe4_fe5_settlement_test.dart: UX P0-1/P0-2/P1-1: Back-stack preserved on issue, Step 1 back -> Step 0, MEMBER 1-tap switch to PAIR, and _reconcileIssue replays idempotencyKey without hijacking historical batches or hanging on SocketException
-00:23 +245: E:/exma/src/mobile_app/test/features/ocr/ocr_flow_test.dart: Step 1 OCR shortcut auto-fills draft, and OcrReviewScreen supports rescan, image preview, and localized review reasons
-00:24 +247: E:/exma/src/mobile_app/test/features/settlement/fe4_fe5_settlement_test.dart: UX P0-3, P0-5 & P1-4: PERSONAL scope isolation, ProfileScreen filter isolation & enum status counts, creditor QR nudge, and 360x800 (1.2x) zero-overflow with profile-logout y < 180px
-00:24 +248: All tests passed!
+00:18 +230: E:/exma/src/mobile_app/test/features/search_stats/fe7_search_stats_test.dart: UX & 360x800 (1.2x scale): unfiltered selectedStatsMonthProvider, vertical filter sheet without date clipping, live VND helpers, empty-vault vs no-match, and source-bill shortcut
+00:19 +238: E:/exma/src/mobile_app/test/features/search_stats/fe7_search_stats_test.dart: UX & 360x800 (1.2x scale): PriceHistory min/max bounds, MonthlyStats unlocked month picker, category filter chip, non-payer bill total label, and error/guest exit safety
+00:20 +244: E:/exma/src/mobile_app/test/features/ocr/ocr_flow_test.dart: OcrReviewScreen passes merchantGuess, purchaseDateGuess, and scanned imagePath and saves image to SqliteLocalBillImageStore
+00:20 +246: E:/exma/src/mobile_app/test/features/ocr/ocr_flow_test.dart: Step 1 OCR shortcut auto-fills draft, and OcrReviewScreen supports rescan, image preview, and localized review reasons
+00:20 +247: E:/exma/src/mobile_app/test/features/settlement/fe4_fe5_settlement_test.dart: UX P0-3, P0-5 & P1-4: PERSONAL scope isolation, ProfileScreen filter isolation & enum status counts, creditor QR nudge, and 360x800 (1.2x) zero-overflow with profile-logout y < 180px
+00:21 +248: All tests passed!
 EXIT_CODE=0
 ```

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
 import '../../settlement/application/settlement_providers.dart';
@@ -282,21 +283,25 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
               'Món & người hưởng',
               'Xem lại phần chia',
             ][c.step]}',
-            style: Theme.of(context).textTheme.titleLarge,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: ExmaColors.olive,
+            ),
           ),
-          const SizedBox(height: 12),
-          LinearProgressIndicator(
-            value: (c.step + 1) / 3,
-            minHeight: 5,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
+          ExmaStepProgressBar(currentStep: c.step, totalSteps: 3),
+          const SizedBox(height: 16),
           if (c.error != null)
-            Padding(
-              padding: const EdgeInsets.all(10),
+            ExmaCalloutCard(
+              backgroundColor: ExmaColors.dangerBg,
+              borderColor: const Color(0xFFF3C8C2),
               child: Text(
                 c.error!,
-                style: const TextStyle(color: Colors.red),
+                style: const TextStyle(
+                  color: ExmaColors.dangerInk,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           AbsorbPointer(
@@ -307,72 +312,81 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      OutlinedButton.icon(
+                      ExmaSecondaryPillButton(
                         key: const Key('step0-scan-receipt'),
                         onPressed: c.locked
                             ? null
                             : () => _openOcrScanner(c, autoTitleIfEmpty: true),
                         icon: const Icon(Icons.document_scanner_outlined),
-                        label: const Text('Quét hóa đơn tự điền'),
+                        child: const Text('Quét hóa đơn tự điền'),
                       ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const Key('bill-title'),
-                        controller: _titleCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Tên hóa đơn',
-                        ),
-                        validator: (v) => (v ?? '').trim().isEmpty
-                            ? 'Nhập tên hóa đơn'
-                            : null,
-                        onChanged: (v) {
-                          c.title = v;
-                          c.changed();
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const Key('bill-merchant'),
-                        controller: _merchantCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Cửa hàng (không bắt buộc)',
-                        ),
-                        onChanged: (v) {
-                          c.merchantName = v;
-                          c.changed();
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const Key('bill-date'),
-                        controller: _dateCtrl,
-                        decoration: InputDecoration(
-                          labelText: 'Ngày mua (YYYY-MM-DD)',
-                          helperText: dateHelper,
-                          suffixIcon: IconButton(
-                            key: const Key('pick-bill-date'),
-                            tooltip: 'Chọn ngày mua',
-                            onPressed: c.locked
-                                ? null
-                                : () => _pickPurchaseDate(c),
-                            icon: const Icon(Icons.calendar_today_outlined),
+                      const SizedBox(height: 12),
+                      ExmaFieldCard(
+                        child: TextFormField(
+                          key: const Key('bill-title'),
+                          controller: _titleCtrl,
+                          decoration: exmaEmbeddedDecoration(
+                            labelText: 'Tên hóa đơn',
+                            hintText: 'Ví dụ: Bữa tối quán B',
                           ),
+                          validator: (v) => (v ?? '').trim().isEmpty
+                              ? 'Nhập tên hóa đơn'
+                              : null,
+                          onChanged: (v) {
+                            c.title = v;
+                            c.changed();
+                          },
                         ),
-                        validator: (v) => v != null &&
-                                RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v) &&
-                                DateTime.tryParse(v)
-                                        ?.toIso8601String()
-                                        .substring(0, 10) ==
-                                    v
-                            ? null
-                            : 'Ngày không hợp lệ',
-                        onChanged: (v) {
-                          c.purchaseDate = v;
-                          c.purchaseDateEdited = true;
-                          c.changed();
-                        },
                       ),
-                      const SizedBox(height: 6),
+                      ExmaFieldCard(
+                        child: TextFormField(
+                          key: const Key('bill-merchant'),
+                          controller: _merchantCtrl,
+                          decoration: exmaEmbeddedDecoration(
+                            labelText: 'Cửa hàng (không bắt buộc)',
+                            hintText: 'Ví dụ: Highlands Coffee',
+                          ),
+                          onChanged: (v) {
+                            c.merchantName = v;
+                            c.changed();
+                          },
+                        ),
+                      ),
+                      ExmaFieldCard(
+                        child: TextFormField(
+                          key: const Key('bill-date'),
+                          controller: _dateCtrl,
+                          decoration: exmaEmbeddedDecoration(
+                            labelText: 'Ngày mua (YYYY-MM-DD)',
+                            helperText: dateHelper,
+                            suffixIcon: IconButton(
+                              key: const Key('pick-bill-date'),
+                              tooltip: 'Chọn ngày mua',
+                              onPressed: c.locked
+                                  ? null
+                                  : () => _pickPurchaseDate(c),
+                              icon: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                          validator: (v) => v != null &&
+                                  RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v) &&
+                                  DateTime.tryParse(v)
+                                          ?.toIso8601String()
+                                          .substring(0, 10) ==
+                                      v
+                              ? null
+                              : 'Ngày không hợp lệ',
+                          onChanged: (v) {
+                            c.purchaseDate = v;
+                            c.purchaseDateEdited = true;
+                            c.changed();
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
@@ -402,24 +416,37 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      billCard(
-                        Row(
+                      ExmaCalloutCard(
+                        accentBar: true,
+                        child: Row(
                           children: [
-                            const Icon(Icons.lock_outline),
+                            const ExmaBadgeIcon(
+                              Icons.lock_outline_rounded,
+                              backgroundColor: Colors.white,
+                              size: 36,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
                                 'Người ứng: ${c.ownerName}\nChủ hóa đơn ứng toàn bộ trong MVP',
+                                style: const TextStyle(
+                                  color: ExmaColors.pastelInk,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
+                      const ExmaSectionLabel('PHẠM VI CHIA HÓA ĐƠN'),
                       const Text(
                         'Phạm vi',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: ExmaColors.olive,
+                        ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
@@ -460,7 +487,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                   'Bạn chưa tham gia nhóm nào. Tạo nhóm mới để chia hóa đơn nhóm.',
                                 ),
                                 const SizedBox(height: 10),
-                                FilledButton.tonalIcon(
+                                ExmaSecondaryPillButton(
                                   key: const Key('editor-create-group-cta'),
                                   onPressed: c.locked
                                       ? null
@@ -471,31 +498,32 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                           }
                                         },
                                   icon: const Icon(Icons.group_add_outlined),
-                                  label: const Text('Tạo nhóm mới'),
+                                  child: const Text('Tạo nhóm mới'),
                                 ),
                               ],
                             ),
                           )
                         else
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('${c.groups.length}-$safeGroupId'),
-                            initialValue: safeGroupId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Nhóm',
-                            ),
-                            items: [
-                              for (final g in c.groups)
-                                DropdownMenuItem(
-                                  value: g.id,
-                                  child: Text(
-                                    g.name,
-                                    overflow: TextOverflow.ellipsis,
+                          ExmaFieldCard(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('${c.groups.length}-$safeGroupId'),
+                              initialValue: safeGroupId,
+                              isExpanded: true,
+                              decoration:
+                                  exmaEmbeddedDecoration(labelText: 'Nhóm'),
+                              items: [
+                                for (final g in c.groups)
+                                  DropdownMenuItem(
+                                    value: g.id,
+                                    child: Text(
+                                      g.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                            ],
-                            onChanged: (v) => c.setScope('GROUP', group: v),
-                            validator: (v) => v == null ? 'Chọn nhóm' : null,
+                              ],
+                              onChanged: (v) => c.setScope('GROUP', group: v),
+                              validator: (v) => v == null ? 'Chọn nhóm' : null,
+                            ),
                           ),
                       ],
                     ],
@@ -511,7 +539,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                     if (c.scope == 'DIRECT')
                       DirectParticipantAdder(editor: c),
                     if (c.scope == 'GROUP' && !c.session.isGuest) ...[
-                      FilledButton.tonalIcon(
+                      ExmaSecondaryPillButton(
                         key: const Key('editor-open-claims'),
                         onPressed: c.locked ||
                                 c.items.isEmpty ||
@@ -539,7 +567,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 }
                               },
                         icon: const Icon(Icons.playlist_add_check_outlined),
-                        label: const Text(
+                        child: const Text(
                           'Gửi yêu cầu chọn món / Duyệt phần nhóm',
                         ),
                       ),
@@ -570,7 +598,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                     for (var i = 0; i < c.items.length; i++)
                       Card(
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(20),
                           onTap: c.locked
                               ? null
                               : () => showDialog<void>(
@@ -581,12 +609,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                     ),
                                   ),
                           child: Padding(
-                            padding: const EdgeInsets.all(18),
+                            padding: const EdgeInsets.all(16),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
                                   children: [
+                                    const ExmaBadgeIcon(
+                                      Icons.restaurant_rounded,
+                                      size: 38,
+                                    ),
+                                    const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
                                         c.items[i].name,
@@ -613,6 +646,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                     ),
                                   ],
                                 ),
+                                const SizedBox(height: 6),
                                 Text(
                                   '${c.items[i].quantity} ${c.items[i].unit} × ${formatVnd(c.items[i].unitPriceVnd)}',
                                 ),
@@ -626,22 +660,32 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                       : c.items[i].beneficiaryIds
                                           .map(c.nameOf)
                                           .join(', '),
+                                  style: TextStyle(
+                                    color: c.items[i].beneficiaryIds.isEmpty
+                                        ? ExmaColors.dangerInk
+                                        : ExmaColors.olive,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                         ),
                       ),
+                    const SizedBox(height: 6),
                     OutlinedButton.icon(
                       key: const Key('add-item'),
                       onPressed: () => showDialog<void>(
                         context: context,
                         builder: (_) => BillItemDialog(editor: c),
                       ),
-                      icon: const Icon(Icons.add),
+                      icon: const Icon(Icons.add_rounded),
                       label: const Text('Thêm món'),
                     ),
-                    amountRow('Tổng hóa đơn', c.total),
+                    const SizedBox(height: 6),
+                    ExmaCalloutCard(
+                      child: amountRow('Tổng hóa đơn', c.total),
+                    ),
                   ],
                 ),
               _ => Column(
@@ -649,15 +693,18 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                   children: [
                     billCard(
                       Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
                             c.title,
-                            style: Theme.of(context).textTheme.titleLarge,
+                            style: Theme.of(context).textTheme.headlineSmall,
                           ),
-                          amountRow('Tổng hóa đơn', c.total),
+                          const SizedBox(height: 4),
                           Text(
                             'Người ứng: ${c.ownerName} • ${scopeLabel(c.scope)}',
                           ),
+                          const Divider(height: 18),
+                          amountRow('Tổng hóa đơn', c.total),
                         ],
                       ),
                     ),
@@ -667,8 +714,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         children: [
                           const Text(
                             'Phần sử dụng',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                            style: TextStyle(fontWeight: FontWeight.w700),
                           ),
+                          const SizedBox(height: 4),
                           for (final e in c.consumed.entries)
                             amountRow(c.nameOf(e.key), e.value),
                           const Divider(),
@@ -686,9 +734,10 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           Text(
                             'Khoản cần trả cho ${c.ownerName}',
                             style: const TextStyle(
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
+                          const SizedBox(height: 4),
                           if (c.consumed.entries
                               .where(
                                 (e) => e.key != c.ownerId && e.value > 0,
@@ -706,20 +755,22 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                       ),
                     ),
                     if (c.hasBlockingOpenClaims)
-                      billCard(
-                        Column(
+                      ExmaCalloutCard(
+                        backgroundColor: ExmaColors.dangerBg,
+                        borderColor: const Color(0xFFF3C8C2),
+                        child: Column(
                           key: const Key('editor-open-claims-warning'),
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             const Text(
                               'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.',
                               style: TextStyle(
-                                color: Color(0xFF8C2D19),
+                                color: ExmaColors.dangerInk,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 10),
-                            FilledButton.tonalIcon(
+                            ExmaSecondaryPillButton(
                               key: const Key('step2-open-claims'),
                               onPressed: c.locked || c.saved == null
                                   ? null
@@ -735,7 +786,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               icon: const Icon(
                                 Icons.playlist_add_check_outlined,
                               ),
-                              label: const Text(
+                              child: const Text(
                                 'Mở trang khai phần để đóng',
                               ),
                             ),
@@ -743,12 +794,18 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         ),
                       )
                     else if (!c.canConfirm)
-                      const Text(
-                        'Cần ít nhất một món và mỗi món có người hưởng hợp lệ; tổng phần chia phải khớp tổng hóa đơn.',
-                        style: TextStyle(color: Colors.red),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'Cần ít nhất một món và mỗi món có người hưởng hợp lệ; tổng phần chia phải khớp tổng hóa đơn.',
+                          style: TextStyle(color: ExmaColors.dangerInk),
+                        ),
                       ),
-                    const Text(
-                      'Phần dư 1 đ được gán theo ID chữ thường tăng dần, không phụ thuộc người ứng.',
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Phần dư 1 đ được gán theo ID chữ thường tăng dần, không phụ thuộc người ứng.',
+                      ),
                     ),
                   ],
                 ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import '../../../app/theme.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -217,22 +218,20 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
             ),
           ),
           children: [
-            billCard(
-              Column(
+            ExmaCalloutCard(
+              title: 'Đang kiểm tra trạng thái',
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.hourglass_top_rounded,
-                    size: 44,
-                    color: Color(0xFF4A582C),
-                  ),
-                  const SizedBox(height: 12),
                   const Text(
                     'Yêu cầu khôi phục có thể đã được ghi nhận. Hãy kiểm tra trạng thái trước khi thao tác lại.',
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
-                    Text(_error!, style: const TextStyle(color: Colors.red)),
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: ExmaColors.dangerInk),
+                    ),
                   ],
                 ],
               ),
@@ -328,15 +327,13 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           InkWell(
+                            borderRadius: BorderRadius.circular(14),
                             onTap: _busyBillId != null
                                 ? null
                                 : () => context.push('/bills/${b.id}'),
                             child: Row(
                               children: [
-                                const CircleAvatar(
-                                  backgroundColor: Color(0xFFECF2C4),
-                                  child: Icon(Icons.delete_outline),
-                                ),
+                                const ExmaBadgeIcon(Icons.delete_outline),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
@@ -351,6 +348,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
                                             .textTheme
                                             .titleMedium,
                                       ),
+                                      const SizedBox(height: 2),
                                       Text(
                                         '${formatDateVi(b.purchaseDate)} • ${scopeLabel(b.scope.jsonValue)} • ${b.items.length} món',
                                       ),
@@ -361,7 +359,8 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
                                 Text(
                                   formatVnd(b.totalAmountVnd),
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w800,
+                                    color: ExmaColors.olive,
                                   ),
                                 ),
                               ],
@@ -370,14 +369,25 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
                           const SizedBox(height: 12),
                           Align(
                             alignment: Alignment.centerRight,
-                            child: FilledButton.tonalIcon(
+                            child: FilledButton.icon(
                               key: Key('restore-bill-${b.id}'),
+                              style: exmaSecondaryPillStyle().copyWith(
+                                minimumSize:
+                                    const WidgetStatePropertyAll(Size(0, 42)),
+                                padding: const WidgetStatePropertyAll(
+                                  EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                ),
+                              ),
                               onPressed: envelope.isFromStaleCache ||
                                       _busyBillId != null
                                   ? null
                                   : () => _restore(b),
                               icon: const Icon(
                                 Icons.restore_from_trash_outlined,
+                                size: 18,
                               ),
                               label: Text(
                                 _busyBillId == b.id

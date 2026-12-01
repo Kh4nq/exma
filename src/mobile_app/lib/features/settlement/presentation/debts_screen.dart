@@ -164,6 +164,13 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     Expanded(
                       child: Card(
                         key: const Key('debts-to-receive-card'),
+                        color: ExmaColors.mintReceiveBg,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: const BorderSide(
+                            color: ExmaColors.mintReceiveBorder,
+                          ),
+                        ),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: Column(
@@ -184,7 +191,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                                   formatVnd(summary.myToReceiveVnd),
                                   style: const TextStyle(
                                     fontSize: 20,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ),
@@ -197,6 +204,13 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     Expanded(
                       child: Card(
                         key: const Key('debts-to-pay-card'),
+                        color: ExmaColors.warmPayBg,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: const BorderSide(
+                            color: ExmaColors.warmPayBorder,
+                          ),
+                        ),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: Column(
@@ -217,7 +231,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                                   formatVnd(summary.myToPayVnd),
                                   style: const TextStyle(
                                     fontSize: 20,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ),
@@ -232,18 +246,16 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
               if (summary.myToReceiveVnd > 0 &&
                   missingPaymentSetup &&
                   !isOffline)
-                Card(
+                ExmaCalloutCard(
                   key: const Key('debts-payment-profile-nudge'),
-                  color: ExmaColors.pastel,
+                  accentBar: true,
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
-                    ),
+                    contentPadding: EdgeInsets.zero,
                     onTap: () => context.push('/payment-profile'),
-                    leading: const Icon(
+                    leading: const ExmaBadgeIcon(
                       Icons.qr_code_2_rounded,
-                      color: ExmaColors.olive,
+                      backgroundColor: Colors.white,
+                      size: 38,
                     ),
                     title: const Text(
                       'Cập nhật tài khoản / mã QR nhận tiền',
@@ -254,13 +266,16 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     ),
                     subtitle: const Text(
                       'Bạn đang có khoản cần nhận — thêm STK hoặc mã QR để người trả chuyển nhanh hơn.',
-                      style: TextStyle(color: ExmaColors.pastelInk),
+                      style: TextStyle(color: ExmaColors.mutedInk),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: ExmaColors.olive,
+                    ),
                   ),
                 ),
               if (summary.activeBatches.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const ExmaSectionLabel('ĐỢT THANH TOÁN ĐANG THỰC HIỆN'),
                 Text(
                   'Đợt thanh toán đang thực hiện',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -278,13 +293,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       child: ListTile(
                         contentPadding: const EdgeInsets.all(16),
                         onTap: () => context.push('/settlements/${ab.batchId}'),
-                        leading: const CircleAvatar(
-                          backgroundColor: ExmaColors.pastel,
-                          child: Icon(
-                            Icons.sync_alt_rounded,
-                            color: ExmaColors.olive,
-                          ),
-                        ),
+                        leading: const ExmaBadgeIcon(Icons.sync_alt_rounded),
                         title: Text(
                           batchTitle,
                           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -292,13 +301,16 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                         subtitle: Text(
                           'Tiến độ: Đã nhận đủ ${ab.confirmedTransferCount}/${ab.totalTransferCount} khoản',
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: ExmaColors.olive,
+                        ),
                       ),
                     );
                   }),
               ],
               if (summary.memberBalances.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Text(
                   'Số dư ròng theo thành viên',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -319,7 +331,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 6,
+                          vertical: 8,
                         ),
                         onTap: canTapPair
                             ? () => context.push(
@@ -332,13 +344,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                                   ).toString(),
                                 )
                             : null,
-                        leading: const CircleAvatar(
-                          backgroundColor: ExmaColors.pastel,
-                          child: Icon(
-                            Icons.person_outline_rounded,
-                            color: ExmaColors.olive,
-                          ),
-                        ),
+                        leading: ExmaAvatar(mb.displayName),
                         title: Text(
                           isSelf ? '${mb.displayName} (Bạn)' : mb.displayName,
                           maxLines: 1,
@@ -360,7 +366,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                                   ? '+${formatVnd(mb.netBalanceVnd)}'
                                   : formatVnd(mb.netBalanceVnd),
                               style: TextStyle(
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 color: mb.netBalanceVnd < 0
                                     ? ExmaColors.dangerInk
                                     : ExmaColors.olive,
@@ -372,7 +378,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     );
                   }),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Text(
                 'Khoản nghĩa vụ nguồn đang mở',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -388,10 +394,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       onTap: () => context.push(
                         '/settlements/${summary.activeBatches.first.batchId}',
                       ),
-                      leading: const Icon(
-                        Icons.info_outline_rounded,
-                        color: ExmaColors.olive,
-                      ),
+                      leading: const ExmaBadgeIcon(Icons.info_outline_rounded),
                       title: const Text(
                         'Không còn nghĩa vụ mở nào cần tạo đợt mới.',
                         style: TextStyle(fontWeight: FontWeight.w700),
@@ -399,7 +402,10 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       subtitle: const Text(
                         'Số dư bên trên đang chờ xác nhận nhận tiền trong đợt thanh toán đang thực hiện.',
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: ExmaColors.olive,
+                      ),
                     ),
                   )
                 else
@@ -415,13 +421,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
                     onTap: () => context.push('/bills/${src.billId}'),
-                    leading: const CircleAvatar(
-                      backgroundColor: ExmaColors.pastel,
-                      child: Icon(
-                        Icons.south_west_rounded,
-                        color: ExmaColors.olive,
-                      ),
-                    ),
+                    leading: const ExmaBadgeIcon(Icons.south_west_rounded),
                     title: Text(
                       '${namesById[src.debtorId] ?? 'Thành viên'} → ${namesById[src.creditorId] ?? 'Thành viên'}',
                       maxLines: 1,
@@ -441,7 +441,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                         child: Text(
                           '${formatVnd(src.remainingAmountVnd)} ›',
                           style: const TextStyle(
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             color: ExmaColors.olive,
                           ),
                         ),
@@ -465,13 +465,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                           },
                         ).toString(),
                       ),
-                      leading: const CircleAvatar(
-                        backgroundColor: ExmaColors.pastel,
-                        child: Icon(
-                          Icons.swap_horiz_rounded,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
+                      leading: const ExmaBadgeIcon(Icons.swap_horiz_rounded),
                       title: Text(
                         'Thanh toán trong nhóm ${g.name}',
                         style: const TextStyle(fontWeight: FontWeight.w700),
@@ -479,7 +473,10 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       subtitle: const Text(
                         'Bù trừ nợ chéo và tạo đợt thanh toán nhóm',
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: ExmaColors.olive,
+                      ),
                     ),
                   ),
               ],

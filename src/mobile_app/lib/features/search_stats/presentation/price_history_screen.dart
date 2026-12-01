@@ -6,7 +6,6 @@ import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/search_stats_providers.dart';
-import 'search_stats_ui.dart';
 
 /// `/search/history` screen (`UI-37`): displays unit-separated price history
 /// (`unit_groups`, e.g. `ly` vs `túi`) and opens source bills `/bills/:id`.
@@ -53,9 +52,10 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
     final session = ref.watch(billSessionProvider);
     final normalized = widget.normalizedName.trim();
     if (normalized.isEmpty) {
-      return SearchStatsPage(
+      return BillPage(
         title: 'Lịch sử giá',
         fallbackRoute: '/search',
+        fallbackBackKey: const Key('search-stats-fallback-back'),
         actions: _vaultShortcutAction(context, session),
         bottom: FilledButton(
           key: const Key('back-to-search-results'),
@@ -74,18 +74,22 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
 
     return historyAsync.when(
       skipLoadingOnRefresh: true,
-      loading: () => Scaffold(
-        appBar: buildSearchStatsAppBar(
-          context,
-          title: widget.initialDisplayName ?? 'Lịch sử giá',
-          fallbackRoute: '/search',
-          actions: _vaultShortcutAction(context, session),
-        ),
-        body: const Center(child: CircularProgressIndicator()),
-      ),
-      error: (e, _) => SearchStatsPage(
+      loading: () => BillPage(
         title: widget.initialDisplayName ?? 'Lịch sử giá',
         fallbackRoute: '/search',
+        fallbackBackKey: const Key('search-stats-fallback-back'),
+        actions: _vaultShortcutAction(context, session),
+        children: const [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      ),
+      error: (e, _) => BillPage(
+        title: widget.initialDisplayName ?? 'Lịch sử giá',
+        fallbackRoute: '/search',
+        fallbackBackKey: const Key('search-stats-fallback-back'),
         actions: _vaultShortcutAction(context, session),
         onRefresh: () async {
           final _ = await ref.refresh(priceHistoryProvider(providerKey).future);
@@ -117,11 +121,12 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
             ? allGroups
             : allGroups.where((g) => (g.unit ?? '') == _selectedUnit).toList();
 
-        return SearchStatsPage(
+        return BillPage(
           title: dto.displayName.isNotEmpty
               ? dto.displayName
               : (widget.initialDisplayName ?? 'Lịch sử giá'),
           fallbackRoute: '/search',
+          fallbackBackKey: const Key('search-stats-fallback-back'),
           actions: _vaultShortcutAction(context, session),
           onRefresh: () async {
             final _ = await ref.refresh(priceHistoryProvider(providerKey).future);
@@ -219,8 +224,8 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
                                   child: Text(
                                     formatVnd(group.latestUnitPriceVnd),
                                     style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w700,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
                                 ),
@@ -316,16 +321,11 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
                       padding: const EdgeInsets.all(14),
                       child: Row(
                         children: [
-                          const CircleAvatar(
-                            radius: 18,
-                            backgroundColor: ExmaColors.pastel,
-                            child: Icon(
-                              Icons.receipt_long_outlined,
-                              size: 20,
-                              color: ExmaColors.olive,
-                            ),
+                          const ExmaBadgeIcon(
+                            Icons.receipt_long_outlined,
+                            size: 38,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -352,7 +352,7 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
                               '${formatVnd(entry.unitPriceVnd)}${entry.unit?.isNotEmpty == true ? '/${entry.unit}' : ''} ›',
                               textAlign: TextAlign.end,
                               style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 color: ExmaColors.olive,
                               ),
                             ),

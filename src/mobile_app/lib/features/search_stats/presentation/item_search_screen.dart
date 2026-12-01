@@ -8,7 +8,6 @@ import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/search_stats_providers.dart';
 import '../domain/search_stats_repository.dart';
-import 'search_stats_ui.dart';
 
 /// `/search` screen (`UI-36`, `UI-44`, `UI-45`): fuzzy/unaccented Vietnamese item
 /// search with 4-field filter sheet (`Ngày mua`, `Nơi mua`, `Phân loại`, `Khoảng đơn giá`).
@@ -89,9 +88,10 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
     final homeRoute = searchStatsHomeRoute(session);
     final hasKeyword = query.q != null && query.q!.trim().isNotEmpty;
 
-    return SearchStatsPage(
+    return BillPage(
       title: 'Tra cứu',
       fallbackRoute: homeRoute,
+      fallbackBackKey: const Key('search-stats-fallback-back'),
       onRefresh: () async {
         ref.invalidate(searchStatsVaultBillsProvider);
         final _ = await ref.refresh(itemSearchResultsProvider.future);
@@ -104,27 +104,29 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
               : 'Đang ngoại tuyến — tra cứu trên dữ liệu cục bộ',
         ),
         const Text('Tìm hóa đơn và giá món theo lần mua.'),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('search-query-field'),
-          controller: _queryCtrl,
-          textInputAction: TextInputAction.search,
-          onChanged: _applyQueryText,
-          onSubmitted: _applyQueryText,
-          decoration: InputDecoration(
-            labelText: 'Tìm món',
-            hintText: 'Ví dụ: ca phe den, sữa tươi...',
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: _queryCtrl.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Xóa từ khóa',
-                    onPressed: () {
-                      _queryCtrl.clear();
-                      _applyQueryText('');
-                    },
-                    icon: const Icon(Icons.clear_rounded),
-                  ),
+        const SizedBox(height: 8),
+        ExmaFieldCard(
+          child: TextField(
+            key: const Key('search-query-field'),
+            controller: _queryCtrl,
+            textInputAction: TextInputAction.search,
+            onChanged: _applyQueryText,
+            onSubmitted: _applyQueryText,
+            decoration: exmaEmbeddedDecoration(
+              labelText: 'Tìm món',
+              hintText: 'Ví dụ: ca phe den, sữa tươi...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _queryCtrl.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Xóa từ khóa',
+                      onPressed: () {
+                        _queryCtrl.clear();
+                        _applyQueryText('');
+                      },
+                      icon: const Icon(Icons.clear_rounded),
+                    ),
+            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -343,16 +345,11 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                       padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
                       child: Row(
                         children: [
-                          const CircleAvatar(
-                            radius: 18,
-                            backgroundColor: ExmaColors.pastel,
-                            child: Icon(
-                              Icons.restaurant_menu_rounded,
-                              size: 20,
-                              color: ExmaColors.olive,
-                            ),
+                          const ExmaBadgeIcon(
+                            Icons.restaurant_menu_rounded,
+                            size: 38,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -382,7 +379,7 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                               '${formatVnd(hit.unitPriceVnd)}${hit.unit?.isNotEmpty == true ? '/${hit.unit}' : ''} ›',
                               textAlign: TextAlign.end,
                               style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 color: ExmaColors.olive,
                               ),
                             ),
@@ -605,105 +602,113 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('search-filter-from-date'),
-              controller: _fromCtrl,
-              onChanged: (_) => setState(() => _error = null),
-              decoration: InputDecoration(
-                isDense: true,
-                labelText: 'Từ ngày',
-                hintText: 'YYYY-MM-DD',
-                helperText: _dateHelperText(_fromCtrl.text),
-                suffixIcon: IconButton(
-                  key: const Key('pick-search-filter-from-date'),
-                  tooltip: 'Chọn từ ngày',
-                  onPressed: () => _pickDate(_fromCtrl),
-                  icon: const Icon(Icons.calendar_today_outlined, size: 20),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('search-filter-to-date'),
-              controller: _toCtrl,
-              onChanged: (_) => setState(() => _error = null),
-              decoration: InputDecoration(
-                isDense: true,
-                labelText: 'Đến ngày',
-                hintText: 'YYYY-MM-DD',
-                helperText: _dateHelperText(_toCtrl.text),
-                suffixIcon: IconButton(
-                  key: const Key('pick-search-filter-to-date'),
-                  tooltip: 'Chọn đến ngày',
-                  onPressed: () => _pickDate(_toCtrl),
-                  icon: const Icon(Icons.calendar_today_outlined, size: 20),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('search-filter-merchant'),
-              controller: _merchantCtrl,
-              decoration: const InputDecoration(
-                isDense: true,
-                labelText: 'Nơi mua',
-                hintText: 'Ví dụ: Cà phê Sân',
-              ),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              key: const Key('search-filter-category'),
-              isExpanded: true,
-              initialValue: _categoryCode ?? '',
-              decoration: const InputDecoration(
-                isDense: true,
-                labelText: 'Phân loại',
-              ),
-              items: [
-                const DropdownMenuItem(
-                  value: '',
-                  child: Text('Tất cả phân loại'),
-                ),
-                for (final c in ItemCategory.values)
-                  DropdownMenuItem(
-                    value: c.jsonValue,
-                    child: Text(categoryLabel(c)),
+            const SizedBox(height: 8),
+            ExmaFieldCard(
+              child: TextField(
+                key: const Key('search-filter-from-date'),
+                controller: _fromCtrl,
+                onChanged: (_) => setState(() => _error = null),
+                decoration: exmaEmbeddedDecoration(
+                  isDense: true,
+                  labelText: 'Từ ngày',
+                  hintText: 'YYYY-MM-DD',
+                  helperText: _dateHelperText(_fromCtrl.text),
+                  suffixIcon: IconButton(
+                    key: const Key('pick-search-filter-from-date'),
+                    tooltip: 'Chọn từ ngày',
+                    onPressed: () => _pickDate(_fromCtrl),
+                    icon: const Icon(Icons.calendar_today_outlined, size: 20),
                   ),
-              ],
-              onChanged: (v) =>
-                  _categoryCode = (v == null || v.isEmpty) ? null : v,
+                ),
+              ),
             ),
-            const SizedBox(height: 10),
+            ExmaFieldCard(
+              child: TextField(
+                key: const Key('search-filter-to-date'),
+                controller: _toCtrl,
+                onChanged: (_) => setState(() => _error = null),
+                decoration: exmaEmbeddedDecoration(
+                  isDense: true,
+                  labelText: 'Đến ngày',
+                  hintText: 'YYYY-MM-DD',
+                  helperText: _dateHelperText(_toCtrl.text),
+                  suffixIcon: IconButton(
+                    key: const Key('pick-search-filter-to-date'),
+                    tooltip: 'Chọn đến ngày',
+                    onPressed: () => _pickDate(_toCtrl),
+                    icon: const Icon(Icons.calendar_today_outlined, size: 20),
+                  ),
+                ),
+              ),
+            ),
+            ExmaFieldCard(
+              child: TextField(
+                key: const Key('search-filter-merchant'),
+                controller: _merchantCtrl,
+                decoration: exmaEmbeddedDecoration(
+                  isDense: true,
+                  labelText: 'Nơi mua',
+                  hintText: 'Ví dụ: Cà phê Sân',
+                ),
+              ),
+            ),
+            ExmaFieldCard(
+              child: DropdownButtonFormField<String>(
+                key: const Key('search-filter-category'),
+                isExpanded: true,
+                initialValue: _categoryCode ?? '',
+                decoration: exmaEmbeddedDecoration(
+                  isDense: true,
+                  labelText: 'Phân loại',
+                ),
+                items: [
+                  const DropdownMenuItem(
+                    value: '',
+                    child: Text('Tất cả phân loại'),
+                  ),
+                  for (final c in ItemCategory.values)
+                    DropdownMenuItem(
+                      value: c.jsonValue,
+                      child: Text(categoryLabel(c)),
+                    ),
+                ],
+                onChanged: (v) =>
+                    _categoryCode = (v == null || v.isEmpty) ? null : v,
+              ),
+            ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: TextField(
-                    key: const Key('search-filter-min-price'),
-                    controller: _minPriceCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() => _error = null),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: 'Giá từ (đ)',
-                      hintText: '20000',
-                      helperText: _priceHelperText(_minPriceCtrl.text),
+                  child: ExmaFieldCard(
+                    child: TextField(
+                      key: const Key('search-filter-min-price'),
+                      controller: _minPriceCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() => _error = null),
+                      decoration: exmaEmbeddedDecoration(
+                        isDense: true,
+                        labelText: 'Giá từ (đ)',
+                        hintText: '20000',
+                        helperText: _priceHelperText(_minPriceCtrl.text),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
-                    key: const Key('search-filter-max-price'),
-                    controller: _maxPriceCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() => _error = null),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: 'Giá đến (đ)',
-                      hintText: '40000',
-                      helperText: _priceHelperText(_maxPriceCtrl.text),
+                  child: ExmaFieldCard(
+                    child: TextField(
+                      key: const Key('search-filter-max-price'),
+                      controller: _maxPriceCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() => _error = null),
+                      decoration: exmaEmbeddedDecoration(
+                        isDense: true,
+                        labelText: 'Giá đến (đ)',
+                        hintText: '40000',
+                        helperText: _priceHelperText(_maxPriceCtrl.text),
+                      ),
                     ),
                   ),
                 ),

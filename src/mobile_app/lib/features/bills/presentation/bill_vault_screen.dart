@@ -104,12 +104,12 @@ class BillVaultScreen extends ConsumerWidget {
           onPressed: () => session.isGuest
               ? context.push('/login')
               : context.push('/profile'),
-          icon: const Icon(Icons.person_outline),
+          icon: const Icon(Icons.person_outline_rounded),
         ),
       ],
       bottom: FilledButton.icon(
         onPressed: () => context.push('/bills/new'),
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const Text('Tạo hóa đơn'),
       ),
       children: [
@@ -121,32 +121,49 @@ class BillVaultScreen extends ConsumerWidget {
               : 'Đang ngoại tuyến — hiển thị dữ liệu cục bộ',
         ),
         if (ref.watch(demoModeProvider))
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: Text('Dữ liệu demo • chưa kết nối tài khoản'),
+          const ExmaCalloutCard(
+            child: Text(
+              'Dữ liệu demo • chưa kết nối tài khoản',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: ExmaColors.olive,
+              ),
+            ),
           ),
         Padding(
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.only(bottom: 10),
           child: Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 6,
             children: session.isGuest
                 ? [
                     ActionChip(
                       key: const Key('vault-quick-stats'),
-                      avatar: const Icon(Icons.bar_chart_rounded, size: 18),
+                      avatar: const Icon(
+                        Icons.bar_chart_rounded,
+                        size: 17,
+                        color: ExmaColors.olive,
+                      ),
                       label: const Text('Thống kê tháng'),
                       onPressed: () => context.push('/stats'),
                     ),
                     ActionChip(
                       key: const Key('vault-quick-groups'),
-                      avatar: const Icon(Icons.groups_outlined, size: 18),
+                      avatar: const Icon(
+                        Icons.groups_outlined,
+                        size: 17,
+                        color: ExmaColors.olive,
+                      ),
                       label: const Text('Nhóm'),
                       onPressed: () => context.push('/groups'),
                     ),
                     ActionChip(
                       key: const Key('vault-quick-login'),
-                      avatar: const Icon(Icons.login_rounded, size: 18),
+                      avatar: const Icon(
+                        Icons.login_rounded,
+                        size: 17,
+                        color: ExmaColors.olive,
+                      ),
                       label: const Text('Đăng nhập'),
                       onPressed: () => context.push('/login'),
                     ),
@@ -154,7 +171,11 @@ class BillVaultScreen extends ConsumerWidget {
                 : [
                     ActionChip(
                       key: const Key('vault-quick-groups'),
-                      avatar: const Icon(Icons.groups_outlined, size: 18),
+                      avatar: const Icon(
+                        Icons.groups_outlined,
+                        size: 17,
+                        color: ExmaColors.olive,
+                      ),
                       label: const Text('Nhóm'),
                       onPressed: () => context.push('/groups'),
                     ),
@@ -162,14 +183,19 @@ class BillVaultScreen extends ConsumerWidget {
                       key: const Key('vault-quick-debts'),
                       avatar: const Icon(
                         Icons.account_balance_wallet_outlined,
-                        size: 18,
+                        size: 17,
+                        color: ExmaColors.olive,
                       ),
                       label: const Text('Công nợ'),
                       onPressed: () => context.push('/debts'),
                     ),
                     ActionChip(
                       key: const Key('vault-quick-stats'),
-                      avatar: const Icon(Icons.bar_chart_rounded, size: 18),
+                      avatar: const Icon(
+                        Icons.bar_chart_rounded,
+                        size: 17,
+                        color: ExmaColors.olive,
+                      ),
                       label: const Text('Thống kê'),
                       onPressed: () => context.push('/stats'),
                     ),
@@ -184,15 +210,16 @@ class BillVaultScreen extends ConsumerWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            Expanded(
+            const Expanded(
               child: Text(
                 'Tất cả hóa đơn',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: ExmaColors.pastelInk,
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -203,17 +230,21 @@ class BillVaultScreen extends ConsumerWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: ExmaColors.pastel,
                   foregroundColor: ExmaColors.pastelInk,
-                  minimumSize: const Size(0, 40),
+                  minimumSize: const Size(0, 38),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 8,
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 onPressed: () => showDialog<void>(
                   context: context,
                   builder: (_) => const BillFilterDialog(),
                 ),
-                icon: const Icon(Icons.filter_list_rounded, size: 18),
+                icon: const Icon(Icons.filter_list_rounded, size: 17),
                 label: const Text('Bộ lọc'),
               ),
             ),
@@ -260,12 +291,25 @@ class BillVaultScreen extends ConsumerWidget {
         ],
         ...result.when(
           skipLoadingOnRefresh: false,
-          loading: () => [const Center(child: CircularProgressIndicator())],
+          loading: () => [
+            const Padding(
+              padding: EdgeInsets.all(40),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ],
           error: (e, st) => [
-            const Text('Không tải được hóa đơn'),
-            OutlinedButton(
-              onPressed: () => ref.invalidate(billListProvider),
-              child: const Text('Thử lại'),
+            billCard(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Không tải được hóa đơn'),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () => ref.invalidate(billListProvider),
+                    child: const Text('Thử lại'),
+                  ),
+                ],
+              ),
             ),
           ],
           data: (envelope) {
@@ -275,80 +319,131 @@ class BillVaultScreen extends ConsumerWidget {
               if (_hasActiveFilter(filter)) {
                 return [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 32,
-                    ),
-                    child: Column(
-                      children: [
-                        const Text(
-                          'Không có hóa đơn khớp bộ lọc hiện tại.',
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 12),
-                        OutlinedButton(
-                          onPressed: () =>
-                              ref.read(billFilterProvider.notifier).state =
-                                  const BillFilter(limit: 100),
-                          child: const Text('Xóa bộ lọc'),
-                        ),
-                      ],
+                    padding: const EdgeInsets.only(top: 12),
+                    child: billCard(
+                      Column(
+                        children: [
+                          const ExmaBadgeIcon(Icons.filter_alt_off_outlined),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Không có hóa đơn khớp bộ lọc hiện tại.',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: () => ref
+                                .read(billFilterProvider.notifier)
+                                .state = const BillFilter(limit: 100),
+                            child: const Text('Xóa bộ lọc'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ];
               }
               return [
-                const Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Text(
-                    'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.',
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: billCard(
+                    const Column(
+                      children: [
+                        ExmaBadgeIcon(Icons.receipt_long_outlined, size: 48),
+                        SizedBox(height: 12),
+                        Text(
+                          'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ];
             }
-            String? day;
+
+            final grouped = <String, List<BillDetail>>{};
+            for (final b in bills) {
+              grouped.putIfAbsent(b.purchaseDate, () => []).add(b);
+            }
+
             return [
-              for (final b in bills) ...[
-                if (day != b.purchaseDate)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 22, bottom: 6),
-                    child: Text(
-                      formatDateVi(day = b.purchaseDate),
-                      style: Theme.of(context).textTheme.titleMedium,
+              for (final entry in grouped.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 4),
+                  child: Text(
+                    formatDateVi(entry.key),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.45,
+                      color: ExmaColors.olive,
                     ),
                   ),
-                Card(
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    onTap: () => context.push('/bills/${b.id}'),
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFECF2C4),
-                      child: Icon(Icons.receipt_long_outlined),
-                    ),
-                    title: Text(
-                      b.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${_resolvePayerName(b, participants, session)} ứng • ${scopeLabel(b.scope.jsonValue)}\n${statusLabel(b.status)}',
-                    ),
-                    trailing: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 124),
-                      child: Text(
-                        _vaultTrailingLabel(b),
-                        textAlign: TextAlign.end,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: b.status == BillStatus.cancelled
-                              ? ExmaColors.olive
-                              : ExmaColors.pastelInk,
-                          fontWeight: FontWeight.bold,
+                ),
+                ExmaAccentGroupCard(
+                  children: [
+                    for (final b in entry.value)
+                      InkWell(
+                        onTap: () => context.push('/bills/${b.id}'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              ExmaAvatar(
+                                _resolvePayerName(b, participants, session),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      b.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: ExmaColors.pastelInk,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${_resolvePayerName(b, participants, session)} ứng • ${scopeLabel(b.scope.jsonValue)}\n${b.status == BillStatus.confirmed ? '${statusLabel(b.status)} · ${paymentStatusLabel(b.paymentStatus)}' : statusLabel(b.status)}',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: ExmaColors.mutedInk,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 124),
+                                child: Text(
+                                  _vaultTrailingLabel(b),
+                                  textAlign: TextAlign.end,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: b.status == BillStatus.cancelled
+                                        ? ExmaColors.dangerInk
+                                        : ExmaColors.olive,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
               ],
             ];
@@ -422,99 +517,123 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                controller: from,
-                decoration: InputDecoration(
-                  labelText: 'Từ ngày (YYYY-MM-DD)',
-                  suffixIcon: IconButton(
-                    key: const Key('pick-filter-from-date'),
-                    tooltip: 'Chọn từ ngày',
-                    onPressed: () => _pickFilterDate(from),
-                    icon: const Icon(Icons.calendar_today_outlined),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: to,
-                decoration: InputDecoration(
-                  labelText: 'Đến ngày (YYYY-MM-DD)',
-                  suffixIcon: IconButton(
-                    key: const Key('pick-filter-to-date'),
-                    tooltip: 'Chọn đến ngày',
-                    onPressed: () => _pickFilterDate(to),
-                    icon: const Icon(Icons.calendar_today_outlined),
-                  ),
-                ),
-              ),
-              DropdownButtonFormField<String>(
-                key: ValueKey('filter-group-${groups.length}-$safeGroup'),
-                initialValue: safeGroup,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Nhóm'),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Tất cả nhóm')),
-                  for (final g in groups)
-                    DropdownMenuItem(
-                      value: g.id,
-                      child: Text(
-                        g.name,
-                        overflow: TextOverflow.ellipsis,
+              ExmaFieldCard(
+                child: TextField(
+                  controller: from,
+                  decoration: exmaEmbeddedDecoration(
+                    labelText: 'Từ ngày (YYYY-MM-DD)',
+                    suffixIcon: IconButton(
+                      key: const Key('pick-filter-from-date'),
+                      tooltip: 'Chọn từ ngày',
+                      onPressed: () => _pickFilterDate(from),
+                      icon: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 20,
                       ),
                     ),
-                ],
-                onChanged: (v) => setState(() => group = v == '' ? null : v),
-              ),
-              DropdownButtonFormField<String>(
-                key: ValueKey(
-                  'filter-person-${participants.length}-$safePerson',
-                ),
-                initialValue: safePerson,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Người hưởng'),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text('Tất cả mọi người'),
                   ),
-                  for (final p in participants)
-                    DropdownMenuItem(
-                      value: p.id,
-                      child: Text(
-                        p.name,
-                        overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ExmaFieldCard(
+                child: TextField(
+                  controller: to,
+                  decoration: exmaEmbeddedDecoration(
+                    labelText: 'Đến ngày (YYYY-MM-DD)',
+                    suffixIcon: IconButton(
+                      key: const Key('pick-filter-to-date'),
+                      tooltip: 'Chọn đến ngày',
+                      onPressed: () => _pickFilterDate(to),
+                      icon: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 20,
                       ),
                     ),
-                ],
-                onChanged: (v) => setState(() => person = v == '' ? null : v),
+                  ),
+                ),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: payment,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Thanh toán'),
-                items: const [
-                  DropdownMenuItem(
-                    value: '',
-                    child: Text('Tất cả trạng thái'),
+              ExmaFieldCard(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('filter-group-${groups.length}-$safeGroup'),
+                  initialValue: safeGroup,
+                  isExpanded: true,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Nhóm'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Tất cả nhóm'),
+                    ),
+                    for (final g in groups)
+                      DropdownMenuItem(
+                        value: g.id,
+                        child: Text(
+                          g.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => group = v == '' ? null : v),
+                ),
+              ),
+              ExmaFieldCard(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'filter-person-${participants.length}-$safePerson',
                   ),
-                  DropdownMenuItem(
-                    value: 'UNPAID',
-                    child: Text('Chưa thanh toán'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'IN_PROGRESS',
-                    child: Text('Đang thanh toán'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'PAID',
-                    child: Text('Đã thanh toán'),
-                  ),
-                ],
-                onChanged: (v) => setState(() => payment = v == '' ? null : v),
+                  initialValue: safePerson,
+                  isExpanded: true,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Người hưởng'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Tất cả mọi người'),
+                    ),
+                    for (final p in participants)
+                      DropdownMenuItem(
+                        value: p.id,
+                        child: Text(
+                          p.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => person = v == '' ? null : v),
+                ),
+              ),
+              ExmaFieldCard(
+                child: DropdownButtonFormField<String>(
+                  initialValue: payment,
+                  isExpanded: true,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Thanh toán'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text('Tất cả trạng thái'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'UNPAID',
+                      child: Text('Chưa thanh toán'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'IN_PROGRESS',
+                      child: Text('Đang thanh toán'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'PAID',
+                      child: Text('Đã thanh toán'),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => payment = v == '' ? null : v),
+                ),
               ),
               if (error != null) ...[
                 const SizedBox(height: 8),
-                Text(error!, style: const TextStyle(color: Colors.red)),
+                Text(
+                  error!,
+                  style: const TextStyle(color: ExmaColors.dangerInk),
+                ),
               ],
             ],
           ),

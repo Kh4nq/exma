@@ -9,7 +9,6 @@ import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
-import 'group_ui_helpers.dart';
 
 /// Group detail screen (`UI-20`, `UI-21`, `UI-53`): lists members with `Chủ nhóm`
 /// role badge, offers shortcuts to create a group bill or view group debts, and
@@ -185,19 +184,13 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Widget _buildManageCard(GroupDetailDto group) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: ExmaColors.pastel,
-                  child: Icon(
-                    Icons.manage_accounts_outlined,
-                    color: ExmaColors.olive,
-                  ),
-                ),
+                const ExmaBadgeIcon(Icons.manage_accounts_outlined),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Column(
@@ -227,19 +220,22 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
               ],
             ),
             if (_showEditForm) ...[
-              const SizedBox(height: 14),
-              TextField(
-                key: const Key('edit-group-name'),
-                controller: _editNameCtrl,
-                decoration: const InputDecoration(labelText: 'Tên nhóm'),
+              const SizedBox(height: 10),
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('edit-group-name'),
+                  controller: _editNameCtrl,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Tên nhóm'),
+                ),
+              ),
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('edit-group-description'),
+                  controller: _editDescCtrl,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Mô tả'),
+                ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                key: const Key('edit-group-description'),
-                controller: _editDescCtrl,
-                decoration: const InputDecoration(labelText: 'Mô tả'),
-              ),
-              const SizedBox(height: 12),
               FilledButton(
                 key: const Key('save-group-info'),
                 onPressed: _anyBusy ? null : () => _saveGroupInfo(group),
@@ -259,7 +255,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Widget _buildInviteCard(BuildContext context, GroupDetailDto group) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -273,19 +269,21 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             const Text(
               'Nhập email tài khoản đã xác minh. Chỉ khi người nhận chấp nhận mới tạo tư cách thành viên.',
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('invite-member-email'),
-              controller: _inviteEmailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.send,
-              onSubmitted: _anyBusy ? null : (_) => _sendInvitation(group),
-              decoration: const InputDecoration(
-                labelText: 'Email người được mời',
-                hintText: 'mai@example.com',
+            const SizedBox(height: 10),
+            ExmaFieldCard(
+              child: TextField(
+                key: const Key('invite-member-email'),
+                controller: _inviteEmailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.send,
+                onSubmitted: _anyBusy ? null : (_) => _sendInvitation(group),
+                decoration: exmaEmbeddedDecoration(
+                  labelText: 'Email người được mời',
+                  hintText: 'mai@example.com',
+                ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             FilledButton(
               key: const Key('send-group-invitation'),
               onPressed: _anyBusy ? null : () => _sendInvitation(group),
@@ -404,14 +402,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         final group = env.data;
         final isOwner =
             session.userId == group.ownerId && !env.isFromStaleCache;
-        final createBillBtn = FilledButton.tonalIcon(
+        final createBillBtn = FilledButton.icon(
           key: const Key('group-create-bill'),
+          style: exmaSecondaryPillStyle(),
           onPressed: env.isFromStaleCache
               ? null
               : () => context.push(
                     '/bills/new?scope=GROUP&groupId=${group.id}',
                   ),
-          icon: const Icon(Icons.post_add_rounded),
+          icon: const Icon(Icons.post_add_rounded, size: 19),
           label: const Text(
             'Tạo hóa đơn nhóm',
             maxLines: 1,
@@ -425,7 +424,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 ? '/settlements/new?scope=GROUP&groupId=${group.id}'
                 : '/debts',
           ),
-          icon: const Icon(Icons.account_balance_wallet_outlined),
+          icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
           label: const Text(
             'Công nợ nhóm',
             maxLines: 1,
@@ -528,13 +527,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                           horizontal: 16,
                           vertical: 8,
                         ),
-                        leading: const CircleAvatar(
-                          backgroundColor: ExmaColors.pastel,
-                          child: Icon(
-                            Icons.person_outline_rounded,
-                            color: ExmaColors.olive,
-                          ),
-                        ),
+                        leading: ExmaAvatar(member.displayName),
                         title: Text(
                           member.displayName,
                           maxLines: 1,
@@ -547,13 +540,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         trailing: member.isOwner
-                            ? const Text(
-                                'Chủ nhóm',
-                                style: TextStyle(
-                                  color: ExmaColors.olive,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              )
+                            ? const ExmaPillBadge('Chủ nhóm')
                             : null,
                       ),
                     );

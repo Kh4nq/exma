@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
 import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_cancel_controller.dart';
 import '../application/bill_providers.dart';
@@ -265,9 +266,9 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          billCard(
-            Column(
+          const SizedBox(height: 6),
+          ExmaFieldCard(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
@@ -275,14 +276,17 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                   controller: _reasonController,
                   enabled: !c.busy,
                   maxLines: 3,
-                  decoration: const InputDecoration(
+                  decoration: exmaEmbeddedDecoration(
                     labelText: 'Lý do hủy hóa đơn (bắt buộc)',
                     hintText: 'Ví dụ: Hóa đơn nhập trùng',
                   ),
                 ),
                 if (c.error != null) ...[
                   const SizedBox(height: 10),
-                  Text(c.error!, style: const TextStyle(color: Colors.red)),
+                  Text(
+                    c.error!,
+                    style: const TextStyle(color: ExmaColors.dangerInk),
+                  ),
                 ],
               ],
             ),

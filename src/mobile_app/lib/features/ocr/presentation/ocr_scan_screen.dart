@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/ocr_providers.dart';
 import '../application/ocr_review_controller.dart';
@@ -130,74 +131,104 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(
-                Icons.document_scanner_outlined,
-                size: 68,
-                color: Color(0xFF4A582C),
+              const Center(
+                child: ExmaBadgeIcon(
+                  Icons.document_scanner_outlined,
+                  size: 68,
+                ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               Text(
                 'Đưa hóa đơn vào khung hình',
+                textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
+              const SizedBox(height: 6),
               const Text(
                 'Chụp rõ toàn bộ dòng hàng và tổng tiền. Bạn sẽ kiểm tra kết quả trước khi đưa vào nháp.',
+                textAlign: TextAlign.center,
               ),
             ],
           ),
         ),
         if (mock) ...[
-          const Text(
-            'Bản thử OCR dùng dữ liệu mẫu HD05; chưa nhận dạng ảnh thật.',
-          ),
-          DropdownButtonFormField<MockOcrScenario>(
-            initialValue: ref.read(mockOcrScenarioProvider),
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Kịch bản mẫu'),
-            items: [
-              for (final s in MockOcrScenario.values)
-                DropdownMenuItem(
-                  value: s,
-                  child: Text(
-                    const [
-                      'Ảnh chuẩn 360.000 đ',
-                      'Lệch tổng 30.000 đ',
-                      'Thiếu giá / số lượng',
-                      'Không có văn bản',
-                      'Lỗi quyền camera',
-                      'Ảnh hỏng',
-                    ][s.index],
+          const SizedBox(height: 4),
+          ExmaCalloutCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Bản thử OCR dùng dữ liệu mẫu HD05; chưa nhận dạng ảnh thật.',
+                ),
+                const SizedBox(height: 8),
+                ExmaFieldCard(
+                  child: DropdownButtonFormField<MockOcrScenario>(
+                    initialValue: ref.read(mockOcrScenarioProvider),
+                    isExpanded: true,
+                    decoration:
+                        exmaEmbeddedDecoration(labelText: 'Kịch bản mẫu'),
+                    items: [
+                      for (final s in MockOcrScenario.values)
+                        DropdownMenuItem(
+                          value: s,
+                          child: Text(
+                            const [
+                              'Ảnh chuẩn 360.000 đ',
+                              'Lệch tổng 30.000 đ',
+                              'Thiếu giá / số lượng',
+                              'Không có văn bản',
+                              'Lỗi quyền camera',
+                              'Ảnh hỏng',
+                            ][s.index],
+                          ),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (s) =>
+                            ref.read(mockOcrScenarioProvider.notifier).state =
+                                s!,
                   ),
                 ),
-            ],
-            onChanged: busy
-                ? null
-                : (s) => ref.read(mockOcrScenarioProvider.notifier).state = s!,
-          ),
-          TextButton(
-            onPressed: busy ? null : () => scan(),
-            child: const Text('Dùng ảnh mẫu'),
-          ),
-        ],
-        if (busy) const Center(child: CircularProgressIndicator()),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              error!,
-              style: const TextStyle(color: Color(0xFF9C3F22)),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: busy ? null : () => scan(),
+                    child: const Text('Dùng ảnh mẫu'),
+                  ),
+                ),
+              ],
             ),
           ),
+        ],
+        if (busy)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        if (error != null)
+          ExmaCalloutCard(
+            backgroundColor: ExmaColors.dangerBg,
+            borderColor: const Color(0xFFF3C8C2),
+            child: Text(
+              error!,
+              style: const TextStyle(
+                color: ExmaColors.dangerInk,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
         FilledButton.icon(
           onPressed: busy ? null : () => scan(source: ImageSource.camera),
           icon: const Icon(Icons.camera_alt_outlined),
           label: const Text('Chụp ảnh'),
         ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
+        const SizedBox(height: 10),
+        ExmaSecondaryPillButton(
           onPressed: busy ? null : () => scan(source: ImageSource.gallery),
           icon: const Icon(Icons.photo_library_outlined),
-          label: const Text('Chọn từ thư viện'),
+          child: const Text('Chọn từ thư viện'),
         ),
       ],
       bottom: TextButton(

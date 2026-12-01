@@ -547,14 +547,13 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                 ],
               ),
               if (_feedback != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color:
-                        _isError ? const Color(0xFFFDECEA) : ExmaColors.pastel,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                const SizedBox(height: 6),
+                ExmaCalloutCard(
+                  backgroundColor:
+                      _isError ? ExmaColors.dangerBg : ExmaColors.calloutBg,
+                  borderColor: _isError
+                      ? const Color(0xFFF3C8C2)
+                      : ExmaColors.calloutBorder,
                   child: Text(
                     _feedback!,
                     style: TextStyle(
@@ -566,7 +565,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Card(
                 key: const Key('transfer-amount-card'),
                 child: Padding(
@@ -581,15 +580,16 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                           color: ExmaColors.olive,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
                         child: Text(
                           formatVnd(t.amountVnd),
                           style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
                           ),
                         ),
                       ),
@@ -646,14 +646,10 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                         const SizedBox(height: 4),
                         Text('Nội dung gợi ý: $memo'),
                         if (cleanAccount.isEmpty && !t.hasQr) ...[
-                          const SizedBox(height: 10),
-                          Container(
+                          const SizedBox(height: 8),
+                          ExmaCalloutCard(
                             key: const Key('payee-missing-bank-hint'),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: ExmaColors.pastel,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
+                            accentBar: true,
                             child: Text(
                               '${t.recipientName} chưa thiết lập STK / mã QR trên ExMa. Hãy hỏi trực tiếp thông tin nhận tiền rồi bấm báo đã chuyển bên dưới.',
                               style: const TextStyle(
@@ -669,45 +665,61 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                           children: [
                             FilledButton.tonalIcon(
                               key: const Key('copy-account-number'),
+                              style: exmaSecondaryPillStyle().copyWith(
+                                minimumSize:
+                                    const WidgetStatePropertyAll(Size(0, 42)),
+                              ),
                               onPressed: cleanAccount.isEmpty
                                   ? null
                                   : () => _copyToClipboard(
                                         cleanAccount,
                                         'Đã sao chép số tài khoản',
                                       ),
-                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              icon: const Icon(Icons.copy_rounded, size: 17),
                               label: const Text('Sao chép số tài khoản'),
                             ),
                             FilledButton.tonalIcon(
                               key: const Key('copy-transfer-amount'),
+                              style: exmaSecondaryPillStyle().copyWith(
+                                minimumSize:
+                                    const WidgetStatePropertyAll(Size(0, 42)),
+                              ),
                               onPressed: () => _copyToClipboard(
                                 '${t.amountVnd}',
                                 'Đã sao chép số tiền ${t.amountVnd} đ',
                               ),
                               icon: const Icon(
                                 Icons.payments_outlined,
-                                size: 18,
+                                size: 17,
                               ),
                               label: const Text('Sao chép số tiền'),
                             ),
                             FilledButton.tonalIcon(
                               key: const Key('copy-transfer-memo'),
+                              style: exmaSecondaryPillStyle().copyWith(
+                                minimumSize:
+                                    const WidgetStatePropertyAll(Size(0, 42)),
+                              ),
                               onPressed: () => _copyToClipboard(
                                 memo,
                                 'Đã sao chép nội dung chuyển khoản',
                               ),
                               icon: const Icon(
                                 Icons.notes_rounded,
-                                size: 18,
+                                size: 17,
                               ),
                               label: const Text('Sao chép nội dung'),
                             ),
                             FilledButton.tonalIcon(
                               key: const Key('open-transfer-qr'),
+                              style: exmaSecondaryPillStyle().copyWith(
+                                minimumSize:
+                                    const WidgetStatePropertyAll(Size(0, 42)),
+                              ),
                               onPressed: () =>
                                   context.push('/transfers/${t.id}/qr'),
                               icon:
-                                  const Icon(Icons.qr_code_2_rounded, size: 18),
+                                  const Icon(Icons.qr_code_2_rounded, size: 17),
                               label: const Text('Xem mã QR ›'),
                             ),
                             OutlinedButton.icon(
@@ -715,7 +727,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                               onPressed: () => _openExternalBankApp(t),
                               icon: const Icon(
                                 Icons.open_in_new_rounded,
-                                size: 18,
+                                size: 17,
                               ),
                               label: const Text('Mở ứng dụng ngân hàng'),
                             ),
@@ -726,26 +738,30 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                   ),
                 ),
                 if (t.status == 'UNREPORTED' || t.status == 'DISPUTED') ...[
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const Key('report-paid-note-field'),
-                    controller: _noteCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Ghi chú chuyển khoản (không bắt buộc)',
-                      hintText: 'Ví dụ: Đã chuyển qua VCB lúc 20:15',
+                  const SizedBox(height: 6),
+                  ExmaFieldCard(
+                    child: TextField(
+                      key: const Key('report-paid-note-field'),
+                      controller: _noteCtrl,
+                      decoration: exmaEmbeddedDecoration(
+                        labelText: 'Ghi chú chuyển khoản (không bắt buộc)',
+                        hintText: 'Ví dụ: Đã chuyển qua VCB lúc 20:15',
+                      ),
                     ),
                   ),
                 ],
               ],
               if (isPayee && _disputeMode) ...[
-                const SizedBox(height: 10),
-                TextField(
-                  key: const Key('dispute-reason-field'),
-                  controller: _disputeCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Lý do chưa thấy tiền / cần đối chiếu',
-                    hintText: 'Ví dụ: Chưa thấy tiền vào tài khoản ngân hàng',
+                const SizedBox(height: 6),
+                ExmaFieldCard(
+                  child: TextField(
+                    key: const Key('dispute-reason-field'),
+                    controller: _disputeCtrl,
+                    maxLines: 2,
+                    decoration: exmaEmbeddedDecoration(
+                      labelText: 'Lý do chưa thấy tiền / cần đối chiếu',
+                      hintText: 'Ví dụ: Chưa thấy tiền vào tài khoản ngân hàng',
+                    ),
                   ),
                 ),
               ],

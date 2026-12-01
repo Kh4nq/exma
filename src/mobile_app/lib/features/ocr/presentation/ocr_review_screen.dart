@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/ocr_review_controller.dart';
@@ -110,41 +111,45 @@ class OcrReviewScreen extends StatelessWidget {
                 ),
               ],
               if (discrepancy != null && discrepancy != 0)
-                Container(
-                  key: const Key('ocr-discrepancy'),
-                  margin: const EdgeInsets.symmetric(vertical: 16),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFECF2C4),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
+                ExmaCalloutCard(
+                  accentBar: true,
                   child: Text(
                     'Lệch ${formatVnd(discrepancy.abs())} — Tổng in ${formatVnd(c.source.printedTotalVnd!)} · Dòng đọc được ${formatVnd(c.computedTotalVnd)}',
+                    key: const Key('ocr-discrepancy'),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: ExmaColors.pastelInk,
+                    ),
                   ),
                 ),
               if (discrepancy == 0)
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
+                  padding: EdgeInsets.symmetric(vertical: 10),
                   child: Text(
                     'Tổng dòng đã khớp tổng in',
                     style: TextStyle(
-                      color: Color(0xFF4A582C),
-                      fontWeight: FontWeight.bold,
+                      color: ExmaColors.olive,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               for (var n = 0; n < c.items.length; n++)
                 Card(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     onTap: () => _editLine(context, n),
                     child: Padding(
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
                             children: [
+                              const ExmaBadgeIcon(
+                                Icons.receipt_long_outlined,
+                                size: 38,
+                              ),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   c.items[n].name ?? 'Thiếu tên món',
@@ -166,20 +171,22 @@ class OcrReviewScreen extends StatelessWidget {
                           ),
                           if (c.items[n].needsReview ||
                               c.validatedItem(c.items[n]) == null) ...[
-                            const Text(
-                              'Cần kiểm tra',
-                              style: TextStyle(
-                                color: Color(0xFF9C3F22),
-                                fontWeight: FontWeight.bold,
+                            const SizedBox(height: 6),
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: ExmaPillBadge(
+                                'Cần kiểm tra',
+                                backgroundColor: ExmaColors.dangerBg,
+                                textColor: ExmaColors.dangerInk,
                               ),
                             ),
                             if (c.items[n].reviewReasons.isNotEmpty)
                               Padding(
-                                padding: const EdgeInsets.only(top: 2),
+                                padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                   'Lý do: ${c.items[n].reviewReasons.map(_reviewReasonLabel).join(', ')}',
                                   style: const TextStyle(
-                                    color: Color(0xFF9C3F22),
+                                    color: ExmaColors.dangerInk,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -196,6 +203,7 @@ class OcrReviewScreen extends StatelessWidget {
                                 ),
                               ),
                           ],
+                          const SizedBox(height: 4),
                           Text(
                             'Số lượng: ${c.items[n].quantity ?? '—'} ${c.items[n].unit} · Đơn giá: ${c.items[n].unitPriceVnd == null ? '—' : formatVnd(c.items[n].unitPriceVnd!)}',
                           ),
@@ -209,7 +217,9 @@ class OcrReviewScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
+              ExmaCalloutCard(
+                child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
+              ),
               if (c.items.isEmpty)
                 const Text(
                   'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.',

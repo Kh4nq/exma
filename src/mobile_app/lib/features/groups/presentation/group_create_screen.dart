@@ -6,7 +6,6 @@ import '../../../app/theme.dart';
 import '../../../core/network/api_error.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
-import 'group_ui_helpers.dart';
 
 /// Create a new group where the creator becomes `OWNER` (`UI-19` / `UC-08`).
 class GroupCreateScreen extends ConsumerStatefulWidget {
@@ -124,53 +123,40 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextFormField(
-                  key: const Key('group-name-field'),
-                  controller: _nameCtrl,
-                  maxLength: 120,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Tên nhóm',
-                    hintText: 'Ví dụ: Chuyến đi cuối tuần',
-                  ),
-                  validator: (v) => (v ?? '').trim().isEmpty
-                      ? 'Vui lòng nhập tên nhóm'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const Key('group-description-field'),
-                  controller: _descCtrl,
-                  maxLength: 500,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Mô tả',
-                    hintText: 'Chi phí sinh hoạt hoặc chuyến đi chung',
+                ExmaFieldCard(
+                  child: TextFormField(
+                    key: const Key('group-name-field'),
+                    controller: _nameCtrl,
+                    maxLength: 120,
+                    textInputAction: TextInputAction.next,
+                    decoration: exmaEmbeddedDecoration(
+                      labelText: 'Tên nhóm',
+                      hintText: 'Ví dụ: Chuyến đi cuối tuần',
+                    ).copyWith(counterText: ''),
+                    validator: (v) => (v ?? '').trim().isEmpty
+                        ? 'Vui lòng nhập tên nhóm'
+                        : null,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: ExmaColors.pastel,
-                    borderRadius: BorderRadius.circular(18),
+                ExmaFieldCard(
+                  child: TextFormField(
+                    key: const Key('group-description-field'),
+                    controller: _descCtrl,
+                    maxLength: 500,
+                    maxLines: 2,
+                    decoration: exmaEmbeddedDecoration(
+                      labelText: 'Mô tả',
+                      hintText: 'Chi phí sinh hoạt hoặc chuyến đi chung',
+                    ).copyWith(counterText: ''),
                   ),
-                  child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Thành viên',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Bạn trở thành Chủ nhóm và có thể mời người quen qua email ngay sau khi tạo.',
-                        style: TextStyle(color: ExmaColors.pastelInk),
-                      ),
-                    ],
+                ),
+                const SizedBox(height: 6),
+                const ExmaCalloutCard(
+                  title: 'Thành viên',
+                  accentBar: true,
+                  child: Text(
+                    'Bạn trở thành Chủ nhóm và có thể mời người quen qua email ngay sau khi tạo.',
+                    style: TextStyle(color: ExmaColors.pastelInk),
                   ),
                 ),
               ],

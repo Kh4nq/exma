@@ -9,7 +9,6 @@ import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
-import 'group_ui_helpers.dart';
 
 /// `/claims/:requestId` screen (`UI-14`, `UI-15`, `UI-67`): lets a group member
 /// pick consumed items (or `Không sử dụng`), preview estimated share, see
@@ -25,9 +24,14 @@ class ClaimSubmissionScreen extends ConsumerWidget {
 
     return ctxAsync.when(
       skipLoadingOnRefresh: true,
-      loading: () => Scaffold(
-        appBar: AppBar(title: const Text('Chọn món bạn dùng')),
-        body: const Center(child: CircularProgressIndicator()),
+      loading: () => const BillPage(
+        title: 'Chọn món bạn dùng',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
       error: (e, _) => BillPage(
         title: 'Chọn món bạn dùng',
@@ -331,15 +335,12 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
         children: [
           Text('${widget.bill.title} · $ownerName sẽ duyệt phần bạn gửi.'),
           if (!isDraftAndOpen) ...[
-            const SizedBox(height: 12),
-            Container(
-              key: const Key('claim-closed-banner'),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: ExmaColors.mutedBg,
-                borderRadius: BorderRadius.circular(16),
-              ),
+            const SizedBox(height: 6),
+            ExmaCalloutCard(
+              backgroundColor: ExmaColors.mutedBg,
+              borderColor: ExmaColors.border,
               child: Row(
+                key: const Key('claim-closed-banner'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
@@ -364,15 +365,11 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             ),
           ],
           if (latestMine != null && latestMine.status == 'APPROVED') ...[
-            const SizedBox(height: 12),
-            Container(
-              key: const Key('claim-approved-banner'),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: ExmaColors.pastel,
-                borderRadius: BorderRadius.circular(16),
-              ),
+            const SizedBox(height: 6),
+            ExmaCalloutCard(
+              accentBar: true,
               child: Row(
+                key: const Key('claim-approved-banner'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
@@ -395,15 +392,12 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             ),
           ],
           if (latestMine != null && latestMine.status == 'REJECTED') ...[
-            const SizedBox(height: 12),
-            Container(
-              key: const Key('claim-rejected-banner'),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFDECEA),
-                borderRadius: BorderRadius.circular(16),
-              ),
+            const SizedBox(height: 6),
+            ExmaCalloutCard(
+              backgroundColor: ExmaColors.dangerBg,
+              borderColor: const Color(0xFFF3C8C2),
               child: Column(
+                key: const Key('claim-rejected-banner'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -431,16 +425,12 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             ),
           ],
           if (latestMine != null && latestMine.status == 'PENDING') ...[
-            const SizedBox(height: 12),
-            Container(
-              key: const Key('claim-pending-banner'),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: ExmaColors.pastel,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Text(
+            const SizedBox(height: 6),
+            const ExmaCalloutCard(
+              accentBar: true,
+              child: Text(
                 'Trạng thái: Chờ duyệt. Đề nghị này chưa tạo công nợ cho đến khi chủ hóa đơn duyệt và xác nhận.',
+                key: Key('claim-pending-banner'),
                 style: TextStyle(
                   color: ExmaColors.pastelInk,
                   fontWeight: FontWeight.w600,
@@ -449,7 +439,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             ),
           ],
           if (_message != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               _message!,
               style: TextStyle(
@@ -458,22 +448,16 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           for (final item in widget.bill.items)
             Card(
               key: Key('claim-item-${item.id}'),
               child: CheckboxListTile(
                 contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
+                  horizontal: 14,
                   vertical: 6,
                 ),
-                secondary: const CircleAvatar(
-                  backgroundColor: ExmaColors.pastel,
-                  child: Icon(
-                    Icons.restaurant_outlined,
-                    color: ExmaColors.olive,
-                  ),
-                ),
+                secondary: const ExmaBadgeIcon(Icons.restaurant_outlined),
                 title: Text(
                   item.name,
                   maxLines: 2,
@@ -506,17 +490,15 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             child: CheckboxListTile(
               key: const Key('claim-not-used-toggle'),
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
+                horizontal: 14,
                 vertical: 4,
               ),
-              secondary: CircleAvatar(
+              secondary: ExmaBadgeIcon(
+                Icons.block_outlined,
                 backgroundColor:
-                    _notUsed ? const Color(0xFFFDECEA) : ExmaColors.mutedBg,
-                child: Icon(
-                  Icons.block_outlined,
-                  color:
-                      _notUsed ? ExmaColors.dangerInk : ExmaColors.pastelInk,
-                ),
+                    _notUsed ? ExmaColors.dangerBg : ExmaColors.mutedBg,
+                iconColor:
+                    _notUsed ? ExmaColors.dangerInk : ExmaColors.pastelInk,
               ),
               title: const Text(
                 'Không sử dụng món nào',
@@ -534,8 +516,9 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
                     },
             ),
           ),
-          billCard(
-            Row(
+          ExmaCalloutCard(
+            accentBar: true,
+            child: Row(
               children: [
                 const Expanded(
                   child: Column(
@@ -558,7 +541,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
                       formatVnd(_estimatedMyShare(myUserId)),
                       style: const TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         color: ExmaColors.olive,
                       ),
                     ),

@@ -442,15 +442,12 @@ class _SettlementCreateScreenState
               ),
             ],
             if (!p.canIssue) ...[
-              const SizedBox(height: 10),
-              Container(
-                key: const Key('cannot-issue-group-banner'),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFDECEA),
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              const SizedBox(height: 6),
+              ExmaCalloutCard(
+                backgroundColor: ExmaColors.dangerBg,
+                borderColor: const Color(0xFFF3C8C2),
                 child: Column(
+                  key: const Key('cannot-issue-group-banner'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
@@ -478,7 +475,7 @@ class _SettlementCreateScreenState
                 ),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Card(
               key: const Key('preview-transfer-summary-card'),
               child: Padding(
@@ -500,8 +497,8 @@ class _SettlementCreateScreenState
                         Text(
                           formatVnd(p.totalTransferAmountVnd),
                           style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ],
@@ -537,7 +534,7 @@ class _SettlementCreateScreenState
               ),
             ),
             if (nameByUser.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const ExmaSectionLabel('BẢNG ỨNG / DÙNG THEO THÀNH VIÊN'),
               Text(
                 'Bảng Ứng / Dùng theo thành viên',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -552,13 +549,7 @@ class _SettlementCreateScreenState
                   return Card(
                     child: ListTile(
                       contentPadding: const EdgeInsets.all(16),
-                      leading: const CircleAvatar(
-                        backgroundColor: ExmaColors.pastel,
-                        child: Icon(
-                          Icons.person_outline_rounded,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
+                      leading: ExmaAvatar(nameByUser[uid]!),
                       title: Text(
                         nameByUser[uid]!,
                         style: const TextStyle(fontWeight: FontWeight.w700),
@@ -569,7 +560,7 @@ class _SettlementCreateScreenState
                       trailing: Text(
                         diff > 0 ? '+${formatVnd(diff)}' : formatVnd(diff),
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           color: diff < 0
                               ? ExmaColors.dangerInk
                               : ExmaColors.olive,
@@ -646,34 +637,32 @@ class _SettlementCreateScreenState
           ),
           const SizedBox(height: 12),
           if (_scope == 'GROUP' && groups.isNotEmpty)
-            DropdownButtonFormField<String>(
-              key: ValueKey('group-$_groupId'),
-              initialValue: _groupId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Nhóm'),
-              items: [
-                for (final g in groups)
-                  DropdownMenuItem(
-                    value: g.id,
-                    child: Text(g.name, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (v) => setState(() {
-                _groupId = v;
-                _initializedBills = false;
-                _selectedBillIds.clear();
-              }),
+            ExmaFieldCard(
+              child: DropdownButtonFormField<String>(
+                key: ValueKey('group-$_groupId'),
+                initialValue: _groupId,
+                isExpanded: true,
+                decoration: exmaEmbeddedDecoration(labelText: 'Nhóm'),
+                items: [
+                  for (final g in groups)
+                    DropdownMenuItem(
+                      value: g.id,
+                      child: Text(g.name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  _groupId = v;
+                  _initializedBills = false;
+                  _selectedBillIds.clear();
+                }),
+              ),
             ),
           if (isNonOwnerGroupMember) ...[
-            const SizedBox(height: 10),
-            Container(
-              key: const Key('step0-non-owner-group-hint'),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: ExmaColors.pastel,
-                borderRadius: BorderRadius.circular(14),
-              ),
+            const SizedBox(height: 6),
+            ExmaCalloutCard(
+              accentBar: true,
               child: Column(
+                key: const Key('step0-non-owner-group-hint'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -693,30 +682,33 @@ class _SettlementCreateScreenState
             ),
           ],
           if (_scope == 'PAIR' && counterparties.isNotEmpty)
-            DropdownButtonFormField<String>(
-              key: ValueKey('pair-$_counterpartyId'),
-              initialValue: counterparties.any((c) => c.userId == _counterpartyId)
-                  ? _counterpartyId
-                  : counterparties.first.userId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Người đối ứng'),
-              items: [
-                for (final cp in counterparties)
-                  DropdownMenuItem(
-                    value: cp.userId,
-                    child: Text(
-                      cp.netBalanceVnd == 0
-                          ? cp.displayName
-                          : '${cp.displayName} (${cp.netBalanceVnd > 0 ? '+' : ''}${formatVnd(cp.netBalanceVnd)})',
-                      overflow: TextOverflow.ellipsis,
+            ExmaFieldCard(
+              child: DropdownButtonFormField<String>(
+                key: ValueKey('pair-$_counterpartyId'),
+                initialValue:
+                    counterparties.any((c) => c.userId == _counterpartyId)
+                        ? _counterpartyId
+                        : counterparties.first.userId,
+                isExpanded: true,
+                decoration: exmaEmbeddedDecoration(labelText: 'Người đối ứng'),
+                items: [
+                  for (final cp in counterparties)
+                    DropdownMenuItem(
+                      value: cp.userId,
+                      child: Text(
+                        cp.netBalanceVnd == 0
+                            ? cp.displayName
+                            : '${cp.displayName} (${cp.netBalanceVnd > 0 ? '+' : ''}${formatVnd(cp.netBalanceVnd)})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-              ],
-              onChanged: (v) => setState(() {
-                _counterpartyId = v;
-                _initializedBills = false;
-                _selectedBillIds.clear();
-              }),
+                ],
+                onChanged: (v) => setState(() {
+                  _counterpartyId = v;
+                  _initializedBills = false;
+                  _selectedBillIds.clear();
+                }),
+              ),
             ),
           if (_error != null) ...[
             const SizedBox(height: 10),
@@ -779,6 +771,11 @@ class _SettlementCreateScreenState
             }),
           Card(
             key: const Key('selected-sources-total-card'),
+            color: ExmaColors.calloutBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: ExmaColors.calloutBorder),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Row(
@@ -801,7 +798,7 @@ class _SettlementCreateScreenState
                       formatVnd(selectedTotalVnd),
                       style: const TextStyle(
                         fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         color: ExmaColors.olive,
                       ),
                     ),

@@ -134,29 +134,13 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
             ),
           ),
         ],
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: ExmaColors.pastel,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Lưu ý khi quét mã QR',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: ExmaColors.olive,
-                ),
-              ),
-              SizedBox(height: 4),
-              Text(
-                'Kiểm tra đúng tên người nhận và số tiền trong ứng dụng ngân hàng. Mở ứng dụng ngân hàng không tự đổi trạng thái khoản chuyển.',
-                style: TextStyle(color: ExmaColors.pastelInk),
-              ),
-            ],
+        const SizedBox(height: 6),
+        const ExmaCalloutCard(
+          title: 'Lưu ý khi quét mã QR',
+          accentBar: true,
+          child: Text(
+            'Kiểm tra đúng tên người nhận và số tiền trong ứng dụng ngân hàng. Mở ứng dụng ngân hàng không tự đổi trạng thái khoản chuyển.',
+            style: TextStyle(color: ExmaColors.pastelInk),
           ),
         ),
         if (_hint != null) ...[

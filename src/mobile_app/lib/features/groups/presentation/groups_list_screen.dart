@@ -8,7 +8,6 @@ import '../../../core/widgets/offline_banner.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
-import 'group_ui_helpers.dart';
 
 /// Displays active groups (`UI-18`) and incoming invitations (`UI-52`, `UI-65`).
 /// `MR-07` (archived groups, leave/remove) is intentionally omitted in MVP.
@@ -284,15 +283,13 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
           ),
           const Text('Các nhóm bạn đã tham gia.'),
           if (_feedbackMessage != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _isErrorFeedback
-                    ? const Color(0xFFFDECEA)
-                    : ExmaColors.pastel,
-                borderRadius: BorderRadius.circular(14),
-              ),
+            const SizedBox(height: 6),
+            ExmaCalloutCard(
+              backgroundColor:
+                  _isErrorFeedback ? ExmaColors.dangerBg : ExmaColors.calloutBg,
+              borderColor: _isErrorFeedback
+                  ? const Color(0xFFF3C8C2)
+                  : ExmaColors.calloutBorder,
               child: Text(
                 _feedbackMessage!,
                 style: TextStyle(
@@ -310,23 +307,17 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             error: (_, __) => groupsAsync.hasError
                 ? const []
                 : [
-                    const SizedBox(height: 12),
-                    Container(
-                      key: const Key('incoming-invitations-error'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ExmaColors.mutedBg,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
+                    const SizedBox(height: 8),
+                    ExmaCalloutCard(
+                      backgroundColor: ExmaColors.mutedBg,
+                      borderColor: ExmaColors.border,
                       child: Row(
+                        key: const Key('incoming-invitations-error'),
                         children: [
-                          const Icon(
+                          const ExmaBadgeIcon(
                             Icons.mail_lock_outlined,
-                            size: 20,
-                            color: ExmaColors.olive,
+                            backgroundColor: Colors.white,
+                            size: 36,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -349,31 +340,23 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             data: (invEnv) {
               if (invEnv.data.isEmpty) return const [];
               return [
-                const SizedBox(height: 18),
-                Text(
+                const ExmaSectionLabel('LỜI MỜI VÀO NHÓM'),
+                const Text(
                   'Lời mời vào nhóm',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 for (final inv in invEnv.data)
                   Card(
                     key: Key('incoming-invitation-${inv.id}'),
                     child: Padding(
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
                             children: [
-                              const CircleAvatar(
-                                backgroundColor: ExmaColors.pastel,
-                                child: Icon(
-                                  Icons.mail_outline_rounded,
-                                  color: ExmaColors.olive,
-                                ),
-                              ),
+                              const ExmaBadgeIcon(Icons.mail_outline_rounded),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
@@ -426,7 +409,7 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
               ];
             },
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           ...groupsAsync.when(
             skipLoadingOnRefresh: true,
             loading: () => const [
@@ -452,11 +435,20 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             ],
             data: (env) {
               if (env.data.isEmpty) {
-                return const [
+                return [
                   Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Text(
-                      'Bạn chưa tham gia nhóm nào. Hãy tạo nhóm đầu tiên để chia hóa đơn cùng mọi người.',
+                    padding: const EdgeInsets.only(top: 12),
+                    child: billCard(
+                      const Column(
+                        children: [
+                          ExmaBadgeIcon(Icons.groups_2_outlined, size: 48),
+                          SizedBox(height: 12),
+                          Text(
+                            'Bạn chưa tham gia nhóm nào. Hãy tạo nhóm đầu tiên để chia hóa đơn cùng mọi người.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ];
@@ -466,15 +458,12 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
                   Card(
                     key: Key('group-card-${g.id}'),
                     child: ListTile(
-                      contentPadding: const EdgeInsets.all(16),
-                      onTap: () => context.push('/groups/${g.id}'),
-                      leading: const CircleAvatar(
-                        backgroundColor: ExmaColors.pastel,
-                        child: Icon(
-                          Icons.groups_2_outlined,
-                          color: ExmaColors.olive,
-                        ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
                       ),
+                      onTap: () => context.push('/groups/${g.id}'),
+                      leading: const ExmaBadgeIcon(Icons.groups_2_outlined),
                       title: Text(
                         g.name,
                         maxLines: 1,
@@ -486,7 +475,10 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: ExmaColors.olive,
+                      ),
                     ),
                   ),
               ];

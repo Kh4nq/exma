@@ -118,13 +118,9 @@ class SettlementDetailScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             if (batch.isCompleted)
-              Container(
+              ExmaCalloutCard(
                 key: const Key('batch-completed-banner'),
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: ExmaColors.pastel,
-                  borderRadius: BorderRadius.circular(18),
-                ),
+                accentBar: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -133,7 +129,7 @@ class SettlementDetailScreen extends ConsumerWidget {
                           ? 'Đã tất toán bằng bù trừ nợ chéo'
                           : 'Đã trả xong toàn bộ đợt thanh toán',
                       style: const TextStyle(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         color: ExmaColors.olive,
                         fontSize: 17,
                       ),
@@ -146,21 +142,23 @@ class SettlementDetailScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             for (final tr in batch.transfers)
               Card(
                 key: Key('batch-transfer-${tr.id}'),
                 child: ListTile(
                   contentPadding: const EdgeInsets.all(16),
                   onTap: () => context.push('/transfers/${tr.id}'),
-                  leading: CircleAvatar(
-                    backgroundColor: ExmaColors.pastel,
-                    child: Icon(
-                      tr.status == 'CONFIRMED'
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.payments_outlined,
-                      color: ExmaColors.olive,
-                    ),
+                  leading: ExmaBadgeIcon(
+                    tr.status == 'CONFIRMED'
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.payments_outlined,
+                    backgroundColor: tr.status == 'DISPUTED'
+                        ? ExmaColors.dangerBg
+                        : ExmaColors.pastel,
+                    iconColor: tr.status == 'DISPUTED'
+                        ? ExmaColors.dangerInk
+                        : ExmaColors.olive,
                   ),
                   title: Text(
                     'Khoản ${tr.fromDisplayName} trả ${tr.toDisplayName}',
@@ -178,7 +176,7 @@ class SettlementDetailScreen extends ConsumerWidget {
                         '${formatVnd(tr.amountVnd)} ›',
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           color: tr.status == 'DISPUTED'
                               ? ExmaColors.dangerInk
                               : ExmaColors.olive,

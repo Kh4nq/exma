@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../../app/theme.dart';
 import '../../../core/domain/bill_splitter.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
 import '../../auth/application/auth_controller.dart';
@@ -341,93 +342,104 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                key: const Key('item-name'),
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Tên món'),
-                onChanged: (v) {
-                  revision++;
-                  suggestion = null;
-                  suggestionMessage = null;
-                  suggesting = false;
-                  if (!manualCategory) {
-                    try {
-                      category = ItemCategory.fromJson(
-                        ref
-                            .read(categoryClassifierProvider)
-                            .classify(v)
-                            .categoryCode,
-                      );
-                    } catch (_) {
-                      category = ItemCategory.uncategorized;
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('item-name'),
+                  controller: name,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Tên món'),
+                  onChanged: (v) {
+                    revision++;
+                    suggestion = null;
+                    suggestionMessage = null;
+                    suggesting = false;
+                    if (!manualCategory) {
+                      try {
+                        category = ItemCategory.fromJson(
+                          ref
+                              .read(categoryClassifierProvider)
+                              .classify(v)
+                              .categoryCode,
+                        );
+                      } catch (_) {
+                        category = ItemCategory.uncategorized;
+                      }
                     }
-                  }
-                  setState(() {});
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('item-price'),
-                controller: price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(signed: true),
-                decoration: InputDecoration(
-                  labelText: 'Đơn giá (VND nguyên)',
-                  helperText: parsedPrice != null
-                      ? 'Hiển thị: ${formatVnd(parsedPrice)}'
-                      : null,
+                    setState(() {});
+                  },
                 ),
-                onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 12),
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('item-price'),
+                  controller: price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(signed: true),
+                  decoration: exmaEmbeddedDecoration(
+                    labelText: 'Đơn giá (VND nguyên)',
+                    helperText: parsedPrice != null
+                        ? 'Hiển thị: ${formatVnd(parsedPrice)}'
+                        : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
               Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      key: const Key('item-quantity'),
-                      controller: quantity,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+                    child: ExmaFieldCard(
+                      child: TextField(
+                        key: const Key('item-quantity'),
+                        controller: quantity,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration:
+                            exmaEmbeddedDecoration(labelText: 'Số lượng'),
+                        onChanged: (_) => setState(() {}),
                       ),
-                      decoration: const InputDecoration(labelText: 'Số lượng'),
-                      onChanged: (_) => setState(() {}),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: TextField(
-                      key: const Key('item-unit'),
-                      controller: unit,
-                      decoration: const InputDecoration(labelText: 'Đơn vị'),
-                      onChanged: (_) => setState(() {}),
+                    child: ExmaFieldCard(
+                      child: TextField(
+                        key: const Key('item-unit'),
+                        controller: unit,
+                        decoration: exmaEmbeddedDecoration(labelText: 'Đơn vị'),
+                        onChanged: (_) => setState(() {}),
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<ItemCategory>(
-                key: ValueKey(category),
-                initialValue: category,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Phân loại'),
-                items: [
-                  for (final c in ItemCategory.values)
-                    DropdownMenuItem(value: c, child: Text(categoryLabel(c))),
-                ],
-                onChanged: (v) => setState(() {
-                  manualCategory = true;
-                  category = v!;
-                }),
+              ExmaFieldCard(
+                child: DropdownButtonFormField<ItemCategory>(
+                  key: ValueKey(category),
+                  initialValue: category,
+                  isExpanded: true,
+                  decoration: exmaEmbeddedDecoration(labelText: 'Phân loại'),
+                  items: [
+                    for (final c in ItemCategory.values)
+                      DropdownMenuItem(value: c, child: Text(categoryLabel(c))),
+                  ],
+                  onChanged: (v) => setState(() {
+                    manualCategory = true;
+                    category = v!;
+                  }),
+                ),
               ),
               if (item == null && (attempted || _hasInvalidMathInput))
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: Text(
                     'Tên và đơn vị không được rỗng; giá phải nguyên không âm; số lượng dương tối đa 4 số lẻ và thành tiền phải nguyên VND.',
-                    style: TextStyle(color: Colors.red),
+                    style: TextStyle(color: ExmaColors.dangerInk),
                   ),
                 ),
-              if (item != null) amountRow('Thành tiền', item.lineTotalVnd),
+              if (item != null)
+                ExmaCalloutCard(
+                  child: amountRow('Thành tiền', item.lineTotalVnd),
+                ),
               const Divider(),
               Row(
                 children: [

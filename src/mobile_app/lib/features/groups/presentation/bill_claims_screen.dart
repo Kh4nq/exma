@@ -10,7 +10,6 @@ import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
 import 'claim_submission_screen.dart';
-import 'group_ui_helpers.dart';
 
 /// `/bills/:id/claims` screen covering:
 /// - `UI-42` / `UI-43` (Owner opens/closes claim collection on a `GROUP` `DRAFT`)
@@ -259,9 +258,14 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
 
     return ctxAsync.when(
       skipLoadingOnRefresh: true,
-      loading: () => Scaffold(
-        appBar: AppBar(title: const Text('Khai phần')),
-        body: const Center(child: CircularProgressIndicator()),
+      loading: () => const BillPage(
+        title: 'Khai phần',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
       error: (e, _) => BillPage(
         title: 'Khai phần',
@@ -415,13 +419,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                 Card(
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
-                    leading: const CircleAvatar(
-                      backgroundColor: ExmaColors.pastel,
-                      child: Icon(
-                        Icons.receipt_long_outlined,
-                        color: ExmaColors.olive,
-                      ),
-                    ),
+                    leading: const ExmaBadgeIcon(Icons.receipt_long_outlined),
                     title: const Text(
                       'Người được yêu cầu',
                       style: TextStyle(fontWeight: FontWeight.w700),
@@ -431,38 +429,15 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                           ? 'Chưa có thành viên khác trong nhóm'
                           : '${otherMembers.map((m) => m.displayName).join(', ')} · Thành viên nhóm',
                     ),
-                    trailing: Text(
-                      '${otherMembers.length} người',
-                      style: const TextStyle(
-                        color: ExmaColors.olive,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    trailing: ExmaPillBadge('${otherMembers.length} người'),
                   ),
                 ),
-                Container(
-                  margin: const EdgeInsets.only(top: 8),
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: ExmaColors.pastel,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Sau khi gửi',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Thành viên chọn món mình dùng. $ownerName duyệt trước khi chốt hóa đơn.',
-                        style: const TextStyle(color: ExmaColors.pastelInk),
-                      ),
-                    ],
+                ExmaCalloutCard(
+                  title: 'Sau khi gửi',
+                  accentBar: true,
+                  child: Text(
+                    'Thành viên chọn món mình dùng. $ownerName duyệt trước khi chốt hóa đơn.',
+                    style: const TextStyle(color: ExmaColors.pastelInk),
                   ),
                 ),
                 if (bill.items.isEmpty) ...[
@@ -639,10 +614,10 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                 ),
               ],
               if (_rejectMode && activePending != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Card(
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     side: const BorderSide(color: ExmaColors.olive, width: 1.5),
                   ),
                   child: Padding(
@@ -654,15 +629,17 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                           'Đề nghị của ${activePending.memberName}: ${_describeItems(bill, activePending)}',
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          key: const Key('reject-proposal-reason'),
-                          controller: _rejectReasonCtrl,
-                          autofocus: true,
-                          maxLines: 2,
-                          decoration: const InputDecoration(
-                            labelText: 'Lý do yêu cầu chọn lại',
-                            hintText: 'Vui lòng kiểm tra lại phần món đã chọn.',
+                        const SizedBox(height: 8),
+                        ExmaFieldCard(
+                          child: TextField(
+                            key: const Key('reject-proposal-reason'),
+                            controller: _rejectReasonCtrl,
+                            autofocus: true,
+                            maxLines: 2,
+                            decoration: exmaEmbeddedDecoration(
+                              labelText: 'Lý do yêu cầu chọn lại',
+                              hintText: 'Vui lòng kiểm tra lại phần món đã chọn.',
+                            ),
                           ),
                         ),
                       ],
@@ -673,15 +650,11 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
               if (cr.isOpen &&
                   pendingSubs.isEmpty &&
                   bill.status == BillStatus.draft) ...[
-                const SizedBox(height: 10),
-                Container(
-                  key: const Key('claims-open-before-confirm-banner'),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: ExmaColors.pastel,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Row(
+                const SizedBox(height: 6),
+                const ExmaCalloutCard(
+                  accentBar: true,
+                  child: Row(
+                    key: Key('claims-open-before-confirm-banner'),
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(
@@ -701,15 +674,12 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                 ),
               ],
               if (unallocatedItems.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  key: const Key('claims-unallocated-warning'),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDECEA),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                const SizedBox(height: 6),
+                ExmaCalloutCard(
+                  backgroundColor: ExmaColors.dangerBg,
+                  borderColor: const Color(0xFFF3C8C2),
                   child: Row(
+                    key: const Key('claims-unallocated-warning'),
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Icon(
@@ -784,7 +754,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                   return Card(
                     key: Key('claim-member-row-${m.userId}'),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(20),
                       side: BorderSide(
                         color: isSelected ? ExmaColors.olive : ExmaColors.border,
                         width: isSelected ? 2 : 1,
@@ -798,13 +768,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                                 _rejectMode = false;
                               })
                           : null,
-                      leading: const CircleAvatar(
-                        backgroundColor: ExmaColors.pastel,
-                        child: Icon(
-                          Icons.person_outline_rounded,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
+                      leading: ExmaAvatar(m.displayName),
                       title: Text(
                         m.displayName,
                         maxLines: 1,
@@ -818,17 +782,14 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                       ),
                       trailing: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 112),
-                        child: Text(
+                        child: ExmaPillBadge(
                           statusText,
-                          textAlign: TextAlign.end,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: statusText == 'Chờ chọn lại'
-                                ? ExmaColors.dangerInk
-                                : ExmaColors.olive,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          backgroundColor: statusText == 'Chờ chọn lại'
+                              ? ExmaColors.dangerBg
+                              : ExmaColors.pastel,
+                          textColor: statusText == 'Chờ chọn lại'
+                              ? ExmaColors.dangerInk
+                              : ExmaColors.olive,
                         ),
                       ),
                     ),

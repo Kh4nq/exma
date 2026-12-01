@@ -269,14 +269,13 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                 '${session.displayName ?? profile.displayName} · Chỉ bên trả có khoản nợ hoặc khoản chuyển mở mới xem được.',
               ),
               if (_feedback != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color:
-                        _isError ? const Color(0xFFFDECEA) : ExmaColors.pastel,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                const SizedBox(height: 6),
+                ExmaCalloutCard(
+                  backgroundColor:
+                      _isError ? ExmaColors.dangerBg : ExmaColors.calloutBg,
+                  borderColor: _isError
+                      ? const Color(0xFFF3C8C2)
+                      : ExmaColors.calloutBorder,
                   child: Text(
                     _feedback!,
                     style: TextStyle(
@@ -288,59 +287,57 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
-              TextField(
-                key: const Key('payment-bank-name'),
-                controller: _bankCtrl,
-                enabled: !isStale && !_busy,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Ngân hàng',
-                  hintText: 'Ví dụ: Vietcombank, Techcombank...',
+              const SizedBox(height: 8),
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('payment-bank-name'),
+                  controller: _bankCtrl,
+                  enabled: !isStale && !_busy,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: exmaEmbeddedDecoration(
+                    labelText: 'Ngân hàng',
+                    hintText: 'Ví dụ: Vietcombank, Techcombank...',
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('payment-account-holder'),
-                controller: _holderCtrl,
-                enabled: !isStale && !_busy,
-                textCapitalization: TextCapitalization.characters,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Chủ tài khoản',
-                  hintText: 'NGUYEN VAN AN',
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('payment-account-holder'),
+                  controller: _holderCtrl,
+                  enabled: !isStale && !_busy,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  decoration: exmaEmbeddedDecoration(
+                    labelText: 'Chủ tài khoản',
+                    hintText: 'NGUYEN VAN AN',
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('payment-account-number'),
-                controller: _numberCtrl,
-                enabled: !isStale && !_busy,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Số tài khoản',
-                  hintText: '000000002036',
+              ExmaFieldCard(
+                child: TextField(
+                  key: const Key('payment-account-number'),
+                  controller: _numberCtrl,
+                  enabled: !isStale && !_busy,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  decoration: exmaEmbeddedDecoration(
+                    labelText: 'Số tài khoản',
+                    hintText: '000000002036',
+                  ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
               Card(
                 key: const Key('payment-qr-card'),
                 child: Padding(
-                  padding: const EdgeInsets.all(18),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         children: [
-                          const CircleAvatar(
-                            backgroundColor: ExmaColors.pastel,
-                            child: Icon(
-                              Icons.qr_code_2_rounded,
-                              color: ExmaColors.olive,
-                            ),
-                          ),
+                          const ExmaBadgeIcon(Icons.qr_code_2_rounded),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(

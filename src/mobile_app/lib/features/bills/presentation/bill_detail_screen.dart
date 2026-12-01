@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import '../../../app/theme.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -373,72 +374,129 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         style: const TextStyle(color: Colors.red),
                       ),
                     ),
-                  billCard(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          b.title,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(headerMeta),
-                        amountRow('Tổng hóa đơn', b.totalAmountVnd),
-                        Text(
-                          'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
-                        ),
-                        if (b.scope == BillScopeType.group &&
-                            (b.groupName != null || b.groupId != null)) ...[
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: ActionChip(
-                              key: const Key('detail-open-group-chip'),
-                              avatar: const Icon(
-                                Icons.groups_outlined,
-                                size: 16,
-                              ),
-                              label: Text(b.groupName ?? 'Nhóm'),
-                              onPressed: !session.isGuest && b.groupId != null
-                                  ? () => context.push('/groups/${b.groupId}')
-                                  : null,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              statusLabel(b.status),
-                              style: TextStyle(
-                                color: b.status == BillStatus.cancelled
-                                    ? const Color(0xFF8C2D19)
-                                    : const Color(0xFF4A582C),
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            if (b.status == BillStatus.confirmed &&
-                                b.paymentStatus !=
-                                    BillPaymentStatus.notApplicable)
-                              Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(
-                                  'Thanh toán: ${paymentStatusLabel(b.paymentStatus)}',
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ExmaAvatar(payer, size: 36),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      b.title,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge,
+                                    ),
+                                    Text(headerMeta),
+                                  ],
                                 ),
                               ),
-                            if (b.status == BillStatus.draft &&
-                                b.scope == BillScopeType.group &&
-                                b.claimStatus != BillClaimStatus.none)
-                              Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(claimStatusLabel(b.claimStatus)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ExmaColors.cream,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: ExmaColors.border),
+                            ),
+                            child: Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Tổng hóa đơn',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: ExmaColors.olive,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    formatVnd(b.totalAmountVnd),
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      color: ExmaColors.pastelInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
                               ),
-                          ],
-                        ),
-                      ],
+                              if (b.scope == BillScopeType.group &&
+                                  (b.groupName != null || b.groupId != null))
+                                ActionChip(
+                                  key: const Key('detail-open-group-chip'),
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(
+                                    Icons.groups_outlined,
+                                    size: 16,
+                                    color: ExmaColors.olive,
+                                  ),
+                                  label: Text(b.groupName ?? 'Nhóm'),
+                                  onPressed: !session.isGuest &&
+                                          b.groupId != null
+                                      ? () =>
+                                          context.push('/groups/${b.groupId}')
+                                      : null,
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              ExmaPillBadge(
+                                statusLabel(b.status),
+                                backgroundColor: b.status == BillStatus.cancelled
+                                    ? ExmaColors.dangerBg
+                                    : ExmaColors.pastel,
+                                textColor: b.status == BillStatus.cancelled
+                                    ? ExmaColors.dangerInk
+                                    : ExmaColors.olive,
+                              ),
+                              if (b.status == BillStatus.confirmed &&
+                                  b.paymentStatus !=
+                                      BillPaymentStatus.notApplicable)
+                                ExmaPillBadge(
+                                  'Thanh toán: ${paymentStatusLabel(b.paymentStatus)}',
+                                  backgroundColor: ExmaColors.mintReceiveBg,
+                                  textColor: ExmaColors.olive,
+                                ),
+                              if (b.status == BillStatus.draft &&
+                                  b.scope == BillScopeType.group &&
+                                  b.claimStatus != BillClaimStatus.none)
+                                ExmaPillBadge(claimStatusLabel(b.claimStatus)),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   if (b.status == BillStatus.draft && isOwnerOnline) ...[
@@ -454,13 +512,13 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                       !envelope.isFromStaleCache &&
                       !session.isGuest) ...[
                     const SizedBox(height: 8),
-                    FilledButton.tonalIcon(
+                    ExmaSecondaryPillButton(
                       key: const Key('open-bill-claims-button'),
                       onPressed: _busy
                           ? null
                           : () => context.push('/bills/${b.id}/claims'),
                       icon: const Icon(Icons.playlist_add_check_outlined),
-                      label: Text(
+                      child: Text(
                         isOwner
                             ? 'Quản lý khai phần nhóm'
                             : 'Khai phần sử dụng',
@@ -477,13 +535,15 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                     ),
                   ],
                   if (b.status == BillStatus.trashed && isOwnerOnline) ...[
-                    const ListTile(
-                      leading: Icon(Icons.delete_outline),
-                      title: Text('Bản nháp đang ở thùng rác'),
-                      subtitle: Text(
+                    ExmaCalloutCard(
+                      title: 'Bản nháp đang ở thùng rác',
+                      accentBar: true,
+                      child: const Text(
                         'Bạn có thể khôi phục để tiếp tục chỉnh sửa hoặc xác nhận.',
+                        style: TextStyle(color: ExmaColors.pastelInk),
                       ),
                     ),
+                    const SizedBox(height: 4),
                     FilledButton.icon(
                       key: const Key('restore-draft-button'),
                       onPressed: _busy
@@ -497,25 +557,56 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                     ),
                   ],
                   if (b.status == BillStatus.confirmed) ...[
-                    const ListTile(
-                      leading: Icon(Icons.lock_outline),
-                      title: Text('Đã khóa chỉnh sửa tài chính'),
-                      subtitle: Text('Hóa đơn đã xác nhận được giữ nguyên.'),
+                    ExmaCalloutCard(
+                      accentBar: true,
+                      child: const Row(
+                        children: [
+                          ExmaBadgeIcon(
+                            Icons.lock_outline_rounded,
+                            backgroundColor: Colors.white,
+                            size: 36,
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Đã khóa chỉnh sửa tài chính',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: ExmaColors.pastelInk,
+                                  ),
+                                ),
+                                Text(
+                                  'Hóa đơn đã xác nhận được giữ nguyên.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: ExmaColors.mutedInk,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     if (!session.isGuest &&
                         b.activeSettlementBatchId != null &&
                         b.activeSettlementBatchId!.isNotEmpty) ...[
-                      FilledButton.tonalIcon(
+                      const SizedBox(height: 4),
+                      ExmaSecondaryPillButton(
                         key: const Key('detail-open-settlement-batch'),
                         onPressed: () => context.push(
                           '/settlements/${b.activeSettlementBatchId}',
                         ),
                         icon: const Icon(Icons.receipt_outlined),
-                        label: const Text('Xem đợt tất toán đang mở'),
+                        child: const Text('Xem đợt tất toán đang mở'),
                       ),
                       const SizedBox(height: 8),
                     ] else if (!session.isGuest && hasOpenDebt) ...[
-                      FilledButton.tonalIcon(
+                      const SizedBox(height: 4),
+                      ExmaSecondaryPillButton(
                         key: const Key('detail-settle-cta'),
                         onPressed: () {
                           if (b.scope == BillScopeType.group &&
@@ -531,7 +622,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         icon: const Icon(
                           Icons.account_balance_wallet_outlined,
                         ),
-                        label: Text(
+                        child: Text(
                           b.scope == BillScopeType.group &&
                                   b.groupId != null &&
                                   isOwner
@@ -561,16 +652,21 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                       ),
                   ],
                   if (b.status == BillStatus.cancelled)
-                    billCard(
-                      Column(
+                    ExmaCalloutCard(
+                      title: 'Thông tin hủy hóa đơn',
+                      backgroundColor: ExmaColors.dangerBg,
+                      borderColor: const Color(0xFFF3C8C2),
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Thông tin hủy hóa đơn',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                          Text(
+                            'Lý do: ${b.cancelReason ?? 'Không có'}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: ExmaColors.dangerInk,
+                            ),
                           ),
-                          const SizedBox(height: 6),
-                          Text('Lý do: ${b.cancelReason ?? 'Không có'}'),
+                          const SizedBox(height: 4),
                           Text(
                             'Người hủy: ${names[b.cancelledBy] ?? b.cancelledBy ?? 'Chủ hóa đơn'}',
                           ),
@@ -585,28 +681,65 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         ],
                       ),
                     ),
+                  const ExmaSectionLabel('CHI TIẾT CÁC MÓN'),
                   for (final i in b.items)
                     billCard(
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            i.name,
-                            style: Theme.of(context).textTheme.titleMedium,
+                          Row(
+                            children: [
+                              const ExmaBadgeIcon(
+                                Icons.restaurant_outlined,
+                                size: 38,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      i.name,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                    ),
+                                    Text(
+                                      '${i.quantity} ${i.unit} × ${formatVnd(i.unitPriceVnd)} • ${categoryLabel(i.categoryCode)}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                formatVnd(i.lineTotalVnd),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: ExmaColors.olive,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            '${i.quantity} ${i.unit} × ${formatVnd(i.unitPriceVnd)} • ${categoryLabel(i.categoryCode)}',
-                          ),
-                          amountRow('Thành tiền', i.lineTotalVnd),
-                          for (final a in i.allocations)
-                            amountRow(a.displayName, a.shareAmountVnd),
+                          if (i.allocations.isNotEmpty) ...[
+                            const Divider(height: 16),
+                            for (final a in i.allocations)
+                              amountRow(a.displayName, a.shareAmountVnd),
+                          ],
                         ],
                       ),
                     ),
                   billCard(
                     Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text('Phần sử dụng'),
+                        const Text(
+                          'Phần sử dụng',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
                         for (final p in b.participantSummaries)
                           amountRow(p.displayName, p.consumedVnd),
                       ],
@@ -618,8 +751,9 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                       children: [
                         const Text(
                           'Nghĩa vụ phát sinh',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
+                        const SizedBox(height: 4),
                         if (b.obligations.isEmpty)
                           const Text('Không phát sinh nợ'),
                         for (final o in b.obligations)

@@ -6,7 +6,6 @@ import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/search_stats_providers.dart';
-import 'search_stats_ui.dart';
 
 /// `/stats` screen (`UI-39`, `UI-77`): monthly consumed-share statistics by
 /// `purchase_date` (`by_category` + `source_bills`, excluding `CANCELLED` bills
@@ -116,17 +115,21 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
 
     return statsAsync.when(
       skipLoadingOnRefresh: true,
-      loading: () => Scaffold(
-        appBar: buildSearchStatsAppBar(
-          context,
-          title: 'Chi tiêu tháng $monthLabel',
-          fallbackRoute: homeRoute,
-        ),
-        body: const Center(child: CircularProgressIndicator()),
-      ),
-      error: (e, _) => SearchStatsPage(
+      loading: () => BillPage(
         title: 'Chi tiêu tháng $monthLabel',
         fallbackRoute: homeRoute,
+        fallbackBackKey: const Key('search-stats-fallback-back'),
+        children: const [
+          Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      ),
+      error: (e, _) => BillPage(
+        title: 'Chi tiêu tháng $monthLabel',
+        fallbackRoute: homeRoute,
+        fallbackBackKey: const Key('search-stats-fallback-back'),
         onRefresh: () async {
           final _ =
               await ref.refresh(monthlyStatsProvider(selectedMonth).future);
@@ -172,9 +175,10 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
         final periodEndText =
             formatDateVi(stats.periodEnd ?? '$selectedMonth-30');
 
-        return SearchStatsPage(
+        return BillPage(
           title: 'Chi tiêu tháng $monthLabel',
           fallbackRoute: homeRoute,
+          fallbackBackKey: const Key('search-stats-fallback-back'),
           onRefresh: () async {
             final _ =
                 await ref.refresh(monthlyStatsProvider(selectedMonth).future);
@@ -199,25 +203,13 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                 key: const Key('change-stats-month'),
                 contentPadding: const EdgeInsets.all(16),
                 onTap: () => _pickMonth(context, selectedMonth),
-                leading: const CircleAvatar(
-                  backgroundColor: ExmaColors.pastel,
-                  child: Icon(
-                    Icons.calendar_month_outlined,
-                    color: ExmaColors.olive,
-                  ),
-                ),
+                leading: const ExmaBadgeIcon(Icons.calendar_month_outlined),
                 title: const Text(
                   'Kỳ thống kê',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(formattedPeriod),
-                trailing: const Text(
-                  'Đổi ›',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: ExmaColors.olive,
-                  ),
-                ),
+                trailing: const ExmaPillBadge('Đổi ›'),
               ),
             ),
             Card(
@@ -247,8 +239,8 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                             child: Text(
                               formatVnd(stats.totalSpentVnd),
                               style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
@@ -263,7 +255,7 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                     Text(
                       'Bạn đã ứng ${formatVnd(stats.totalAdvancedVnd)} · Phần bạn ${formatVnd(stats.totalSpentVnd)}',
                       style: const TextStyle(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: ExmaColors.olive,
                       ),
                     ),
@@ -272,7 +264,7 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
               ),
             ),
             if (stats.byCategory.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const ExmaSectionLabel('THEO PHÂN LOẠI'),
               Text(
                 'Theo phân loại',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -284,7 +276,7 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                   key: Key('stats-category-${cat.categoryCode}'),
                   clipBehavior: Clip.antiAlias,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     side: BorderSide(
                       color: activeCategory?.categoryCode == cat.categoryCode
                           ? ExmaColors.olive
@@ -305,48 +297,61 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                     },
                     child: Padding(
                       padding: const EdgeInsets.all(14),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: ExmaColors.pastel,
-                            child: Icon(
-                              activeCategory?.categoryCode == cat.categoryCode
-                                  ? Icons.filter_alt_rounded
-                                  : Icons.pie_chart_outline_rounded,
-                              size: 20,
-                              color: ExmaColors.olive,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  cat.displayName,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
+                          Row(
+                            children: [
+                              ExmaBadgeIcon(
+                                activeCategory?.categoryCode == cat.categoryCode
+                                    ? Icons.filter_alt_rounded
+                                    : Icons.pie_chart_outline_rounded,
+                                size: 38,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      cat.displayName,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${cat.percentage.toStringAsFixed(1)}% · ${cat.itemCount} dòng hàng',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 118),
+                                child: Text(
+                                  formatVnd(cat.spentVnd),
+                                  textAlign: TextAlign.end,
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
+                                    color: ExmaColors.olive,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${cat.percentage.toStringAsFixed(1)}% · ${cat.itemCount} dòng hàng',
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 12),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 118),
-                            child: Text(
-                              formatVnd(cat.spentVnd),
-                              textAlign: TextAlign.end,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: ExmaColors.olive,
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: (cat.percentage / 100).clamp(0.04, 1.0),
+                              minHeight: 5,
+                              backgroundColor: ExmaColors.mutedBg,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                ExmaColors.olive,
                               ),
                             ),
                           ),
@@ -394,16 +399,11 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                     padding: const EdgeInsets.all(14),
                     child: Row(
                       children: [
-                        const CircleAvatar(
-                          radius: 18,
-                          backgroundColor: ExmaColors.pastel,
-                          child: Icon(
-                            Icons.receipt_long_outlined,
-                            size: 20,
-                            color: ExmaColors.olive,
-                          ),
+                        const ExmaBadgeIcon(
+                          Icons.receipt_long_outlined,
+                          size: 38,
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,7 +434,7 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                             'Phần bạn ${formatVnd(sb.userConsumedVnd)} ›',
                             textAlign: TextAlign.end,
                             style: const TextStyle(
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                               color: ExmaColors.olive,
                             ),
                           ),

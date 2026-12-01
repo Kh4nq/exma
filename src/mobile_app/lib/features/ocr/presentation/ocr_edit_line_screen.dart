@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/theme.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../domain/ocr_contracts.dart';
@@ -67,13 +68,12 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
       TextInputType? keyboard,
       String? helperText,
     }) =>
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+        ExmaFieldCard(
           child: TextField(
             key: Key(key),
             controller: controller,
             keyboardType: keyboard,
-            decoration: InputDecoration(
+            decoration: exmaEmbeddedDecoration(
               labelText: label,
               helperText: helperText,
             ),
@@ -84,8 +84,14 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
     return BillPage(
       title: 'Sửa dòng OCR',
       children: [
-        Text('Đối chiếu với ảnh gốc: ${widget.item.rawLine}'),
-        const SizedBox(height: 16),
+        ExmaCalloutCard(
+          accentBar: true,
+          child: Text(
+            'Đối chiếu với ảnh gốc: ${widget.item.rawLine}',
+            style: const TextStyle(color: ExmaColors.pastelInk),
+          ),
+        ),
+        const SizedBox(height: 6),
         field('ocr-name', 'Tên món', name),
         field(
           'ocr-price',
@@ -102,27 +108,29 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
           keyboard: const TextInputType.numberWithOptions(decimal: true),
         ),
         field('ocr-unit', 'Đơn vị', unit),
-        DropdownButtonFormField<ItemCategory>(
-          initialValue: category,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Phân loại'),
-          items: [
-            for (final c in ItemCategory.values)
-              DropdownMenuItem(value: c, child: Text(categoryLabel(c))),
-          ],
-          onChanged: (v) => setState(() => category = v!),
+        ExmaFieldCard(
+          child: DropdownButtonFormField<ItemCategory>(
+            initialValue: category,
+            isExpanded: true,
+            decoration: exmaEmbeddedDecoration(labelText: 'Phân loại'),
+            items: [
+              for (final c in ItemCategory.values)
+                DropdownMenuItem(value: c, child: Text(categoryLabel(c))),
+            ],
+            onChanged: (v) => setState(() => category = v!),
+          ),
         ),
         if (item == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 14),
             child: Text(
               'Cần kiểm tra: điền đủ tên, đơn vị, giá nguyên không âm và số lượng dương tối đa 4 số lẻ. Thành tiền phải nguyên VND.',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: ExmaColors.dangerInk),
             ),
           ),
         if (item != null)
-          billCard(
-            Column(
+          ExmaCalloutCard(
+            child: Column(
               children: [
                 Text(
                   '${item.quantity} × ${formatVnd(item.unitPriceVnd)} = ${formatVnd(item.lineTotalVnd)}',
