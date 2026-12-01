@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../data/mock_group_repository.dart';
@@ -42,12 +43,57 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
     currentUserId: session.userId ?? '01930000-0000-7000-8000-000000000001',
     currentDisplayName: session.displayName ?? 'An',
   );
+
+  BillRepository? maybeBillRepo;
+  try {
+    maybeBillRepo = ref.read(billRepositoryProvider);
+  } catch (_) {
+    maybeBillRepo = null;
+  }
+
+  if (maybeBillRepo is MockBillRepository) {
+    final billRepo = maybeBillRepo;
+    for (final g in repo.currentGroups) {
+      billRepo.knownGroupNames[g.id] = g.name;
+      for (final m in g.members) {
+        if (m.displayName.trim().isNotEmpty) {
+          billRepo.knownUserNames[m.userId] = m.displayName.trim();
+        }
+      }
+    }
+    billRepo.resolveGroupMemberIds ??= repo.peekGroupMemberIds;
+    repo.onGroupChanged = (g) {
+      billRepo.knownGroupNames[g.id] = g.name;
+      for (final m in g.members) {
+        if (m.displayName.trim().isNotEmpty) {
+          billRepo.knownUserNames[m.userId] = m.displayName.trim();
+        }
+      }
+    };
+    repo.readBillDetail = billRepo.peekBill;
+    repo.onBillSynced = (updated) {
+      billRepo.putSyncedBill(updated);
+      ref.invalidate(unfilteredBillListProvider);
+      ref.invalidate(billListProvider);
+      ref.invalidate(billDetailProvider(updated.id));
+    };
+    void billListener(BillDetail b) => repo.syncFromBillMutation(b);
+    billRepo.addBillChangedListener(billListener);
+    ref.onDispose(() => billRepo.removeBillChangedListener(billListener));
+  }
+
   ref.listen<SessionState>(billSessionProvider, (_, next) {
     if (next.userId != null) {
       repo.currentUserId = next.userId!;
+      if (ref.read(demoModeProvider) && maybeBillRepo is MockBillRepository) {
+        maybeBillRepo.ownerId = next.userId!;
+      }
     }
     if (next.displayName != null && next.displayName!.isNotEmpty) {
       repo.currentDisplayName = next.displayName!;
+      if (next.userId != null && maybeBillRepo is MockBillRepository) {
+        maybeBillRepo.knownUserNames[next.userId!] = next.displayName!;
+      }
     }
   });
   return repo;

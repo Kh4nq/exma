@@ -99,7 +99,8 @@ final selectedStatsMonthProvider = StateProvider<String>((ref) {
   // else current month (or 2026-11 in demo).
   final demo = ref.watch(demoModeProvider);
   if (demo) return '2026-11';
-  final bills = ref.watch(searchStatsVaultBillsProvider).valueOrNull?.data;
+  final bills = ref.watch(searchStatsVaultBillsProvider).valueOrNull?.data ??
+      ref.watch(unfilteredBillListProvider).valueOrNull?.data;
   if (bills != null && bills.isNotEmpty) {
     final confirmed = bills
         .where((b) => b.status == BillStatus.confirmed)

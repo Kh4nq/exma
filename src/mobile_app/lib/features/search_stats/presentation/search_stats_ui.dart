@@ -2,16 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
-
-/// Formats an ISO `YYYY-MM-DD` date string into Vietnamese `dd/MM/yyyy` for display,
-/// leaving non-ISO strings untouched.
-String formatDateVi(String raw) {
-  final s = raw.trim();
-  if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) {
-    return '${s.substring(8, 10)}/${s.substring(5, 7)}/${s.substring(0, 4)}';
-  }
-  return raw;
-}
+export '../../bills/presentation/bill_widgets.dart' show formatDateVi;
 
 /// Returns a clean user-facing Vietnamese error message without raw API error codes.
 String friendlySearchStatsError(Object error, {required String fallback}) {

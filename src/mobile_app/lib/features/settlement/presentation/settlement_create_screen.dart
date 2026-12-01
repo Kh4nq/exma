@@ -58,6 +58,7 @@ class _SettlementCreateScreenState
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(settlementAllBillsProvider);
   }
 

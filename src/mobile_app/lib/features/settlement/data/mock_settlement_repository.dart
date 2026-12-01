@@ -59,11 +59,27 @@ class MockSettlementRepository
   final Map<String, List<int>> _qrBytesByUser = {};
   final Map<String, String> _customNames = {};
   final Map<String, SettlementBatchDto> _idempotentReplays = {};
+  String? Function(String groupId)? resolveGroupOwnerId;
   void Function(
     String billId,
     String paymentStatus,
     String? activeBatchId,
   )? onBillSettlementChanged;
+  void Function(
+    String billId, {
+    required List<
+            ({
+              String obligationId,
+              String debtorId,
+              int paidSettledVnd,
+              int nettedSettledVnd,
+              int remainingAmountVnd,
+              String status,
+            })>
+        obligations,
+    String? activeBatchId,
+    String? pendingTransferId,
+  })? onBillLedgerSynced;
   int _seq = 1;
 
   MockSettlementRepository({
@@ -166,9 +182,40 @@ class MockSettlementRepository
     }
   }
 
+  String _effectiveGroupOwner(String? groupId) =>
+      (groupId != null && resolveGroupOwnerId != null
+          ? resolveGroupOwnerId!(groupId)
+          : null) ??
+      groupOwnerId;
+
+  Set<String> _billIdsForTransfer(String transferId) {
+    final allocMap = _transferAllocations[transferId] ?? const {};
+    final ids = <String>{};
+    for (final obId in allocMap.keys) {
+      final ob = _obligations.where((o) => o.id == obId).firstOrNull;
+      if (ob != null) ids.add(ob.billId);
+    }
+    return ids;
+  }
+
+  String? _pendingTransferForBill(String billId, Set<String> billObligationIds) {
+    for (final batch in _batches.values) {
+      if (batch.status != 'ISSUED') continue;
+      for (final tr in batch.transfers) {
+        if (tr.status != 'PENDING_CONFIRMATION') continue;
+        final alloc = _transferAllocations[tr.id] ?? const {};
+        if (alloc.keys.any(billObligationIds.contains)) {
+          return tr.id;
+        }
+      }
+    }
+    return null;
+  }
+
   void _notifyAffectedBills(Iterable<String> billIds) {
     final cb = onBillSettlementChanged;
-    if (cb == null) return;
+    final syncCb = onBillLedgerSynced;
+    if (cb == null && syncCb == null) return;
     for (final billId in billIds.toSet()) {
       final rows = _obligations
           .where((o) => o.billId == billId && o.status != 'VOIDED')
@@ -189,7 +236,26 @@ class MockSettlementRepository
           : anyProgress
               ? 'IN_PROGRESS'
               : 'UNPAID';
-      cb(billId, paymentStatus, activeBatchId);
+      cb?.call(billId, paymentStatus, activeBatchId);
+      if (syncCb != null) {
+        final obIds = rows.map((r) => r.id).toSet();
+        syncCb(
+          billId,
+          obligations: [
+            for (final r in rows)
+              (
+                obligationId: r.id,
+                debtorId: r.debtorId,
+                paidSettledVnd: r.paidSettledVnd,
+                nettedSettledVnd: r.nettedSettledVnd,
+                remainingAmountVnd: r.remainingAmountVnd,
+                status: r.status,
+              ),
+          ],
+          activeBatchId: activeBatchId,
+          pendingTransferId: _pendingTransferForBill(billId, obIds),
+        );
+      }
     }
   }
 
@@ -435,8 +501,8 @@ class MockSettlementRepository
     );
     final (transfers, _, netted, gross) = _computePlan(rows);
     final transferTotal = transfers.fold<int>(0, (s, t) => s + t.amountVnd);
-    final canRole =
-        scope.toUpperCase() != 'GROUP' || currentUserId == groupOwnerId;
+    final canRole = scope.toUpperCase() != 'GROUP' ||
+        currentUserId == _effectiveGroupOwner(groupId);
     final billCount = rows.map((r) => r.billId).toSet().length;
 
     return SettlementPreviewDto(
@@ -471,7 +537,8 @@ class MockSettlementRepository
         _idempotentReplays.containsKey(replayKey)) {
       return _idempotentReplays[replayKey]!;
     }
-    if (scope.toUpperCase() == 'GROUP' && currentUserId != groupOwnerId) {
+    if (scope.toUpperCase() == 'GROUP' &&
+        currentUserId != _effectiveGroupOwner(groupId)) {
       throw const ApiError(
         statusCode: 403,
         code: 'FORBIDDEN',
@@ -729,6 +796,7 @@ class MockSettlementRepository
     if (idempotencyKey.isNotEmpty) {
       _idempotentReplays['report:$transferId:$idempotencyKey'] = nextBatch;
     }
+    _notifyAffectedBills(_billIdsForTransfer(t.id));
     return nextBatch;
   }
 
@@ -801,6 +869,7 @@ class MockSettlementRepository
     if (idempotencyKey.isNotEmpty) {
       _idempotentReplays['dispute:$transferId:$idempotencyKey'] = nextBatch;
     }
+    _notifyAffectedBills(_billIdsForTransfer(t.id));
     return nextBatch;
   }
 

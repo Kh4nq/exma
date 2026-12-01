@@ -5,8 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
+import '../../groups/application/group_providers.dart';
 import '../data/mock_settlement_repository.dart';
 import '../data/remote_settlement_repository.dart';
 import '../domain/settlement_models.dart';
@@ -76,8 +78,76 @@ final qrImagePickerProvider = Provider<QrImagePicker>(
   (ref) => const GalleryQrImagePicker(),
 );
 
-final _mockSettlementSingletonProvider = Provider<MockSettlementRepository>((ref) {
-  final repo = MockSettlementRepository();
+final Provider<MockSettlementRepository> _mockSettlementSingletonProvider =
+    Provider<MockSettlementRepository>((ref) {
+  final session = ref.read(billSessionProvider);
+  final repo = MockSettlementRepository(
+    currentUserId: session.userId ?? '01930000-0000-7000-8000-000000000001',
+  );
+  if (session.userId != null && session.displayName != null) {
+    repo.registerUserDisplayName(session.userId!, session.displayName!);
+  }
+  repo.resolveGroupOwnerId = (groupId) {
+    try {
+      return ref.read(mockGroupSingletonProvider).peekGroupOwnerId(groupId);
+    } catch (_) {
+      return null;
+    }
+  };
+
+  BillRepository? maybeBillRepo;
+  try {
+    maybeBillRepo = ref.read(billRepositoryProvider);
+  } catch (_) {
+    maybeBillRepo = null;
+  }
+
+  if (maybeBillRepo is MockBillRepository) {
+    final billRepo = maybeBillRepo;
+    // Catch-up initial sync in case bills were confirmed or cancelled before
+    // any settlement screen was visited in this session.
+    for (final bill in billRepo.currentBills) {
+      if (bill.status == BillStatus.cancelled) {
+        repo.syncCancelledBill(bill.id);
+      } else if (bill.status == BillStatus.confirmed) {
+        repo.syncConfirmedBill(bill);
+      }
+    }
+
+    void billListener(BillDetail bill) {
+      if (bill.status == BillStatus.confirmed) {
+        repo.syncConfirmedBill(bill);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(debtsSummaryProvider);
+      } else if (bill.status == BillStatus.cancelled) {
+        repo.syncCancelledBill(bill.id);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(debtsSummaryProvider);
+      }
+    }
+
+    billRepo.addBillChangedListener(billListener);
+    ref.onDispose(() => billRepo.removeBillChangedListener(billListener));
+
+    repo.onBillLedgerSynced = (
+      billId, {
+      required obligations,
+      activeBatchId,
+      pendingTransferId,
+    }) {
+      billRepo.syncObligationsFromLedger(
+        billId,
+        obligations: obligations,
+        activeSettlementBatchId: activeBatchId,
+        pendingTransferId: pendingTransferId,
+      );
+      ref.invalidate(unfilteredBillListProvider);
+      ref.invalidate(billListProvider);
+      ref.invalidate(settlementAllBillsProvider);
+      ref.invalidate(billDetailProvider(billId));
+    };
+  }
+
   ref.listen<SessionState>(billSessionProvider, (_, next) {
     if (next.userId != null) repo.currentUserId = next.userId!;
     if (next.userId != null && next.displayName != null) {
@@ -87,7 +157,8 @@ final _mockSettlementSingletonProvider = Provider<MockSettlementRepository>((ref
   return repo;
 });
 
-final mockSettlementSingletonProvider = _mockSettlementSingletonProvider;
+final Provider<MockSettlementRepository> mockSettlementSingletonProvider =
+    _mockSettlementSingletonProvider;
 
 final remoteSettlementRepositoryProvider =
     Provider<RemoteSettlementRepository>((ref) {
@@ -109,7 +180,8 @@ final remotePaymentProfileRepositoryProvider =
   );
 });
 
-final settlementRepositoryProvider = Provider<SettlementRepository>((ref) {
+final Provider<SettlementRepository> settlementRepositoryProvider =
+    Provider<SettlementRepository>((ref) {
   final demo = ref.watch(demoModeProvider);
   final session = ref.watch(billSessionProvider);
   if (!demo && session.mode == AppMode.authenticated) {
@@ -199,15 +271,5 @@ final myPaymentProfileProvider =
 /// never corrupt payment status counts or strip source bill titles/summaries.
 final settlementAllBillsProvider =
     FutureProvider.autoDispose<DataEnvelope<List<BillSummaryDto>>>((ref) async {
-  final session = ref.watch(billSessionProvider);
-  final demo = ref.watch(demoModeProvider);
-  if (!demo && session.mode == AppMode.unauthenticated) {
-    return DataEnvelope(
-      data: const <BillSummaryDto>[],
-      fetchedAt: DateTime.now().toUtc(),
-    );
-  }
-  return ref
-      .watch(billRepositoryProvider)
-      .listBills(const BillFilterQuery(view: 'VAULT', limit: 100));
+  return ref.watch(unfilteredBillListProvider.future);
 });

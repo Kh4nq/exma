@@ -27,6 +27,7 @@ class MockBillRepository implements BillRepository {
     BillFixtures.groupId: 'Nhà chung',
   };
   final Map<String, String> _pendingTransferByBillId = {};
+  final List<void Function(BillDetail bill)> _billChangedListeners = [];
   Set<String>? Function(String groupId)? resolveGroupMemberIds;
   void Function(BillDetail bill)? onBillChanged;
 
@@ -46,6 +47,100 @@ class MockBillRepository implements BillRepository {
 
   List<BillDetail> get currentBills => List.unmodifiable(_bills.values);
   BillDetail? peekBill(String billId) => _bills[billId];
+
+  void addBillChangedListener(void Function(BillDetail bill) listener) {
+    if (!_billChangedListeners.contains(listener)) {
+      _billChangedListeners.add(listener);
+    }
+  }
+
+  void removeBillChangedListener(void Function(BillDetail bill) listener) {
+    _billChangedListeners.remove(listener);
+  }
+
+  /// Stores a [BillDetail] already computed by cross-feature demo sync (e.g.
+  /// approved group claim proposals or closed claim collection).
+  void putSyncedBill(BillDetail bill) {
+    _bills[bill.id] = bill;
+  }
+
+  /// Idempotently synchronizes full obligation ledger rows, active settlement
+  /// batch lock (`2a`), and pending transfer lock (`2b`) onto [billId].
+  BillDetail? syncObligationsFromLedger(
+    String billId, {
+    required List<
+            ({
+              String obligationId,
+              String debtorId,
+              int paidSettledVnd,
+              int nettedSettledVnd,
+              int remainingAmountVnd,
+              String status,
+            })>
+        obligations,
+    String? activeSettlementBatchId,
+    String? pendingTransferId,
+  }) {
+    final b = _bills[billId];
+    if (b == null) return null;
+
+    if (pendingTransferId == null) {
+      _pendingTransferByBillId.remove(billId);
+    } else {
+      _pendingTransferByBillId[billId] = pendingTransferId;
+    }
+
+    final byId = {for (final o in obligations) o.obligationId: o};
+    final byDebtor = {for (final o in obligations) o.debtorId: o};
+    final nextObligations = <Map<String, dynamic>>[];
+
+    for (final o in b.obligations) {
+      final snap = byId[o.id] ?? byDebtor[o.debtorId];
+      if (snap == null || o.status == ObligationStatus.voided) {
+        nextObligations.add(o.toJson());
+        continue;
+      }
+      nextObligations.add({
+        ...o.toJson(),
+        'paid_settled_vnd': snap.paidSettledVnd,
+        'netted_settled_vnd': snap.nettedSettledVnd,
+        'remaining_amount_vnd': snap.remainingAmountVnd,
+        'status': snap.status,
+        'version': o.version + 1,
+      });
+    }
+
+    BillPaymentStatus resolvedPayment = b.paymentStatus;
+    if (b.obligations.isNotEmpty) {
+      final allSettled =
+          nextObligations.every((o) => (o['remaining_amount_vnd'] as int) <= 0);
+      final anyProgress = activeSettlementBatchId != null ||
+          pendingTransferId != null ||
+          nextObligations.any(
+            (o) =>
+                (o['paid_settled_vnd'] as int) > 0 ||
+                (o['netted_settled_vnd'] as int) > 0,
+          );
+      resolvedPayment = allSettled
+          ? BillPaymentStatus.paid
+          : (anyProgress
+              ? BillPaymentStatus.inProgress
+              : BillPaymentStatus.unpaid);
+    }
+
+    final json = b.toJson()
+      ..['active_settlement_batch_id'] =
+          resolvedPayment == BillPaymentStatus.paid
+              ? null
+              : activeSettlementBatchId
+      ..['payment_status'] = resolvedPayment.jsonValue
+      ..['obligations'] = nextObligations
+      ..['version'] = b.version + 1;
+
+    final updated = BillDetail.fromJson(json);
+    _bills[billId] = updated;
+    return updated;
+  }
 
   void completeLoading({MockBillState nextState = MockBillState.success}) {
     state = nextState;
@@ -352,6 +447,9 @@ class MockBillRepository implements BillRepository {
     _bills[result.id] = result;
     _replays[replayKey] = (body: body, result: result);
     onBillChanged?.call(result);
+    for (final listener in List.of(_billChangedListeners)) {
+      listener(result);
+    }
     return result;
   }
 

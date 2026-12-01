@@ -55,6 +55,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(settlementAllBillsProvider);
   }
 

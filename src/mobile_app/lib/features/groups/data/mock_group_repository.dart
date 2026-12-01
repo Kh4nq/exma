@@ -24,6 +24,7 @@ class MockGroupRepository implements GroupRepository {
   /// interactive demo mode without altering standalone constructor behavior.
   FutureOr<BillDetail?> Function(String billId)? readBillDetail;
   void Function(BillDetail updatedBill)? onBillSynced;
+  void Function(GroupDetailDto group)? onGroupChanged;
 
   MockGroupRepository({
     this.currentUserId = BillFixtures.an,
@@ -85,6 +86,16 @@ class MockGroupRepository implements GroupRepository {
     'chi@example.com': (BillFixtures.chi, 'Chi'),
     'mai@example.com': (maiId, 'Mai'),
   };
+
+  List<GroupDetailDto> get currentGroups => List.unmodifiable(_groups.values);
+
+  Set<String>? peekGroupMemberIds(String groupId) {
+    final g = _groups[groupId];
+    if (g == null) return null;
+    return g.members.map((m) => m.userId).toSet();
+  }
+
+  String? peekGroupOwnerId(String groupId) => _groups[groupId]?.ownerId;
 
   @override
   Future<DataEnvelope<List<GroupDetailDto>>> listGroups() async {
@@ -173,6 +184,7 @@ class MockGroupRepository implements GroupRepository {
       ],
     );
     _groups[id] = created;
+    onGroupChanged?.call(created);
     return created;
   }
 
@@ -218,6 +230,7 @@ class MockGroupRepository implements GroupRepository {
       pendingInvitations: g.pendingInvitations,
     );
     _groups[groupId] = updated;
+    onGroupChanged?.call(updated);
     return updated;
   }
 
@@ -334,7 +347,7 @@ class MockGroupRepository implements GroupRepository {
         final emailEntry = _knownUsersByEmail.entries
             .where((e) => e.value.$1 == currentUserId)
             .firstOrNull;
-        _groups[inv.groupId] = GroupDetailDto(
+        final updatedGroup = GroupDetailDto(
           id: g.id,
           name: g.name,
           description: g.description,
@@ -353,6 +366,8 @@ class MockGroupRepository implements GroupRepository {
             ),
           ],
         );
+        _groups[inv.groupId] = updatedGroup;
+        onGroupChanged?.call(updatedGroup);
       }
     }
     return updatedInv;

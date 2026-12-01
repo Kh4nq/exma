@@ -42,6 +42,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
     ref.invalidate(billClaimsContextProvider(widget.billId));
     ref.invalidate(billDetailProvider(widget.billId));
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
   }
 
   Future<void> _refreshAllAsync() async {

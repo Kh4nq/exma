@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
@@ -145,6 +146,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     if (c.confirmed != null) {
       ref.invalidate(billListProvider);
       ref.invalidate(unfilteredBillListProvider);
+      ref.invalidate(myPersonalDebtsProvider);
+      ref.invalidate(debtsSummaryProvider);
       _navigateToConfirmedBill(c.confirmed!.id);
     } else if (c.uncertain == null && c.error == null && c.saved != null) {
       ref.invalidate(billListProvider);
