@@ -1,6 +1,9 @@
+import 'dart:async';
+import '../../../core/domain/bill_splitter.dart';
 import '../../../core/network/api_error.dart';
 import '../../../shared/data_envelope.dart';
 import '../../bills/data/bill_fixtures.dart';
+import '../../bills/domain/bill_models.dart';
 import '../domain/group_models.dart';
 import '../domain/group_repository.dart';
 
@@ -17,12 +20,19 @@ class MockGroupRepository implements GroupRepository {
   String currentUserId;
   String currentDisplayName;
 
+  /// Optional hooks for keeping an in-memory [BillRepository] synchronized in
+  /// interactive demo mode without altering standalone constructor behavior.
+  FutureOr<BillDetail?> Function(String billId)? readBillDetail;
+  void Function(BillDetail updatedBill)? onBillSynced;
+
   MockGroupRepository({
     this.currentUserId = BillFixtures.an,
     this.currentDisplayName = 'An',
     List<GroupDetailDto>? initialGroups,
     List<GroupInvitationDto>? initialInvitations,
     Map<String, ClaimRequestDto>? initialClaimsByBillId,
+    this.readBillDetail,
+    this.onBillSynced,
   }) {
     final seedGroups = initialGroups ??
         [
@@ -139,6 +149,12 @@ class MockGroupRepository implements GroupRepository {
     }
     final id = '01930000-0000-7000-8100-${(++_seq).toString().padLeft(12, '0')}';
     final now = DateTime.now().toUtc().toIso8601String();
+    final emailEntry = _knownUsersByEmail.entries
+        .where((e) => e.value.$1 == currentUserId)
+        .firstOrNull;
+    final resolvedName = currentDisplayName.trim().isNotEmpty
+        ? currentDisplayName.trim()
+        : (emailEntry?.value.$2 ?? 'Chủ nhóm');
     final created = GroupDetailDto(
       id: id,
       name: trimmed,
@@ -149,8 +165,8 @@ class MockGroupRepository implements GroupRepository {
       members: [
         GroupMemberDto(
           userId: currentUserId,
-          displayName: currentDisplayName,
-          email: '$currentUserId@example.com',
+          displayName: resolvedName,
+          email: emailEntry?.key ?? '',
           role: 'OWNER',
           joinedAt: now,
         ),
@@ -226,12 +242,13 @@ class MockGroupRepository implements GroupRepository {
         message: 'Chỉ chủ nhóm mới có quyền mời thành viên.',
       );
     }
-    final target = _knownUsersByEmail[email.trim().toLowerCase()];
+    final normalizedEmail = email.trim().toLowerCase();
+    final target = _knownUsersByEmail[normalizedEmail];
     if (target == null) {
       throw const ApiError(
         statusCode: 404,
         code: 'NOT_FOUND',
-        message: 'Không tìm thấy người dùng hợp lệ để mời.',
+        message: 'Chưa tìm thấy tài khoản đã xác minh với email này.',
       );
     }
     if (g.members.any((m) => m.userId == target.$1)) {
@@ -255,6 +272,8 @@ class MockGroupRepository implements GroupRepository {
       inviterId: currentUserId,
       inviterName: currentDisplayName,
       inviteeUserId: target.$1,
+      inviteeEmail: normalizedEmail,
+      inviteeDisplayName: target.$2,
       status: 'PENDING',
       createdAt: DateTime.now().toUtc().toIso8601String(),
     );
@@ -301,6 +320,8 @@ class MockGroupRepository implements GroupRepository {
       inviterId: inv.inviterId,
       inviterName: inv.inviterName,
       inviteeUserId: inv.inviteeUserId,
+      inviteeEmail: inv.inviteeEmail,
+      inviteeDisplayName: inv.inviteeDisplayName,
       status: nextStatus,
       createdAt: inv.createdAt,
       respondedAt: now,
@@ -326,7 +347,7 @@ class MockGroupRepository implements GroupRepository {
             GroupMemberDto(
               userId: currentUserId,
               displayName: emailEntry?.value.$2 ?? currentDisplayName,
-              email: emailEntry?.key ?? '$currentUserId@example.com',
+              email: emailEntry?.key ?? inv.inviteeEmail ?? '',
               role: 'MEMBER',
               joinedAt: now,
             ),
@@ -337,6 +358,160 @@ class MockGroupRepository implements GroupRepository {
     return updatedInv;
   }
 
+  String _resolveDisplayName(String userId, {BillDetail? bill, String? fallback}) {
+    if (bill != null) {
+      for (final p in bill.participantSummaries) {
+        if (p.userId == userId && p.displayName.isNotEmpty) return p.displayName;
+      }
+      for (final item in bill.items) {
+        for (final a in item.allocations) {
+          if (a.beneficiaryId == userId && a.displayName.isNotEmpty) {
+            return a.displayName;
+          }
+        }
+      }
+      if (bill.groupId != null) {
+        final g = _groups[bill.groupId!];
+        if (g != null) {
+          for (final m in g.members) {
+            if (m.userId == userId && m.displayName.isNotEmpty) {
+              return m.displayName;
+            }
+          }
+        }
+      }
+    }
+    for (final entry in _knownUsersByEmail.values) {
+      if (entry.$1 == userId) return entry.$2;
+    }
+    if (fallback != null && fallback.isNotEmpty) return fallback;
+    return 'Thành viên';
+  }
+
+  /// Pure BR-02 helper applying a claim status change or an `APPROVED` proposal
+  /// onto [bill] without changing `contentVersion` or creating premature obligations.
+  BillDetail applyClaimStateToBill(
+    BillDetail bill, {
+    String? claimStatus,
+    int? nextVersion,
+    ClaimSubmissionDto? approvedSubmission,
+  }) {
+    final j = bill.toJson();
+    if (claimStatus != null) {
+      j['claim_status'] = claimStatus;
+    }
+    if (nextVersion != null) {
+      j['version'] = nextVersion;
+    }
+    if (approvedSubmission != null) {
+      final memberId = approvedSubmission.memberId;
+      final selectedSet = approvedSubmission.notUsed
+          ? const <String>{}
+          : approvedSubmission.selectedItemIds.toSet();
+      final updatedItems = <Map<String, dynamic>>[];
+      final consumedByUser = <String, int>{bill.payerId: 0};
+
+      for (final item in bill.items) {
+        final beneficiaries = <String>[
+          for (final a in item.allocations)
+            if (a.beneficiaryId != memberId) a.beneficiaryId,
+          if (selectedSet.contains(item.id)) memberId,
+        ];
+        final shares = beneficiaries.isEmpty
+            ? const <String, int>{}
+            : splitAmountVnd(
+                lineTotalVnd: item.lineTotalVnd,
+                beneficiaryIds: beneficiaries,
+              );
+        for (final e in shares.entries) {
+          consumedByUser.update(e.key, (v) => v + e.value, ifAbsent: () => e.value);
+        }
+        updatedItems.add({
+          ...item.toJson(),
+          'allocations': [
+            for (final e in shares.entries)
+              {
+                'beneficiary_id': e.key,
+                'display_name': _resolveDisplayName(
+                  e.key,
+                  bill: bill,
+                  fallback:
+                      e.key == memberId ? approvedSubmission.memberName : null,
+                ),
+                'share_amount_vnd': e.value,
+              },
+          ],
+        });
+      }
+
+      if (bill.groupId != null && _groups[bill.groupId!] != null) {
+        for (final m in _groups[bill.groupId!]!.members) {
+          consumedByUser.putIfAbsent(m.userId, () => 0);
+        }
+      }
+
+      j['items'] = updatedItems;
+      j['participant_summaries'] = [
+        for (final e in consumedByUser.entries)
+          {
+            'user_id': e.key,
+            'display_name': _resolveDisplayName(
+              e.key,
+              bill: bill,
+              fallback: e.key == memberId ? approvedSubmission.memberName : null,
+            ),
+            'consumed_vnd': e.value,
+            'paid_advance_vnd':
+                e.key == bill.payerId ? bill.totalAmountVnd : 0,
+            'net_obligation_vnd':
+                (e.key == bill.payerId ? bill.totalAmountVnd : 0) - e.value,
+          },
+      ];
+    }
+    return BillDetail.fromJson(j);
+  }
+
+  /// Synchronizes `_claimsByBillId` when a bill's items/status are mutated externally.
+  void syncFromBillMutation(BillDetail bill) {
+    final existing = _claimsByBillId[bill.id];
+    if (existing == null) return;
+    final shouldClose = bill.status != BillStatus.draft ||
+        bill.claimStatus != BillClaimStatus.collecting ||
+        bill.contentVersion != existing.billContentVersion;
+    _claimsByBillId[bill.id] = ClaimRequestDto(
+      id: existing.id,
+      billId: existing.billId,
+      billVersion: bill.version,
+      billContentVersion: bill.contentVersion,
+      status: shouldClose ? 'CLOSED' : 'OPEN',
+      createdAt: existing.createdAt,
+      closedAt: shouldClose
+          ? (existing.closedAt ?? DateTime.now().toUtc().toIso8601String())
+          : existing.closedAt,
+      submissions: existing.submissions,
+    );
+  }
+
+  Future<void> _notifyBillSync(
+    String billId, {
+    String? claimStatus,
+    int? nextVersion,
+    ClaimSubmissionDto? approvedSubmission,
+  }) async {
+    final reader = readBillDetail;
+    final writer = onBillSynced;
+    if (reader == null || writer == null) return;
+    final current = await reader(billId);
+    if (current == null || current.status != BillStatus.draft) return;
+    final updated = applyClaimStateToBill(
+      current,
+      claimStatus: claimStatus,
+      nextVersion: nextVersion,
+      approvedSubmission: approvedSubmission,
+    );
+    writer(updated);
+  }
+
   @override
   Future<ClaimRequestDto> openClaimRequest(
     String billId, {
@@ -345,18 +520,27 @@ class MockGroupRepository implements GroupRepository {
   }) async {
     final existing = _claimsByBillId[billId];
     if (existing != null && existing.isOpen) return existing;
+    final baseVersion = expectedVersion != null &&
+            (existing == null || expectedVersion > existing.billVersion)
+        ? expectedVersion
+        : (existing?.billVersion ?? 1);
     final created = ClaimRequestDto(
       id: existing == null
           ? defaultClaimRequestId
           : '01930000-0000-7000-8340-${(++_seq).toString().padLeft(12, '0')}',
       billId: billId,
-      billVersion: (expectedVersion ?? 1) + 1,
+      billVersion: baseVersion + 1,
       billContentVersion: existing?.billContentVersion ?? 1,
       status: 'OPEN',
       createdAt: DateTime.now().toUtc().toIso8601String(),
       submissions: existing?.submissions ?? const [],
     );
     _claimsByBillId[billId] = created;
+    await _notifyBillSync(
+      billId,
+      claimStatus: 'COLLECTING',
+      nextVersion: created.billVersion,
+    );
     return created;
   }
 
@@ -374,10 +558,14 @@ class MockGroupRepository implements GroupRepository {
         message: 'Chưa mở yêu cầu khai phần.',
       );
     }
+    final baseVersion =
+        expectedVersion != null && expectedVersion > existing.billVersion
+            ? expectedVersion
+            : existing.billVersion;
     final closed = ClaimRequestDto(
       id: existing.id,
       billId: existing.billId,
-      billVersion: existing.billVersion + 1,
+      billVersion: baseVersion + 1,
       billContentVersion: existing.billContentVersion,
       status: 'CLOSED',
       createdAt: existing.createdAt,
@@ -385,6 +573,11 @@ class MockGroupRepository implements GroupRepository {
       submissions: existing.submissions,
     );
     _claimsByBillId[billId] = closed;
+    await _notifyBillSync(
+      billId,
+      claimStatus: 'CLOSED',
+      nextVersion: closed.billVersion,
+    );
     return closed;
   }
 
@@ -494,7 +687,11 @@ class MockGroupRepository implements GroupRepository {
         );
       }
       final nextStatus = act == 'APPROVE' ? 'APPROVED' : 'REJECTED';
-      final nextBillVersion = cr.billVersion + 1;
+      final baseVersion =
+          expectedVersion != null && expectedVersion > cr.billVersion
+              ? expectedVersion
+              : cr.billVersion;
+      final nextBillVersion = baseVersion + 1;
       final updatedSub = ClaimSubmissionDto(
         id: target.id,
         claimRequestId: target.claimRequestId,
@@ -521,6 +718,13 @@ class MockGroupRepository implements GroupRepository {
         closedAt: cr.closedAt,
         submissions: updatedSubs,
       );
+      if (act == 'APPROVE') {
+        await _notifyBillSync(
+          cr.billId,
+          nextVersion: nextBillVersion,
+          approvedSubmission: updatedSub,
+        );
+      }
       return ProposalReviewResultDto(
         proposalId: proposalId,
         billId: cr.billId,

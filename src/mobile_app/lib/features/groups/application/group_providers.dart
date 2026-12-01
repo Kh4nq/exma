@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/storage_providers.dart';
@@ -35,6 +36,27 @@ class MemberClaimViewData {
   });
 }
 
+final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
+  final session = ref.read(billSessionProvider);
+  final repo = MockGroupRepository(
+    currentUserId: session.userId ?? '01930000-0000-7000-8000-000000000001',
+    currentDisplayName: session.displayName ?? 'An',
+  );
+  ref.listen<SessionState>(billSessionProvider, (_, next) {
+    if (next.userId != null) {
+      repo.currentUserId = next.userId!;
+    }
+    if (next.displayName != null && next.displayName!.isNotEmpty) {
+      repo.currentDisplayName = next.displayName!;
+    }
+  });
+  return repo;
+});
+
+/// Public handle to the singleton [MockGroupRepository] for cross-feature demo sync.
+Provider<MockGroupRepository> get mockGroupSingletonProvider =>
+    _mockGroupSingletonProvider;
+
 final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
   final session = ref.watch(billSessionProvider);
   return RemoteGroupRepository(
@@ -47,27 +69,27 @@ final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
 final groupRepositoryProvider = Provider<GroupRepository>((ref) {
   final demo = ref.watch(demoModeProvider);
   final session = ref.watch(billSessionProvider);
-  if (demo) {
+  if (!demo && session.mode == AppMode.authenticated) {
+    final billRepo = ref.watch(billRepositoryProvider);
+    if (billRepo is RemoteBillRepository) {
+      return ref.watch(remoteGroupRepositoryProvider);
+    }
+  }
+  if (!demo && session.mode != AppMode.authenticated) {
     return MockGroupRepository(
-      currentUserId: session.userId ?? '01930000-0000-7000-8000-000000000001',
-      currentDisplayName: session.displayName ?? 'An',
+      initialGroups: const [],
+      currentUserId: session.userId ?? 'guest_0001',
+      currentDisplayName: session.displayName ?? 'Khách',
     );
   }
-  if (session.mode == AppMode.authenticated) {
-    final billRepo = ref.watch(billRepositoryProvider);
-    if (billRepo is! RemoteBillRepository) {
-      return MockGroupRepository(
-        currentUserId: session.userId ?? '01930000-0000-7000-8000-000000000001',
-        currentDisplayName: session.displayName ?? 'An',
-      );
-    }
-    return ref.watch(remoteGroupRepositoryProvider);
+  final mock = ref.watch(_mockGroupSingletonProvider);
+  if (session.userId != null) {
+    mock.currentUserId = session.userId!;
   }
-  return MockGroupRepository(
-    initialGroups: const [],
-    currentUserId: session.userId ?? 'guest_0001',
-    currentDisplayName: session.displayName ?? 'Khách',
-  );
+  if (session.displayName != null && session.displayName!.isNotEmpty) {
+    mock.currentDisplayName = session.displayName!;
+  }
+  return mock;
 });
 
 final groupsListProvider =
@@ -138,6 +160,13 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
   final listEnv = await billRepo.listBills(
     const BillFilterQuery(view: 'VAULT', scope: 'GROUP', limit: 100),
   );
+  if (listEnv.isFromStaleCache) {
+    throw const ApiError(
+      code: 'OFFLINE',
+      message:
+          'Đang ngoại tuyến — cần kết nối mạng để tải và gửi phần chọn món.',
+    );
+  }
 
   // Prioritize DRAFT bills currently collecting claims, then any other GROUP bills.
   final candidates = [
@@ -149,6 +178,7 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
     ),
   ];
 
+  Object? transientError;
   for (final candidate in candidates) {
     try {
       final cr = await groupRepo.getBillClaims(candidate.id);
@@ -166,9 +196,38 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
           claimRequest: cr,
         );
       }
-    } catch (_) {
-      continue;
+    } on ApiError catch (e) {
+      if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+        throw const ApiError(
+          code: 'OFFLINE',
+          message:
+              'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+        );
+      }
+      if (e.statusCode == 403 || e.statusCode == 404) {
+        continue;
+      }
+      transientError ??= e;
+    } on SocketException {
+      throw const ApiError(
+        code: 'OFFLINE',
+        message:
+            'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+      );
+    } on NetworkUncertainException {
+      rethrow;
+    } catch (e) {
+      transientError ??= e;
     }
+  }
+
+  if (transientError != null) {
+    if (transientError is ApiError) throw transientError;
+    throw const ApiError(
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Không thể tải yêu cầu chọn món lúc này. Vui lòng thử lại.',
+    );
   }
 
   throw const ApiError(

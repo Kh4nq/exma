@@ -40,6 +40,8 @@ class GroupInvitationDto {
   final String inviterId;
   final String inviterName;
   final String inviteeUserId;
+  final String? inviteeEmail;
+  final String? inviteeDisplayName;
   final String status; // PENDING | ACCEPTED | DECLINED
   final String createdAt;
   final String? respondedAt;
@@ -51,6 +53,8 @@ class GroupInvitationDto {
     required this.inviterId,
     required this.inviterName,
     required this.inviteeUserId,
+    this.inviteeEmail,
+    this.inviteeDisplayName,
     required this.status,
     required this.createdAt,
     this.respondedAt,
@@ -64,6 +68,10 @@ class GroupInvitationDto {
         inviterId: json['inviter_id'] as String,
         inviterName: (json['inviter_name'] as String?) ?? '',
         inviteeUserId: json['invitee_user_id'] as String,
+        inviteeEmail:
+            (json['invitee_email'] as String?) ?? (json['email'] as String?),
+        inviteeDisplayName: (json['invitee_display_name'] as String?) ??
+            (json['invitee_name'] as String?),
         status: (json['status'] as String?) ?? 'PENDING',
         createdAt: (json['created_at'] as String?) ?? '',
         respondedAt: json['responded_at'] as String?,
@@ -76,6 +84,9 @@ class GroupInvitationDto {
         'inviter_id': inviterId,
         'inviter_name': inviterName,
         'invitee_user_id': inviteeUserId,
+        if (inviteeEmail != null) 'invitee_email': inviteeEmail,
+        if (inviteeDisplayName != null)
+          'invitee_display_name': inviteeDisplayName,
         'status': status,
         'created_at': createdAt,
         'responded_at': respondedAt,

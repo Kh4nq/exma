@@ -426,10 +426,25 @@ void main() {
       await _tap(t, find.byKey(const Key('send-group-invitation')));
       expect(find.textContaining('Đã gửi lời mời'), findsOneWidget);
 
+      // Pending invitation shows invitee email (never raw UUID) & group shortcuts exist
+      expect(find.text('Lời mời đang chờ phản hồi'), findsOneWidget);
+      expect(find.text('mai@example.com'), findsAtLeastNWidgets(2));
+      expect(find.textContaining(MockGroupRepository.maiId), findsNothing);
+      expect(find.textContaining(BillFixtures.chi), findsNothing);
+      expect(find.textContaining('Mã lời mời'), findsNothing);
+      expect(find.text('Tạo hóa đơn nhóm'), findsOneWidget);
+      expect(find.text('Công nợ nhóm'), findsOneWidget);
+
       // MR-07 out-of-scope actions must never appear in MVP UI
       expect(find.textContaining('Lưu trữ nhóm'), findsNothing);
       expect(find.textContaining('Rời nhóm'), findsNothing);
       expect(find.textContaining('Xóa thành viên'), findsNothing);
+
+      // Group creation used pushReplacement -> AppBar back returns cleanly to /groups!
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('Nhóm của bạn'), findsOneWidget);
+      expect(find.text('Nhóm đi Đà Lạt'), findsOneWidget);
     },
   );
 
@@ -751,6 +766,203 @@ void main() {
 
       await _tap(t, find.byKey(const Key('editor-open-claims')));
       expect(find.text('Khai phần'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'UX fixes: _mockGroupSingletonProvider persists across user switches, Claims -> Confirm closes open collection & pops back to single editor',
+    (t) async {
+      final sessionProvider = StateProvider<SessionState>(
+        (_) => const SessionState(
+          mode: AppMode.authenticated,
+          userId: BillFixtures.chi,
+          displayName: 'Chi',
+        ),
+      );
+      var currentBills = <String, BillDetail>{
+        for (final b in BillFixtures.all) b.id: b,
+      };
+      final billRepo = MockBillRepository();
+
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      final router = createBillRouter(initialLocation: '/groups');
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            billRouterProvider.overrideWithValue(router),
+            billSessionProvider.overrideWith((ref) => ref.watch(sessionProvider)),
+            billParticipantsProvider.overrideWithValue(_participants),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      final singletonGroupRepo = container.read(mockGroupSingletonProvider);
+      singletonGroupRepo.readBillDetail = (id) => currentBills[id];
+      singletonGroupRepo.onBillSynced = (updated) {
+        currentBills = {...currentBills, updated.id: updated};
+      };
+
+      // Chi creates group and invites Mai using default singleton MockGroupRepository
+      await _tap(t, find.byKey(const Key('open-create-group')));
+      await t.enterText(
+        find.byKey(const Key('group-name-field')),
+        'Nhóm chạy bộ',
+      );
+      await _tap(t, find.byKey(const Key('submit-create-group')));
+      await t.enterText(
+        find.byKey(const Key('invite-member-email')),
+        'mai@example.com',
+      );
+      await _tap(t, find.byKey(const Key('send-group-invitation')));
+      expect(find.text('Lời mời đang chờ phản hồi'), findsOneWidget);
+      expect(find.text('mai@example.com'), findsAtLeastNWidgets(2));
+
+      // Switch session to Mai -> invitation & group persist in _mockGroupSingletonProvider!
+      container.read(sessionProvider.notifier).state = const SessionState(
+        mode: AppMode.authenticated,
+        userId: MockGroupRepository.maiId,
+        displayName: 'Mai',
+      );
+      container.invalidate(groupsListProvider);
+      container.invalidate(incomingInvitationsProvider);
+      router.go('/groups');
+      await t.pumpAndSettle();
+      expect(find.text('Nhóm chạy bộ'), findsWidgets);
+
+      // Switch session to An -> open H02 editor -> Step 2 -> open claims -> close & return to single editor
+      container.read(sessionProvider.notifier).state = const SessionState(
+        mode: AppMode.authenticated,
+        userId: BillFixtures.an,
+        displayName: 'An',
+      );
+      router.go('/bills/${BillFixtures.h02.id}/edit');
+      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const Key('next-step')));
+      await _tap(t, find.byKey(const Key('editor-open-claims')));
+      expect(find.text('Khai phần'), findsOneWidget);
+
+      await _tap(t, find.byKey(const Key('open-claim-request-cta')));
+      expect(
+        find.byKey(const Key('claims-open-before-confirm-banner')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('close-and-go-edit-bill')), findsOneWidget);
+      expect(find.byKey(const Key('claims-go-edit-bill')), findsOneWidget);
+      expect(
+        find.byKey(const Key('close-claim-request-button')),
+        findsOneWidget,
+      );
+
+      // 1-tap close & return to editor pops back to existing BillEditorScreen (no duplicate stack!)
+      await _tap(t, find.byKey(const Key('close-and-go-edit-bill')));
+      expect(find.text('Sửa bản nháp'), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.matches.length,
+        1,
+      );
+      expect(
+        currentBills[BillFixtures.h02.id]?.claimStatus,
+        BillClaimStatus.closed,
+      );
+    },
+  );
+
+  testWidgets(
+    'Small-screen 360x800 (1.2x text scale) layout safety & ClaimSubmissionScreen offline/closed clarity',
+    (t) async {
+      t.view.physicalSize = const Size(360, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      final billRepo = MockBillRepository();
+      final groupRepo = MockGroupRepository(
+        currentUserId: BillFixtures.an,
+        currentDisplayName: 'An',
+      );
+      final opened = await groupRepo.openClaimRequest(
+        BillFixtures.h02.id,
+        expectedVersion: 1,
+        idempotencyKey: 'idem_360_open',
+      );
+      groupRepo.currentUserId = BillFixtures.binh;
+      groupRepo.currentDisplayName = 'Bình';
+
+      final router = createBillRouter(initialLocation: '/claims/${opened.id}');
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            groupRepositoryProvider.overrideWithValue(groupRepo),
+            billRouterProvider.overrideWithValue(router),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.authenticated,
+                userId: BillFixtures.binh,
+                displayName: 'Bình',
+              ),
+            ),
+            billParticipantsProvider.overrideWithValue(_participants),
+          ],
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 800),
+              textScaler: TextScaler.linear(1.2),
+            ),
+            child: const BillsApp(),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+
+      // Line totals and co-sharers are shown clearly on item cards
+      expect(find.textContaining('= 180.000 đ'), findsOneWidget);
+      expect(find.textContaining('Đang chia cùng: An, Chi'), findsWidgets);
+
+      // Close collection -> member sees CLOSED banner + Xem hóa đơn escape button without overflow
+      await groupRepo.closeClaimRequest(
+        BillFixtures.h02.id,
+        expectedVersion: 2,
+        idempotencyKey: 'idem_360_close',
+      );
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      container.invalidate(memberClaimRequestContextProvider(opened.id));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byKey(const Key('claim-closed-banner')), findsOneWidget);
+      expect(find.byKey(const Key('claim-open-bill-button')), findsOneWidget);
+
+      // Navigate across /groups and /groups/:id at 360x800 (1.2x) -> zero overflow & fallback exit buttons
+      router.go('/groups');
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+
+      router.go('/groups/${BillFixtures.groupId}');
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byKey(const Key('back-to-groups-button')), findsOneWidget);
+
+      // Offline /claims/:requestId surfaces network/offline error rather than fake 404
+      billRepo.state = MockBillState.offline;
+      container.invalidate(memberClaimRequestContextProvider(opened.id));
+      router.go('/claims/${opened.id}');
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.textContaining('mạng'), findsOneWidget);
+      expect(find.textContaining('không còn quyền truy cập'), findsNothing);
     },
   );
 }

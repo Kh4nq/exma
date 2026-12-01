@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../../core/network/api_error.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
+import 'group_ui_helpers.dart';
 
 /// Create a new group where the creator becomes `OWNER` (`UI-19` / `UC-08`).
 class GroupCreateScreen extends ConsumerStatefulWidget {
@@ -50,7 +51,11 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
       _pendingKey = null;
       if (!mounted) return;
       ref.invalidate(groupsListProvider);
-      context.go('/groups/${created.id}');
+      if (context.canPop()) {
+        context.pushReplacement('/groups/${created.id}');
+      } else {
+        context.go('/groups/${created.id}');
+      }
     } on NetworkUncertainException {
       if (!mounted) return;
       setState(() {
@@ -63,7 +68,10 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = '${e.message} (${e.code})';
+        _error = formatGroupApiError(
+          e,
+          fallback: 'Không thể tạo nhóm. Vui lòng thử lại.',
+        );
       });
     } catch (_) {
       _pendingKey = null;
@@ -77,14 +85,28 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canPop = Navigator.of(context).canPop();
     return PopScope(
       canPop: !_busy,
       child: BillPage(
         title: 'Tạo nhóm',
+        actions: !canPop
+            ? [
+                TextButton(
+                  key: const Key('create-group-back-groups'),
+                  onPressed: _busy ? null : () => context.go('/groups'),
+                  child: const Text('Nhóm của bạn'),
+                ),
+              ]
+            : null,
         bottom: FilledButton(
           key: const Key('submit-create-group'),
           onPressed: _busy ? null : _submit,
-          child: Text(_busy ? 'Đang tạo…' : 'Tạo nhóm và mời người'),
+          child: Text(
+            _busy ? 'Đang tạo…' : 'Tạo nhóm và mời người',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         children: [
           const Text('Gom hóa đơn chung theo một bối cảnh.'),
@@ -106,6 +128,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                   key: const Key('group-name-field'),
                   controller: _nameCtrl,
                   maxLength: 120,
+                  textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: 'Tên nhóm',
                     hintText: 'Ví dụ: Chuyến đi cuối tuần',
