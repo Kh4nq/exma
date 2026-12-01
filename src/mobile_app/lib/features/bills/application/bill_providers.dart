@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/session/session_state.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/storage_providers.dart';
+import '../../groups/application/group_providers.dart';
 import '../../guest/data/guest_bill_repository.dart';
 import '../data/remote_bill_repository.dart';
 import '../domain/bill_repository.dart';
@@ -85,7 +86,25 @@ final billParticipantsProvider = Provider<List<BillParticipant>>(
   (ref) => ref.watch(addedParticipantsProvider),
 );
 
-final billGroupsProvider = Provider<List<BillGroup>>((ref) => const []);
+final billGroupsProvider = Provider<List<BillGroup>>((ref) {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode != AppMode.authenticated) {
+    return const [];
+  }
+  final groups = ref.watch(groupsListProvider).valueOrNull?.data;
+  if (groups == null || groups.isEmpty) return const [];
+  return [
+    for (final g in groups)
+      BillGroup(
+        g.id,
+        g.name,
+        [
+          for (final m in g.members) BillParticipant(m.userId, m.displayName),
+        ],
+      ),
+  ];
+});
 
 final categoryClassifierProvider =
     Provider<CategoryClassifier>((ref) => StubCategoryClassifier());

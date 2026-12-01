@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/theme.dart';
 import '../domain/bill_repository.dart';
 import '../../../shared/vnd_format.dart';
 export '../../../shared/vnd_format.dart';
@@ -65,3 +66,84 @@ Widget amountRow(String label, int amount) => Padding(
       Text(formatVnd(amount),
           style: const TextStyle(fontWeight: FontWeight.w700))
     ]));
+
+/// Segmented pill toggle `[ Kho hóa đơn | Thùng rác ]` matching Figma (`UI-48`, `UI-70`).
+class VaultSegmentedToggle extends StatelessWidget {
+  final bool isTrashSelected;
+  final VoidCallback? onSelectVault;
+  final VoidCallback? onSelectTrash;
+
+  const VaultSegmentedToggle({
+    super.key,
+    required this.isTrashSelected,
+    required this.onSelectVault,
+    required this.onSelectTrash,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget buildTab({
+      required Key tabKey,
+      required String label,
+      required bool active,
+      required VoidCallback? onTap,
+    }) {
+      return Expanded(
+        child: GestureDetector(
+          key: tabKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: active ? null : onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            decoration: BoxDecoration(
+              color: active ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: active
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x12000000),
+                        blurRadius: 4,
+                        offset: Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                color: ExmaColors.pastelInk,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: ExmaColors.mutedBg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        children: [
+          buildTab(
+            tabKey: const Key('segment-vault-tab'),
+            label: 'Kho hóa đơn',
+            active: !isTrashSelected,
+            onTap: onSelectVault,
+          ),
+          buildTab(
+            tabKey: const Key('segment-trash-tab'),
+            label: 'Thùng rác',
+            active: isTrashSelected,
+            onTap: onSelectTrash,
+          ),
+        ],
+      ),
+    );
+  }
+}

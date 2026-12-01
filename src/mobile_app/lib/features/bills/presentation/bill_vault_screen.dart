@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../notifications/application/notification_controller.dart';
 import '../application/bill_providers.dart';
@@ -32,25 +33,42 @@ String _resolvePayerName(
   return fromSummary ?? bill.payerId;
 }
 
+String _vaultTrailingLabel(BillDetail bill) {
+  return switch (bill.status) {
+    BillStatus.draft => 'Nháp ›',
+    BillStatus.cancelled => 'Đã hủy · 0 đ còn mở ›',
+    _ => '${formatVnd(bill.totalAmountVnd)} ›',
+  };
+}
+
+bool _hasActiveFilter(BillFilter f) =>
+    f.fromDate != null ||
+    f.toDate != null ||
+    f.groupId != null ||
+    f.participantId != null ||
+    f.paymentStatus != null;
+
 class BillVaultScreen extends ConsumerWidget {
   const BillVaultScreen({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final result = ref.watch(billListProvider);
+    final filter = ref.watch(billFilterProvider);
     final session = ref.watch(billSessionProvider);
     final participants = ref.watch(billParticipantsProvider);
+    final groups = ref.watch(billGroupsProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final isStaleCache = result.valueOrNull?.isFromStaleCache ?? false;
     final showOffline = session.isOffline || isStaleCache;
 
     return BillPage(
-        title: 'Kho hóa đơn',
+        title: 'Hóa đơn',
         actions: [
           IconButton(
-              tooltip: 'Bộ lọc',
-              onPressed: () => showDialog<void>(
-                  context: context, builder: (_) => const BillFilterDialog()),
-              icon: const Icon(Icons.tune_rounded)),
+              key: const Key('vault-search-action'),
+              tooltip: 'Tìm kiếm',
+              onPressed: () => context.push('/search'),
+              icon: const Icon(Icons.search_rounded)),
           IconButton(
               key: const Key('vault-notifications-action'),
               tooltip: 'Thông báo',
@@ -83,12 +101,79 @@ class BillVaultScreen extends ConsumerWidget {
           ),
           if (ref.watch(demoModeProvider))
             const Text('Dữ liệu demo • chưa kết nối tài khoản'),
+          VaultSegmentedToggle(
+            isTrashSelected: false,
+            onSelectVault: null,
+            onSelectTrash: () => context.push('/bills/trash'),
+          ),
+          const SizedBox(height: 14),
           Row(children: [
-            const Expanded(child: Text('Những lần chi tiêu, cùng một nơi.')),
-            TextButton(
-                onPressed: () => context.push('/bills/trash'),
-                child: const Text('Thùng rác'))
+            Expanded(
+              child: Text(
+                'Tất cả hóa đơn',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Tooltip(
+              message: 'Bộ lọc',
+              child: FilledButton.icon(
+                key: const Key('vault-filter-pill'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: ExmaColors.pastel,
+                  foregroundColor: ExmaColors.pastelInk,
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                ),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const BillFilterDialog(),
+                ),
+                icon: const Icon(Icons.filter_list_rounded, size: 18),
+                label: const Text('Bộ lọc'),
+              ),
+            ),
           ]),
+          if (_hasActiveFilter(filter)) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (filter.fromDate != null || filter.toDate != null)
+                  Chip(
+                    label: Text(
+                      'Ngày: ${filter.fromDate ?? '...'} → ${filter.toDate ?? '...'}',
+                    ),
+                  ),
+                if (filter.groupId != null)
+                  Chip(
+                    label: Text(
+                      'Nhóm: ${groups.where((g) => g.id == filter.groupId).map((g) => g.name).firstOrNull ?? filter.groupId}',
+                    ),
+                  ),
+                if (filter.participantId != null)
+                  Chip(
+                    label: Text(
+                      'Người: ${participants.where((p) => p.id == filter.participantId).map((p) => p.name).firstOrNull ?? filter.participantId}',
+                    ),
+                  ),
+                if (filter.paymentStatus != null)
+                  Chip(label: Text('TT: ${filter.paymentStatus}')),
+                ActionChip(
+                  key: const Key('clear-active-vault-filter'),
+                  label: const Text('Xóa lọc'),
+                  onPressed: () => ref.read(billFilterProvider.notifier).state =
+                      const BillFilter(limit: 100),
+                ),
+              ],
+            ),
+          ],
           ...result.when(
               skipLoadingOnRefresh: false,
               loading: () => [const Center(child: CircularProgressIndicator())],
@@ -127,8 +212,11 @@ class BillVaultScreen extends ConsumerWidget {
                             title: Text(b.title),
                             subtitle: Text(
                                 '${_resolvePayerName(b, participants, session)} ứng • ${scopeLabel(b.scope.jsonValue)}\n${statusLabel(b.status)}'),
-                            trailing: Text(formatVnd(b.totalAmountVnd),
-                                style: const TextStyle(
+                            trailing: Text(_vaultTrailingLabel(b),
+                                style: TextStyle(
+                                    color: b.status == BillStatus.cancelled
+                                        ? ExmaColors.olive
+                                        : ExmaColors.pastelInk,
                                     fontWeight: FontWeight.bold)))),
                   ]
                 ];

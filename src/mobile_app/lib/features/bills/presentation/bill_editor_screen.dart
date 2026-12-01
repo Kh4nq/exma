@@ -311,6 +311,41 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 'Thêm món rồi chọn người sử dụng. Có thể lưu nháp khi chưa gán đủ phần.'),
                             if (c.scope == 'DIRECT')
                               DirectParticipantAdder(editor: c),
+                            if (c.scope == 'GROUP' && !c.session.isGuest) ...[
+                              FilledButton.tonalIcon(
+                                key: const Key('editor-open-claims'),
+                                onPressed: c.locked ||
+                                        c.items.isEmpty ||
+                                        c.groupId == null
+                                    ? null
+                                    : () async {
+                                        if (c.saved == null) {
+                                          if (c.title.trim().isEmpty) {
+                                            setState(() => c.step = 0);
+                                            form.currentState?.validate();
+                                            return;
+                                          }
+                                          await submit(c, false);
+                                          if (!context.mounted ||
+                                              c.saved == null) {
+                                            return;
+                                          }
+                                        }
+                                        if (context.mounted) {
+                                          await context.push(
+                                              '/bills/${c.saved!.id}/claims');
+                                          if (mounted) {
+                                            await c.load(c.saved!.id);
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(
+                                    Icons.playlist_add_check_outlined),
+                                label: const Text(
+                                    'Gửi yêu cầu chọn món / Duyệt phần nhóm'),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
                             OutlinedButton.icon(
                                 key: const Key('scan-receipt'),
                                 onPressed: c.locked

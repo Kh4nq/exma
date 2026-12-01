@@ -1,10 +1,62 @@
 import 'package:flutter/material.dart';
 
+class ExmaColors {
+  static const olive = Color(0xFF4A582C);
+  static const cream = Color(0xFFFAF9F0);
+  static const pastel = Color(0xFFECF2C4);
+  static const pastelInk = Color(0xFF232A16);
+  static const border = Color(0xFFE2E5D8);
+  static const mutedBg = Color(0xFFEBECE2);
+  static const dangerInk = Color(0xFF8C2D19);
+  const ExmaColors._();
+}
+
+ButtonStyle exmaSecondaryPillStyle() => FilledButton.styleFrom(
+      backgroundColor: ExmaColors.pastel,
+      foregroundColor: ExmaColors.pastelInk,
+      disabledBackgroundColor: ExmaColors.mutedBg,
+      disabledForegroundColor: ExmaColors.pastelInk.withValues(alpha: 0.45),
+      elevation: 0,
+      minimumSize: const Size.fromHeight(52),
+      shape: const StadiumBorder(),
+      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    );
+
+class ExmaSecondaryPillButton extends StatelessWidget {
+  final VoidCallback? onPressed;
+  final Widget child;
+  final Widget? icon;
+
+  const ExmaSecondaryPillButton({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (icon != null) {
+      return FilledButton.icon(
+        style: exmaSecondaryPillStyle(),
+        onPressed: onPressed,
+        icon: icon!,
+        label: child,
+      );
+    }
+    return FilledButton(
+      style: exmaSecondaryPillStyle(),
+      onPressed: onPressed,
+      child: child,
+    );
+  }
+}
+
 ThemeData exmaTheme() {
-  const olive = Color(0xFF4A582C),
-      cream = Color(0xFFFAF9F0),
-      pastel = Color(0xFFECF2C4),
-      border = Color(0xFFE2E5D8);
+  const olive = ExmaColors.olive,
+      cream = ExmaColors.cream,
+      pastel = ExmaColors.pastel,
+      border = ExmaColors.border;
   return ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: cream,

@@ -229,12 +229,33 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     return PopScope(
         canPop: _busyBillId == null,
         child: BillPage(
-          title: 'Thùng rác',
+          title: 'Hóa đơn',
+          actions: [
+            IconButton(
+              key: const Key('trash-search-action'),
+              tooltip: 'Tìm kiếm',
+              onPressed:
+                  _busyBillId != null ? null : () => context.push('/search'),
+              icon: const Icon(Icons.search_rounded),
+            ),
+          ],
           bottom: OutlinedButton(
             onPressed: _busyBillId != null ? null : () => context.go('/bills'),
             child: const Text('Về kho hóa đơn'),
           ),
           children: [
+            VaultSegmentedToggle(
+              isTrashSelected: true,
+              onSelectVault:
+                  _busyBillId != null ? null : () => context.go('/bills'),
+              onSelectTrash: null,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Bản nháp đã bỏ',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 4),
             const Text(
               'Bản nháp đã bỏ được giữ nguyên ID và các món để khôi phục.',
             ),

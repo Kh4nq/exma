@@ -12,6 +12,11 @@ import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
 import '../features/bills/presentation/bill_trash_screen.dart';
 import '../features/bills/presentation/bill_vault_screen.dart';
+import '../features/groups/presentation/bill_claims_screen.dart';
+import '../features/groups/presentation/claim_submission_screen.dart';
+import '../features/groups/presentation/group_create_screen.dart';
+import '../features/groups/presentation/group_detail_screen.dart';
+import '../features/groups/presentation/groups_list_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
 
@@ -133,10 +138,8 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/bills/:id/claims',
-          builder: (_, __) => _placeholderScreen(
-            'Khai phần',
-            'Luồng khai phần nhóm sẽ được tích hợp trong FE3.',
-          ),
+          builder: (_, s) =>
+              BillClaimsScreen(billId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/bills/:id/cancel',
@@ -149,21 +152,22 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/groups',
-          builder: (_, __) => _placeholderScreen('Nhóm', 'Danh sách nhóm (FE3).'),
+          builder: (_, __) => const GroupsListScreen(),
         ),
         GoRoute(
           path: '/groups/new',
-          builder: (_, __) => _placeholderScreen('Tạo nhóm', 'Tạo nhóm mới (FE3).'),
+          builder: (_, __) => const GroupCreateScreen(),
         ),
         GoRoute(
           path: '/groups/:id',
-          builder: (_, __) =>
-              _placeholderScreen('Chi tiết nhóm', 'Chi tiết nhóm (FE3).'),
+          builder: (_, s) =>
+              GroupDetailScreen(groupId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/claims/:requestId',
-          builder: (_, __) =>
-              _placeholderScreen('Đề nghị khai phần', 'Gửi đề nghị (FE3).'),
+          builder: (_, s) => ClaimSubmissionScreen(
+            claimRequestId: s.pathParameters['requestId']!,
+          ),
         ),
         GoRoute(
           path: '/debts',
