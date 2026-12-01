@@ -22,6 +22,12 @@ import '../features/ocr/presentation/ocr_scan_screen.dart';
 import '../features/search_stats/presentation/item_search_screen.dart';
 import '../features/search_stats/presentation/monthly_stats_screen.dart';
 import '../features/search_stats/presentation/price_history_screen.dart';
+import '../features/settlement/presentation/debts_screen.dart';
+import '../features/settlement/presentation/payment_profile_screen.dart';
+import '../features/settlement/presentation/settlement_create_screen.dart';
+import '../features/settlement/presentation/settlement_detail_screen.dart';
+import '../features/settlement/presentation/transfer_detail_screen.dart';
+import '../features/settlement/presentation/transfer_qr_screen.dart';
 
 const _authRoutes = {'/login', '/register', '/verify-otp'};
 const _guestAllowedRoutes = {
@@ -82,14 +88,6 @@ final billRouterProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
-
-Widget _placeholderScreen(String title, String subtitle) => Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(subtitle),
-      ),
-    );
 
 GoRouter createBillRouter({
   String initialLocation = '/bills',
@@ -174,33 +172,34 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/debts',
-          builder: (_, __) =>
-              _placeholderScreen('Công nợ', 'Tổng hợp công nợ (FE4).'),
+          builder: (_, __) => const DebtsScreen(),
         ),
         GoRoute(
           path: '/settlements/new',
-          builder: (_, __) =>
-              _placeholderScreen('Tạo tất toán', 'Phát hành tất toán (FE4).'),
+          builder: (_, s) => SettlementCreateScreen(
+            initialScope: s.uri.queryParameters['scope'],
+            initialGroupId: s.uri.queryParameters['groupId'],
+            initialCounterpartyId: s.uri.queryParameters['counterpartyId'],
+          ),
         ),
         GoRoute(
           path: '/settlements/:id',
-          builder: (_, __) =>
-              _placeholderScreen('Chi tiết tất toán', 'Theo dõi tất toán (FE4).'),
+          builder: (_, s) =>
+              SettlementDetailScreen(batchId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/payment-profile',
-          builder: (_, __) =>
-              _placeholderScreen('Thông tin nhận tiền', 'Cấu hình QR/STK (FE5).'),
+          builder: (_, __) => const PaymentProfileScreen(),
         ),
         GoRoute(
           path: '/transfers/:id',
-          builder: (_, __) =>
-              _placeholderScreen('Khoản chuyển', 'Báo chuyển & xác nhận (FE5).'),
+          builder: (_, s) =>
+              TransferDetailScreen(transferId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/transfers/:id/qr',
-          builder: (_, __) =>
-              _placeholderScreen('Mã QR', 'Hiển thị QR nhận tiền (FE5).'),
+          builder: (_, s) =>
+              TransferQrScreen(transferId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/search',

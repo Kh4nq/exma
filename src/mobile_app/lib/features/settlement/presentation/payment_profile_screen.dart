@@ -1,0 +1,357 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+import '../../../app/theme.dart';
+import '../../../core/widgets/offline_banner.dart';
+import '../../bills/application/bill_providers.dart';
+import '../../bills/domain/bill_repository.dart';
+import '../../bills/presentation/bill_widgets.dart';
+import '../application/settlement_providers.dart';
+import '../domain/settlement_models.dart';
+
+/// `/payment-profile` screen (`UI-26`–`UI-28` / `UC-15`): edit bank name,
+/// account holder, account number (`PUT` without touching `qr_storage_key`),
+/// and preview/upload/delete private QR image via `postMultipart` & `delete`.
+class PaymentProfileScreen extends ConsumerStatefulWidget {
+  const PaymentProfileScreen({super.key});
+
+  @override
+  ConsumerState<PaymentProfileScreen> createState() =>
+      _PaymentProfileScreenState();
+}
+
+class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
+  final _bankCtrl = TextEditingController();
+  final _holderCtrl = TextEditingController();
+  final _numberCtrl = TextEditingController();
+  String? _hydratedUserId;
+  int? _hydratedVersion;
+  String? _localPreviewPath;
+  bool _busy = false;
+  String? _feedback;
+  bool _isError = false;
+
+  @override
+  void dispose() {
+    _bankCtrl.dispose();
+    _holderCtrl.dispose();
+    _numberCtrl.dispose();
+    super.dispose();
+  }
+
+  void _hydrateFrom(PaymentProfileDto dto) {
+    if (_hydratedUserId == dto.userId && _hydratedVersion == dto.version) {
+      return;
+    }
+    _hydratedUserId = dto.userId;
+    _hydratedVersion = dto.version;
+    _bankCtrl.text = dto.bankName ?? '';
+    _holderCtrl.text = dto.accountHolder ?? '';
+    _numberCtrl.text = dto.accountNumber ?? '';
+  }
+
+  Future<void> _saveBankDetails(PaymentProfileDto current) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _feedback = null;
+      _isError = false;
+    });
+    try {
+      final saved =
+          await ref.read(paymentProfileRepositoryProvider).updateMyPaymentProfile(
+                expectedVersion: current.version,
+                bankName: _bankCtrl.text,
+                accountHolder: _holderCtrl.text,
+                accountNumber: _numberCtrl.text,
+                idempotencyKey: const Uuid().v4(),
+              );
+      if (!mounted) return;
+      _hydratedVersion = null;
+      ref.invalidate(myPaymentProfileProvider);
+      setState(() {
+        _busy = false;
+        _feedback = saved.hasQr
+            ? 'Đã lưu thông tin ngân hàng (giữ nguyên mã QR hiện có).'
+            : 'Đã lưu thông tin nhận tiền.';
+        _isError = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'VERSION_CONFLICT') {
+        _hydratedVersion = null;
+        ref.invalidate(myPaymentProfileProvider);
+      }
+      setState(() {
+        _busy = false;
+        _feedback = '${e.message} (${e.code})';
+        _isError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = 'Không thể lưu thông tin nhận tiền lúc này.';
+        _isError = true;
+      });
+    }
+  }
+
+  Future<void> _pickAndUploadQr() async {
+    if (_busy) return;
+    final path = await ref.read(qrImagePickerProvider).pickQrImagePath();
+    if (path == null || path.isEmpty || !mounted) return;
+
+    setState(() {
+      _busy = true;
+      _localPreviewPath = path;
+      _feedback = null;
+      _isError = false;
+    });
+
+    try {
+      await ref
+          .read(paymentProfileRepositoryProvider)
+          .uploadMyQrImage(filePath: path);
+      if (!mounted) return;
+      _hydratedVersion = null;
+      ref.invalidate(myPaymentProfileProvider);
+      setState(() {
+        _busy = false;
+        _feedback =
+            'Đã tải lên ảnh QR nhận tiền. Ảnh chỉ chia sẻ cho người trả liên quan.';
+        _isError = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = '${e.message} (${e.code})';
+        _isError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = 'Không thể tải ảnh QR lên máy chủ.';
+        _isError = true;
+      });
+    }
+  }
+
+  Future<void> _deleteQr() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _feedback = null;
+      _isError = false;
+    });
+    try {
+      await ref.read(paymentProfileRepositoryProvider).deleteMyQrImage();
+      if (!mounted) return;
+      _hydratedVersion = null;
+      ref.invalidate(myPaymentProfileProvider);
+      setState(() {
+        _busy = false;
+        _localPreviewPath = null;
+        _feedback = 'Đã xóa ảnh QR nhận tiền.';
+        _isError = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = '${e.message} (${e.code})';
+        _isError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = 'Không thể xóa ảnh QR lúc này.';
+        _isError = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(billSessionProvider);
+    final profileAsync = ref.watch(myPaymentProfileProvider);
+
+    return profileAsync.when(
+      skipLoadingOnRefresh: false,
+      loading: () => Scaffold(
+        appBar: AppBar(title: const Text('Thông tin nhận tiền')),
+        body: const Center(child: CircularProgressIndicator()),
+      ),
+      error: (e, _) => BillPage(
+        title: 'Thông tin nhận tiền',
+        children: [
+          Text(
+            e is ApiError ? e.message : 'Không tải được hồ sơ nhận tiền.',
+            style: const TextStyle(color: ExmaColors.dangerInk),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => ref.invalidate(myPaymentProfileProvider),
+            child: const Text('Thử lại'),
+          ),
+        ],
+      ),
+      data: (env) {
+        final profile = env.data;
+        _hydrateFrom(profile);
+        final isStale = env.isFromStaleCache;
+
+        return PopScope(
+          canPop: !_busy,
+          child: BillPage(
+            title: 'Thông tin nhận tiền',
+            bottom: FilledButton(
+              key: const Key('save-payment-profile'),
+              onPressed:
+                  (_busy || isStale) ? null : () => _saveBankDetails(profile),
+              child: Text(_busy ? 'Đang lưu…' : 'Lưu thông tin'),
+            ),
+            children: [
+              OfflineBanner(
+                isOffline: isStale,
+                message:
+                    'Đang ngoại tuyến — chỉ xem thông tin nhận tiền đã lưu',
+              ),
+              Text(
+                '${session.displayName ?? profile.displayName} · Chỉ bên trả có khoản nợ hoặc khoản chuyển mở mới xem được.',
+              ),
+              if (_feedback != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color:
+                        _isError ? const Color(0xFFFDECEA) : ExmaColors.pastel,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    _feedback!,
+                    style: TextStyle(
+                      color: _isError
+                          ? ExmaColors.dangerInk
+                          : ExmaColors.pastelInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('payment-bank-name'),
+                controller: _bankCtrl,
+                enabled: !isStale && !_busy,
+                decoration: const InputDecoration(
+                  labelText: 'Ngân hàng',
+                  hintText: 'Ví dụ: Vietcombank, Techcombank...',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('payment-account-holder'),
+                controller: _holderCtrl,
+                enabled: !isStale && !_busy,
+                decoration: const InputDecoration(
+                  labelText: 'Chủ tài khoản',
+                  hintText: 'NGUYEN VAN AN',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('payment-account-number'),
+                controller: _numberCtrl,
+                enabled: !isStale && !_busy,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Số tài khoản',
+                  hintText: '0000 0000 2036',
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                key: const Key('payment-qr-card'),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const CircleAvatar(
+                            backgroundColor: ExmaColors.pastel,
+                            child: Icon(
+                              Icons.qr_code_2_rounded,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Mã QR nhận tiền',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  profile.hasQr
+                                      ? 'Đã tải lên vùng private — chỉ chia sẻ đúng quyền'
+                                      : 'Thêm ảnh QR PNG/JPEG (tối đa 5 MB) từ thư viện',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_localPreviewPath != null &&
+                          File(_localPreviewPath!).existsSync()) ...[
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.file(
+                            File(_localPreviewPath!),
+                            height: 160,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      ExmaSecondaryPillButton(
+                        key: const Key('upload-qr-button'),
+                        onPressed:
+                            (_busy || isStale) ? null : _pickAndUploadQr,
+                        icon: const Icon(Icons.upload_file_outlined),
+                        child: Text(
+                          profile.hasQr
+                              ? 'Thay ảnh QR khác'
+                              : 'Chọn ảnh QR từ thiết bị',
+                        ),
+                      ),
+                      if (profile.hasQr) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          key: const Key('delete-qr-button'),
+                          onPressed: (_busy || isStale) ? null : _deleteQr,
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Xóa mã QR'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
