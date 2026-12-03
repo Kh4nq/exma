@@ -1,11 +1,11 @@
 {
-    "name": "exma_mobile",
-    "short_name": "exma_mobile",
+    "name": "ExMa",
+    "short_name": "ExMa",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FAF9F0",
+    "theme_color": "#4A582C",
+    "description": "ExMa — Expense Management",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
