@@ -1,4 +1,4 @@
-"""Deterministic VND splitter and ExactQuantity calculator matching FE."""
+"""Deterministic VND splitter, ExactQuantity calculator & text normalizer (HD03, HD07)."""
 
 from __future__ import annotations
 
@@ -6,19 +6,27 @@ import re
 import unicodedata
 from decimal import Decimal
 
-from app.core.envelope import AppError
+from app.core.errors import AppError
 
 _QTY_RE = re.compile(r"^\d{1,8}(?:\.\d{1,4})?$")
 _ID_RE = re.compile(r"^[a-z0-9_-]+$")
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _INT64_MAX = 9_223_372_036_854_775_807
 
 
 def normalize_text(value: str) -> str:
-    """Lowercase and strip Vietnamese diacritics for normalized_name."""
-    text = value.strip().lower().replace("đ", "d")
-    decomposed = unicodedata.normalize("NFD", text)
+    """Canonical Vietnamese text normalizer per HD07 §1.1.
+
+    1. Map đ/Đ -> d and lowercase.
+    2. NFKD decompose and strip combining diacritics ('Mn').
+    3. Replace all non-[a-z0-9] characters with spaces and collapse whitespace.
+    """
+    if not value:
+        return ""
+    text = value.replace("Đ", "d").replace("đ", "d").lower()
+    decomposed = unicodedata.normalize("NFKD", text)
     stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
-    return " ".join(stripped.split())
+    return _NON_ALNUM_RE.sub(" ", stripped).strip()
 
 
 def normalize_beneficiary_id(value: str) -> str:
@@ -26,8 +34,8 @@ def normalize_beneficiary_id(value: str) -> str:
     uid = value.strip().lower()
     if not _ID_RE.match(uid):
         raise AppError(
-            status_code=400,
-            code="INVALID_BENEFICIARY_ID",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message=f"ID người hưởng không hợp lệ: {value}",
         )
     return uid
@@ -41,9 +49,12 @@ def parse_exact_quantity(raw_qty: str) -> tuple[Decimal, int]:
     value = raw_qty.strip()
     if not _QTY_RE.match(value):
         raise AppError(
-            status_code=400,
-            code="INVALID_QUANTITY",
-            message=f"Số lượng không hợp lệ (tối đa 8 chữ số nguyên, 4 chữ số thập phân): {raw_qty}",
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=(
+                "Số lượng không hợp lệ (tối đa 8 chữ số nguyên, 4 chữ số thập phân): "
+                f"{raw_qty}"
+            ),
         )
     parts = value.split(".")
     whole = int(parts[0])
@@ -51,48 +62,48 @@ def parse_exact_quantity(raw_qty: str) -> tuple[Decimal, int]:
     scaled = whole * 10_000 + frac
     if scaled <= 0:
         raise AppError(
-            status_code=400,
-            code="INVALID_QUANTITY",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Số lượng phải lớn hơn 0.",
         )
     return Decimal(value), scaled
 
 
 def compute_line_total_vnd(unit_price_vnd: int, scaled_qty: int) -> int:
-    """Compute exact integer VND line total, rejecting fractional VND."""
+    """Compute exact integer VND line total, rejecting fractional VND (HD03 §1.1)."""
     if unit_price_vnd < 0:
         raise AppError(
-            status_code=400,
-            code="INVALID_UNIT_PRICE",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Đơn giá không được âm.",
         )
     product = scaled_qty * unit_price_vnd
     if product % 10_000 != 0:
         raise AppError(
-            status_code=400,
+            status_code=422,
             code="NON_INTEGER_LINE_TOTAL",
             message="Thành tiền (đơn giá × số lượng) phải là số nguyên VND.",
         )
     total = product // 10_000
     if total > _INT64_MAX:
         raise AppError(
-            status_code=400,
-            code="AMOUNT_OVERFLOW",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Thành tiền vượt quá giới hạn int64.",
         )
     return total
 
 
 def split_amount_vnd(line_total_vnd: int, beneficiary_ids: list[str]) -> dict[str, int]:
-    """Split line_total_vnd deterministically across sorted ASCII beneficiary IDs.
+    """Split line_total_vnd deterministically across sorted ASCII beneficiary IDs (BR-02).
 
     Remainder r (line_total_vnd % n) is distributed +1 VND to the first r IDs
     sorted in ascending ASCII order, matching splitAmountVnd() in bill_splitter.dart.
     """
     if line_total_vnd < 0:
         raise AppError(
-            status_code=400,
-            code="INVALID_AMOUNT",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Số tiền chia không được âm.",
         )
     if not beneficiary_ids:
@@ -101,8 +112,8 @@ def split_amount_vnd(line_total_vnd: int, beneficiary_ids: list[str]) -> dict[st
     ids = sorted(normalize_beneficiary_id(bid) for bid in beneficiary_ids)
     if len(set(ids)) != len(ids):
         raise AppError(
-            status_code=400,
-            code="DUPLICATE_BENEFICIARY",
+            status_code=422,
+            code="VALIDATION_ERROR",
             message="Danh sách người hưởng trong một dòng bị trùng lặp.",
         )
 

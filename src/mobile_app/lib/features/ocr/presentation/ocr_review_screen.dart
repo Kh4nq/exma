@@ -24,6 +24,8 @@ class OcrReviewScreen extends StatelessWidget {
             children: [
               Text(c.source.merchantGuess ?? 'Hóa đơn vừa quét',
                   style: Theme.of(context).textTheme.headlineSmall),
+              if (c.source.purchaseDateGuess != null)
+                Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
               const Text(
                   'Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.'),
               if (discrepancy != null && discrepancy != 0)
@@ -61,8 +63,9 @@ class OcrReviewScreen extends StatelessWidget {
                                       MaterialPageRoute(
                                           builder: (_) => OcrEditLineScreen(
                                               item: c.items[n])));
-                              if (edited != null && context.mounted)
+                              if (edited != null && context.mounted) {
                                 c.update(n, edited);
+                              }
                             },
                             icon: const Icon(Icons.edit_outlined)),
                         IconButton(
@@ -94,7 +97,7 @@ class OcrReviewScreen extends StatelessWidget {
             bottom: FilledButton(
                 key: const Key('ocr-apply'),
                 onPressed: c.canApply && context.canPop()
-                    ? () => context.pop<List<BillItemInput>>(c.toDraftItems())
+                    ? () => context.pop<OcrApplyPayload>(c.toApplyPayload())
                     : null,
                 child: const Text('Đưa vào nháp & gán người hưởng')));
       });

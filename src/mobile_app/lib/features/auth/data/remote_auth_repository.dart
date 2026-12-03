@@ -22,6 +22,7 @@ class RemoteAuthRepository implements AuthRepository {
         'email': email.trim(),
         'password': password,
       },
+      includeAuth: false,
     );
     return OtpChallengeDto.fromJson(res.data, issuedAt: res.serverTime);
   }
@@ -37,6 +38,7 @@ class RemoteAuthRepository implements AuthRepository {
         'email': email.trim(),
         'password': password,
       },
+      includeAuth: false,
     );
     return OtpChallengeDto.fromJson(res.data, issuedAt: res.serverTime);
   }
@@ -54,6 +56,7 @@ class RemoteAuthRepository implements AuthRepository {
         'purpose': purpose,
         'code': code.trim(),
       },
+      includeAuth: false,
     );
     return AuthSessionDto.fromJson(res.data);
   }
@@ -63,6 +66,7 @@ class RemoteAuthRepository implements AuthRepository {
     final res = await _client.post(
       '/auth/resend-otp',
       body: {'challenge_id': challengeId},
+      includeAuth: false,
     );
     return OtpChallengeDto.fromJson(res.data, issuedAt: res.serverTime);
   }

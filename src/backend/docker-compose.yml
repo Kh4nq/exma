@@ -25,9 +25,12 @@ services:
       - .env
     environment:
       DATABASE_URL: ${DATABASE_URL}
+    volumes:
+      - qr_data:/app/private_qr
     depends_on:
       db:
         condition: service_healthy
 
 volumes:
   pgdata:
+  qr_data:

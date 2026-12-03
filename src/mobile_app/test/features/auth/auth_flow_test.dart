@@ -6,12 +6,15 @@ import 'package:exma_mobile/app/router.dart';
 import 'package:exma_mobile/core/network/api_client.dart';
 import 'package:exma_mobile/core/network/api_error.dart';
 import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/network/network_providers.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/features/auth/application/auth_controller.dart';
 import 'package:exma_mobile/features/auth/data/remote_auth_repository.dart';
 import 'package:exma_mobile/features/auth/domain/auth_models.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
+import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
 
 class _FakeApiClient implements ApiClient {
   final Map<String, Future<ApiResponse<Map<String, dynamic>>> Function(Object?)>
@@ -22,6 +25,7 @@ class _FakeApiClient implements ApiClient {
   Future<ApiResponse<Map<String, dynamic>>> get(
     String path, {
     Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
   }) async {
     calls.add('GET $path');
     final handler = handlers['GET $path'];
@@ -34,6 +38,7 @@ class _FakeApiClient implements ApiClient {
     String path, {
     Object? body,
     String? idempotencyKey,
+    bool includeAuth = true,
   }) async {
     calls.add('POST $path');
     final handler = handlers['POST $path'];
@@ -43,17 +48,17 @@ class _FakeApiClient implements ApiClient {
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> put(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> patch(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> delete(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
@@ -61,11 +66,13 @@ class _FakeApiClient implements ApiClient {
           {required String fileField,
           required String filePath,
           Map<String, String>? fields,
-          String? idempotencyKey}) =>
+          String? idempotencyKey,
+          bool includeAuth = true}) =>
       throw UnimplementedError();
 
   @override
-  Future<List<int>> getBytes(String path) => throw UnimplementedError();
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
+      throw UnimplementedError();
 }
 
 ApiResponse<Map<String, dynamic>> _ok(Map<String, dynamic> data) => ApiResponse(
@@ -296,5 +303,132 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('Bữa tối nhà mình'), findsOneWidget);
+  });
+
+  testWidgets(
+      'RegisterScreen (UI-02) shows GT-04 card, blocks mismatched confirm password, and proceeds on match',
+      (t) async {
+    apiClient.handlers['POST /auth/register'] = (_) async => _ok({
+          'challenge_id': 'ch_reg_ui',
+          'purpose': OtpPurpose.register,
+          'masked_email': 'm***@example.com',
+          'expires_in_seconds': 300,
+          'resend_after_seconds': 60,
+        });
+
+    final router = createBillRouter(initialLocation: '/register');
+    addTearDown(router.dispose);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(apiClient)),
+          billRouterProvider.overrideWithValue(router),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('register-gt04-card')), findsOneWidget);
+    expect(find.textContaining('GT-04'), findsOneWidget);
+
+    await t.enterText(find.byKey(const Key('register-name')), 'Minh');
+    await t.enterText(
+        find.byKey(const Key('register-email')), 'minh@example.com');
+    await t.enterText(
+        find.byKey(const Key('register-password')), 'Password123');
+    await t.enterText(
+        find.byKey(const Key('register-confirm-password')), 'Password999');
+    await t.ensureVisible(find.byKey(const Key('register-submit')));
+    await t.tap(find.byKey(const Key('register-submit')));
+    await t.pumpAndSettle();
+
+    expect(find.text('Mật khẩu xác nhận không khớp.'), findsOneWidget);
+    expect(apiClient.calls.where((c) => c == 'POST /auth/register'), isEmpty);
+
+    await t.enterText(
+        find.byKey(const Key('register-confirm-password')), 'Password123');
+    await t.tap(find.byKey(const Key('register-submit')));
+    await t.pumpAndSettle();
+
+    expect(apiClient.calls, contains('POST /auth/register'));
+    expect(find.text('Nhập mã 6 chữ số'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Logout from ProfileScreen resets notifications and transitions without BillRepository StateError',
+      (t) async {
+    apiClient.handlers['GET /notifications'] = (_) async => _ok({
+          'items': [
+            {
+              'id': 'n_stale',
+              'event_type': 'BILL_CONFIRMED',
+              'resource_type': 'BILL',
+              'resource_id': 'b1',
+              'title': 'Thông báo cũ',
+              'body': 'Nội dung cũ',
+              'is_read': false,
+              'created_at': '2026-11-27T12:00:00Z',
+            }
+          ],
+        });
+    apiClient.handlers['POST /auth/logout'] = (_) async => _ok({'logged_out': true});
+    apiClient.handlers['GET /bills'] = (_) async => _ok({'items': []});
+
+    await tokenStore.writeAccessToken('jwt_logout_test');
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          apiClientProvider.overrideWithValue(apiClient),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(apiClient)),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+
+    // Seed notification state and authenticate
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_logout',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_logout_test',
+        );
+    container.read(notificationControllerProvider.notifier).state =
+        NotificationsState(
+      items: [
+        NotificationItemDto.fromJson({
+          'id': 'n_stale',
+          'event_type': 'BILL_CONFIRMED',
+          'resource_type': 'BILL',
+          'resource_id': 'b1',
+          'title': 'Thông báo cũ',
+          'body': 'Nội dung cũ',
+          'is_read': false,
+          'created_at': '2026-11-27T12:00:00Z',
+        }),
+      ],
+    );
+    expect(container.read(unreadNotificationCountProvider), 1);
+    await t.pumpAndSettle();
+    expect(find.text('Kho hóa đơn'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('vault-profile-action')));
+    await t.pumpAndSettle();
+    expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('profile-logout')));
+    await t.pumpAndSettle();
+
+    expect(t.takeException(), isNull);
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+    expect(container.read(notificationControllerProvider).items, isEmpty);
+    expect(container.read(unreadNotificationCountProvider), 0);
+    expect(find.text('Đăng nhập ExMa'), findsOneWidget);
   });
 }

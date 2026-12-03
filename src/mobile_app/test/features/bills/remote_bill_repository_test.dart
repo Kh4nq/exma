@@ -32,33 +32,34 @@ class FakeApiClient implements ApiClient {
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> get(String path,
-          {Map<String, dynamic>? queryParameters}) =>
+          {Map<String, dynamic>? queryParameters, bool includeAuth = true}) =>
       _record(ApiCall('GET', path, query: queryParameters));
   @override
   Future<ApiResponse<Map<String, dynamic>>> post(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       _record(ApiCall('POST', path, body: body, key: idempotencyKey));
   @override
   Future<ApiResponse<Map<String, dynamic>>> put(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       _record(ApiCall('PUT', path, body: body, key: idempotencyKey));
   @override
   Future<ApiResponse<Map<String, dynamic>>> patch(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnsupportedError('Unexpected PATCH');
   @override
   Future<ApiResponse<Map<String, dynamic>>> delete(String path,
-          {Object? body, String? idempotencyKey}) =>
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
       throw UnsupportedError('Unexpected DELETE');
   @override
   Future<ApiResponse<Map<String, dynamic>>> postMultipart(String path,
           {required String fileField,
           required String filePath,
           Map<String, String>? fields,
-          String? idempotencyKey}) =>
+          String? idempotencyKey,
+          bool includeAuth = true}) =>
       throw UnsupportedError('Unexpected multipart');
   @override
-  Future<List<int>> getBytes(String path) =>
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
       throw UnsupportedError('Unexpected bytes');
 }
 

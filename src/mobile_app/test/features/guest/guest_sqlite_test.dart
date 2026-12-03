@@ -213,4 +213,12 @@ void main() {
     addTearDown(container.dispose);
     expect(container.read(billRepositoryProvider), isA<GuestBillRepository>());
   });
+
+  test('HD07 §1.1 normalizer handles NFD diacritics and non-alphanumeric punctuation',
+      () {
+    expect(
+      normalizeVietnameseText('Ca\u0300-phê (sữa) — 100%!  Đậm_đà'),
+      'ca phe sua 100 dam da',
+    );
+  });
 }

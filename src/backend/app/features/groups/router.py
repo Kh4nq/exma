@@ -1,20 +1,25 @@
-"""FastAPI routers for Groups, Invitations & Claims (BE5)."""
+"""FastAPI routers for Groups, Invitations & Claims (BE5) per HD04."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError, ok_response
+from app.core.idempotency import check_idempotency, save_idempotency_record
 from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.groups import service
 from app.features.groups.schemas import (
+    ApproveClaimRequest,
+    ClaimVersionRequest,
     CreateGroupRequest,
     InviteMemberRequest,
     RejectClaimRequest,
+    RespondInvitationRequest,
     ReviewProposalRequest,
     SubmitClaimRequest,
+    UpdateGroupRequest,
 )
 from app.features.notifications.service import (
     NotificationEvent,
@@ -34,12 +39,33 @@ claim_proposals_router = APIRouter(prefix="/claim-proposals", tags=["Claims"])
 def create_group(
     body: CreateGroupRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
     data = service.create_group(db, current_user_id=current_user.id, body=body)
+    resp = ok_response(data, request, status_code=201)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     db.commit()
-    return ok_response(data, request, status_code=201)
+    return resp
 
 
 @groups_router.get("")
@@ -63,14 +89,65 @@ def get_group(
     return ok_response(data, request)
 
 
+@groups_router.patch("/{group_id}")
+def update_group(
+    group_id: str,
+    body: UpdateGroupRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
+    data = service.update_group(
+        db,
+        group_id=group_id,
+        current_user_id=current_user.id,
+        body=body,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    db.commit()
+    return resp
+
+
 @groups_router.post("/{group_id}/invitations", status_code=201)
 def invite_member(
     group_id: str,
     body: InviteMemberRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
     data = service.invite_member(
         db,
         group_id=group_id,
@@ -78,12 +155,21 @@ def invite_member(
         invitee_user_id=body.invitee_user_id,
         email=str(body.email) if body.email else None,
     )
+    resp = ok_response(data, request, status_code=201)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     events = [
         NotificationEvent(
             user_id=data["invitee_user_id"],
             event_type="GROUP_INVITATION",
-            resource_type="GROUP",
-            resource_id=group_id,
+            resource_type="INVITATION",
+            resource_id=data["id"],
             event_dedup_key=f"group_invite:{data['id']}",
             title="Lời mời tham gia nhóm",
             body=f"{data['inviter_name']} đã mời bạn tham gia nhóm {data['group_name']}.",
@@ -92,7 +178,7 @@ def invite_member(
     saved_events = persist_notifications(db, events)
     db.commit()
     dispatch_fcm_post_commit(db, saved_events)
-    return ok_response(data, request, status_code=201)
+    return resp
 
 
 @invitations_router.get("/incoming")
@@ -106,32 +192,111 @@ def list_invitations(
     return ok_response({"items": data}, request)
 
 
+@invitations_router.post("/{invitation_id}/respond")
+def respond_invitation(
+    invitation_id: str,
+    body: RespondInvitationRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
+    data = service.respond_invitation(
+        db,
+        invitation_id=invitation_id,
+        current_user_id=current_user.id,
+        action=body.action,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    db.commit()
+    return resp
+
+
 @invitations_router.post("/{invitation_id}/accept")
 def accept_invitation(
     invitation_id: str,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=None,
+    )
+    if cached is not None:
+        return cached
+
     data = service.accept_invitation(
         db, invitation_id=invitation_id, current_user_id=current_user.id
     )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     db.commit()
-    return ok_response(data, request)
+    return resp
 
 
 @invitations_router.post("/{invitation_id}/decline")
 def decline_invitation(
     invitation_id: str,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=None,
+    )
+    if cached is not None:
+        return cached
+
     data = service.decline_invitation(
         db, invitation_id=invitation_id, current_user_id=current_user.id
     )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     db.commit()
-    return ok_response(data, request)
+    return resp
 
 
 # ---------------------------------------------------------------------------
@@ -144,14 +309,53 @@ def decline_invitation(
 def open_claim_request(
     bill_id: str,
     request: Request,
+    body: ClaimVersionRequest | None = Body(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = service.open_claim_request(
-        db, bill_id=bill_id, current_user_id=current_user.id
+    payload = body.model_dump(mode="json") if body is not None else None
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
     )
+    if cached is not None:
+        return cached
+
+    data, bill_title, recipient_ids = service.open_claim_request(
+        db,
+        bill_id=bill_id,
+        current_user_id=current_user.id,
+        expected_version=body.expected_version if body else None,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    events = [
+        NotificationEvent(
+            user_id=uid,
+            event_type="CLAIM_REQUEST_OPENED",
+            resource_type="CLAIM_REQUEST",
+            resource_id=data["id"],
+            event_dedup_key=f"claim_request_opened:{data['id']}:{uid}",
+            title="Yêu cầu chọn món mới",
+            body=f"Chủ hóa đơn đã mở yêu cầu chọn món cho \"{bill_title}\".",
+        )
+        for uid in recipient_ids
+    ]
+    saved_events = persist_notifications(db, events)
     db.commit()
-    return ok_response(data, request)
+    dispatch_fcm_post_commit(db, saved_events)
+    return resp
 
 
 @claims_router.get("/{bill_id}/claims")
@@ -170,18 +374,56 @@ def submit_claim(
     bill_id: str,
     body: SubmitClaimRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = service.submit_claim(
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
+    data, sub_id, owner_id, bill_title = service.submit_claim(
         db,
         bill_id=bill_id,
         current_user_id=current_user.id,
-        bill_content_version=body.bill_content_version,
+        bill_content_version=body.expected_content_version,
         selected_item_ids=body.selected_item_ids,
     )
+    resp = ok_response(data, request, status_code=201)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    events = (
+        [
+            NotificationEvent(
+                user_id=owner_id,
+                event_type="CLAIM_SUBMITTED",
+                resource_type="BILL",
+                resource_id=bill_id,
+                event_dedup_key=f"claim_submitted:{sub_id}",
+                title="Có đề nghị khai phần mới",
+                body=f"{current_user.display_name} đã gửi phần dùng cho \"{bill_title}\".",
+            )
+        ]
+        if owner_id != current_user.id
+        else []
+    )
+    saved_events = persist_notifications(db, events)
     db.commit()
-    return ok_response(data, request, status_code=201)
+    dispatch_fcm_post_commit(db, saved_events)
+    return resp
 
 
 @claims_router.post("/{bill_id}/claims/{submission_id}/approve")
@@ -189,14 +431,38 @@ def approve_submission(
     bill_id: str,
     submission_id: str,
     request: Request,
+    body: ApproveClaimRequest | None = Body(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = service.approve_submission(
+    payload = body.model_dump(mode="json") if body is not None else None
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
+    data, bill_title = service.approve_submission(
         db,
         bill_id=bill_id,
         submission_id=submission_id,
         current_user_id=current_user.id,
+        expected_version=body.expected_version if body else None,
+        expected_content_version=body.expected_content_version if body else None,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
     )
     sub = next((s for s in data.get("submissions", []) if s["id"] == submission_id), None)
     events = (
@@ -208,16 +474,16 @@ def approve_submission(
                 resource_id=bill_id,
                 event_dedup_key=f"claim_approved:{submission_id}",
                 title="Đề nghị khai phần được duyệt",
-                body="Chủ hóa đơn đã duyệt phần bạn khai.",
+                body=f"Chủ hóa đơn đã duyệt phần bạn khai trên \"{bill_title}\".",
             )
         ]
-        if sub
+        if sub and sub["member_id"] != current_user.id
         else []
     )
     saved_events = persist_notifications(db, events)
     db.commit()
     dispatch_fcm_post_commit(db, saved_events)
-    return ok_response(data, request)
+    return resp
 
 
 @claims_router.post("/{bill_id}/claims/{submission_id}/reject")
@@ -226,15 +492,38 @@ def reject_submission(
     submission_id: str,
     body: RejectClaimRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = service.reject_submission(
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
+    data, bill_title = service.reject_submission(
         db,
         bill_id=bill_id,
         submission_id=submission_id,
         current_user_id=current_user.id,
         reason=body.reason,
+        expected_version=body.expected_version,
+        expected_content_version=body.expected_content_version,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
     )
     sub = next((s for s in data.get("submissions", []) if s["id"] == submission_id), None)
     events = (
@@ -242,20 +531,23 @@ def reject_submission(
             NotificationEvent(
                 user_id=sub["member_id"],
                 event_type="CLAIM_REJECTED",
-                resource_type="BILL",
-                resource_id=bill_id,
+                resource_type="CLAIM_REQUEST",
+                resource_id=sub["claim_request_id"],
                 event_dedup_key=f"claim_rejected:{submission_id}",
-                title="Đề nghị khai phần bị từ chối",
-                body="Chủ hóa đơn đã từ chối đề nghị khai phần của bạn.",
+                title="Yêu cầu chọn lại phần dùng",
+                body=(
+                    f"Chủ hóa đơn yêu cầu chọn lại phần trên \"{bill_title}\": "
+                    f"{body.reason}"
+                ),
             )
         ]
-        if sub
+        if sub and sub["member_id"] != current_user.id
         else []
     )
     saved_events = persist_notifications(db, events)
     db.commit()
     dispatch_fcm_post_commit(db, saved_events)
-    return ok_response(data, request)
+    return resp
 
 
 @claims_router.post("/{bill_id}/claim-requests/close")
@@ -263,14 +555,39 @@ def reject_submission(
 def close_claim_request(
     bill_id: str,
     request: Request,
+    body: ClaimVersionRequest | None = Body(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    payload = body.model_dump(mode="json") if body is not None else None
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
     data = service.close_claim_request(
-        db, bill_id=bill_id, current_user_id=current_user.id
+        db,
+        bill_id=bill_id,
+        current_user_id=current_user.id,
+        expected_version=body.expected_version if body else None,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
     )
     db.commit()
-    return ok_response(data, request)
+    return resp
 
 
 @claim_requests_router.post("/{claim_request_id}/proposals", status_code=201)
@@ -278,19 +595,58 @@ def submit_claim_by_request_id(
     claim_request_id: str,
     body: SubmitClaimRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
     bill_id = service.get_bill_id_for_claim_request(db, claim_request_id)
-    data = service.submit_claim(
+    data, sub_id, owner_id, bill_title = service.submit_claim(
         db,
         bill_id=bill_id,
         current_user_id=current_user.id,
-        bill_content_version=body.bill_content_version,
+        bill_content_version=body.expected_content_version,
         selected_item_ids=body.selected_item_ids,
+        claim_request_id=claim_request_id,
     )
+    resp = ok_response(data, request, status_code=201)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    events = (
+        [
+            NotificationEvent(
+                user_id=owner_id,
+                event_type="CLAIM_SUBMITTED",
+                resource_type="BILL",
+                resource_id=bill_id,
+                event_dedup_key=f"claim_submitted:{sub_id}",
+                title="Có đề nghị khai phần mới",
+                body=f"{current_user.display_name} đã gửi phần dùng cho \"{bill_title}\".",
+            )
+        ]
+        if owner_id != current_user.id
+        else []
+    )
+    saved_events = persist_notifications(db, events)
     db.commit()
-    return ok_response(data, request, status_code=201)
+    dispatch_fcm_post_commit(db, saved_events)
+    return resp
 
 
 @claim_proposals_router.post("/{proposal_id}/review")
@@ -298,60 +654,87 @@ def review_proposal(
     proposal_id: str,
     body: ReviewProposalRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
     bill_id = service.get_bill_id_for_submission(db, proposal_id)
     if body.action == "APPROVE":
-        data = service.approve_submission(
+        cr_data, bill_title = service.approve_submission(
             db,
             bill_id=bill_id,
             submission_id=proposal_id,
             current_user_id=current_user.id,
+            expected_version=body.expected_version,
+            expected_content_version=body.expected_content_version,
         )
-        ev_type, ev_title, ev_body = (
-            "CLAIM_APPROVED",
-            "Đề nghị khai phần được duyệt",
-            "Chủ hóa đơn đã duyệt phần bạn khai.",
-        )
+        ev_type = "CLAIM_APPROVED"
+        ev_res_type = "BILL"
+        ev_res_id = bill_id
+        ev_title = "Đề nghị khai phần được duyệt"
+        ev_body = f"Chủ hóa đơn đã duyệt phần bạn khai trên \"{bill_title}\"."
     else:
-        reason = (body.reason or "").strip()
+        reason = (body.reject_reason or "").strip()
         if not reason:
             raise AppError(
                 status_code=422,
                 code="VALIDATION_ERROR",
                 message="Lý do từ chối không được để trống.",
             )
-        data = service.reject_submission(
+        cr_data, bill_title = service.reject_submission(
             db,
             bill_id=bill_id,
             submission_id=proposal_id,
             current_user_id=current_user.id,
             reason=reason,
+            expected_version=body.expected_version,
+            expected_content_version=body.expected_content_version,
         )
-        ev_type, ev_title, ev_body = (
-            "CLAIM_REJECTED",
-            "Đề nghị khai phần bị từ chối",
-            "Chủ hóa đơn đã từ chối đề nghị khai phần của bạn.",
-        )
+        ev_type = "CLAIM_REJECTED"
+        ev_res_type = "CLAIM_REQUEST"
+        ev_res_id = cr_data["id"]
+        ev_title = "Yêu cầu chọn lại phần dùng"
+        ev_body = f"Chủ hóa đơn yêu cầu chọn lại phần trên \"{bill_title}\": {reason}"
 
-    sub = next((s for s in data.get("submissions", []) if s["id"] == proposal_id), None)
+    review_out = service.build_proposal_review_out(cr_data, proposal_id)
+    resp = ok_response(review_out, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+
+    sub = next((s for s in cr_data.get("submissions", []) if s["id"] == proposal_id), None)
     events = (
         [
             NotificationEvent(
                 user_id=sub["member_id"],
                 event_type=ev_type,
-                resource_type="BILL",
-                resource_id=bill_id,
+                resource_type=ev_res_type,
+                resource_id=ev_res_id,
                 event_dedup_key=f"{ev_type.lower()}:{proposal_id}",
                 title=ev_title,
                 body=ev_body,
             )
         ]
-        if sub
+        if sub and sub["member_id"] != current_user.id
         else []
     )
     saved_events = persist_notifications(db, events)
     db.commit()
     dispatch_fcm_post_commit(db, saved_events)
-    return ok_response(data, request)
+    return resp

@@ -67,11 +67,22 @@ final unreadNotificationCountProvider = Provider<int>(
 class NotificationController extends StateNotifier<NotificationsState> {
   final Ref _ref;
 
-  NotificationController(this._ref) : super(const NotificationsState());
+  NotificationController(this._ref) : super(const NotificationsState()) {
+    _ref.listen<SessionState>(billSessionProvider, (prev, next) {
+      if (prev?.mode != next.mode ||
+          prev?.scopeNamespace != next.scopeNamespace) {
+        state = const NotificationsState();
+      }
+    });
+  }
 
   NotificationRepository get _repo => _ref.read(notificationRepositoryProvider);
   ApiClient get _client => _ref.read(apiClientProvider);
   PushMessagingGateway get _push => _ref.read(pushMessagingGatewayProvider);
+
+  void reset() {
+    state = const NotificationsState();
+  }
 
   Future<void> loadNotifications({bool? unreadOnly}) async {
     final filterUnread = unreadOnly ?? state.unreadOnly;

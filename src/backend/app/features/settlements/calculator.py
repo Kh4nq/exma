@@ -182,3 +182,209 @@ def compute_settlement_plan(obligations: list[ObligationInput]) -> SettlementPla
         obligation_plans=obligation_plans,
         transfers=planned_transfers,
     )
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python Debts Summary Aggregation & Scope Isolation (HD06 §1.3 & §3.1)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SummaryObligationRow:
+    id: str
+    bill_id: str
+    debtor_id: str
+    creditor_id: str
+    remaining_amount_vnd: int
+    status: str
+    version: int
+    group_id: str | None = None
+
+
+@dataclass(frozen=True)
+class IssuedConfirmedAllocationRow:
+    allocated_amount_vnd: int
+    payer_id: str
+    payee_id: str
+    debtor_id: str
+    creditor_id: str
+    batch_scope: str
+    batch_group_id: str | None = None
+    bill_group_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ActiveBatchCandidate:
+    batch_id: str
+    scope: str
+    group_id: str | None
+    status: str
+    transfers: list[tuple[str, str, str]]  # (payer_id, payee_id, status)
+    source_parties: list[tuple[str, str]]  # (debtor_id, creditor_id)
+
+
+@dataclass(frozen=True)
+class DebtsSummaryComputed:
+    user_ids: list[str]
+    net_by_user: dict[str, int]
+    my_to_pay_vnd: int
+    my_to_receive_vnd: int
+    open_sources: list[dict]
+    active_batches: list[dict]
+
+
+def compute_debts_summary_data(
+    *,
+    current_user_id: str,
+    scope: str,
+    group_id: str | None,
+    counterparty_id: str | None,
+    my_group_ids: set[str],
+    initial_user_ids: set[str],
+    obligations: list[SummaryObligationRow],
+    issued_confirmed_allocs: list[IssuedConfirmedAllocationRow],
+    candidate_batches: list[ActiveBatchCandidate],
+) -> DebtsSummaryComputed:
+    """Compute scope-isolated balances, open sources, and active batches per HD06 §1.3 & §3.1."""
+    user_ids: set[str] = set(initial_user_ids) | {current_user_id}
+    net_by_user: dict[str, int] = defaultdict(int)
+    net_by_context_for_me: dict[str, int] = defaultdict(int)
+    open_sources: list[dict] = []
+
+    pair_set = {current_user_id, counterparty_id} if scope == "PAIR" and counterparty_id else set()
+
+    for ob in obligations:
+        if scope == "GROUP":
+            if ob.group_id != group_id:
+                continue
+        elif scope == "PAIR":
+            if {ob.debtor_id, ob.creditor_id} != pair_set:
+                continue
+        else:  # PERSONAL
+            in_my_group = ob.group_id is not None and ob.group_id in my_group_ids
+            involves_me = current_user_id in (ob.debtor_id, ob.creditor_id)
+            if not (in_my_group or involves_me):
+                continue
+
+        user_ids.add(ob.debtor_id)
+        user_ids.add(ob.creditor_id)
+        net_by_user[ob.creditor_id] += ob.remaining_amount_vnd
+        net_by_user[ob.debtor_id] -= ob.remaining_amount_vnd
+
+        ctx_key = (
+            f"group:{ob.group_id}"
+            if ob.group_id
+            else f"pair:{ob.debtor_id if ob.creditor_id == current_user_id else ob.creditor_id}"
+        )
+        if ob.creditor_id == current_user_id:
+            net_by_context_for_me[ctx_key] += ob.remaining_amount_vnd
+        elif ob.debtor_id == current_user_id:
+            net_by_context_for_me[ctx_key] -= ob.remaining_amount_vnd
+
+        if ob.status == "OPEN" and (
+            scope == "GROUP"
+            or ob.debtor_id == current_user_id
+            or ob.creditor_id == current_user_id
+        ):
+            open_sources.append(
+                {
+                    "obligation_id": ob.id,
+                    "bill_id": ob.bill_id,
+                    "debtor_id": ob.debtor_id,
+                    "creditor_id": ob.creditor_id,
+                    "remaining_amount_vnd": ob.remaining_amount_vnd,
+                    "version": ob.version,
+                }
+            )
+
+    for ia in issued_confirmed_allocs:
+        if scope == "GROUP":
+            if ia.batch_group_id != group_id:
+                continue
+        elif scope == "PAIR":
+            if ia.batch_scope != "PAIR" or {ia.payer_id, ia.payee_id} != pair_set:
+                continue
+        else:  # PERSONAL
+            grp = ia.batch_group_id or ia.bill_group_id
+            if grp is not None:
+                if grp not in my_group_ids:
+                    continue
+            elif current_user_id not in (
+                ia.payer_id,
+                ia.payee_id,
+                ia.debtor_id,
+                ia.creditor_id,
+            ):
+                continue
+
+        if ia.payer_id == ia.debtor_id and ia.payee_id == ia.creditor_id:
+            continue
+
+        amt = ia.allocated_amount_vnd
+        user_ids.update([ia.payer_id, ia.payee_id, ia.debtor_id, ia.creditor_id])
+        net_by_user[ia.creditor_id] += amt
+        net_by_user[ia.debtor_id] -= amt
+        net_by_user[ia.payer_id] += amt
+        net_by_user[ia.payee_id] -= amt
+
+        grp_ctx = ia.bill_group_id or ia.batch_group_id
+        other_peer = ia.payee_id if ia.payer_id == current_user_id else ia.payer_id
+        ctx_key = f"group:{grp_ctx}" if grp_ctx else f"pair:{other_peer}"
+        if ia.creditor_id == current_user_id:
+            net_by_context_for_me[ctx_key] += amt
+        if ia.debtor_id == current_user_id:
+            net_by_context_for_me[ctx_key] -= amt
+        if ia.payer_id == current_user_id:
+            net_by_context_for_me[ctx_key] += amt
+        if ia.payee_id == current_user_id:
+            net_by_context_for_me[ctx_key] -= amt
+
+    if scope in ("GROUP", "PAIR"):
+        my_net = net_by_user.get(current_user_id, 0)
+        my_to_pay = max(0, -my_net)
+        my_to_receive = max(0, my_net)
+    else:
+        my_to_pay = sum(-bal for bal in net_by_context_for_me.values() if bal < 0)
+        my_to_receive = sum(bal for bal in net_by_context_for_me.values() if bal > 0)
+
+    active_batches: list[dict] = []
+    for b in candidate_batches:
+        if b.status != "ISSUED":
+            continue
+        if scope == "GROUP":
+            if b.scope != "GROUP" or b.group_id != group_id:
+                continue
+        elif scope == "PAIR":
+            if b.scope != "PAIR":
+                continue
+            matches_pair = any(
+                {p, q} == pair_set for p, q, _ in b.transfers
+            ) or any({d, c} == pair_set for d, c in b.source_parties)
+            if not matches_pair:
+                continue
+        else:  # PERSONAL
+            in_my_group = b.scope == "GROUP" and b.group_id is not None and b.group_id in my_group_ids
+            in_transfers = any(current_user_id in (p, q) for p, q, _ in b.transfers)
+            in_sources = any(current_user_id in (d, c) for d, c in b.source_parties)
+            if not (in_my_group or in_transfers or in_sources):
+                continue
+
+        active_batches.append(
+            {
+                "batch_id": b.batch_id,
+                "status": b.status,
+                "confirmed_transfer_count": sum(
+                    1 for _, _, st in b.transfers if st == "CONFIRMED"
+                ),
+                "total_transfer_count": len(b.transfers),
+            }
+        )
+
+    return DebtsSummaryComputed(
+        user_ids=sorted(user_ids),
+        net_by_user=dict(net_by_user),
+        my_to_pay_vnd=my_to_pay,
+        my_to_receive_vnd=my_to_receive,
+        open_sources=open_sources,
+        active_batches=active_batches,
+    )

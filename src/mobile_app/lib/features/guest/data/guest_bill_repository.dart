@@ -33,6 +33,11 @@ class GuestBillRepository implements BillRepository {
     );
   }
 
+  Future<Map<String, String>> listParticipantNames() async {
+    final db = await _localDb.database;
+    return _loadParticipantNames(db);
+  }
+
   Future<Map<String, String>> _loadParticipantNames(DatabaseExecutor db) async {
     final rows = await db.query('guest_participants');
     return {

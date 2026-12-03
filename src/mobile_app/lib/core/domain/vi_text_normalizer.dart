@@ -17,11 +17,16 @@ const _viCharMap = <String, String>{
   'ỳ': 'y', 'ý': 'y', 'ỷ': 'y', 'ỹ': 'y', 'ỵ': 'y',
 };
 
-/// Normalizes Vietnamese text: lowercase, strip diacritics, keep `[a-z0-9]`,
-/// collapse spaces, and trim.
+/// Normalizes Vietnamese text (HD07 §1.1):
+/// 1. Lowercase
+/// 2. Map 'đ' -> 'd' and precomposed Vietnamese vowels -> ASCII
+/// 3. Strip combining diacritical marks (\u0300–\u036F)
+/// 4. Replace any non-`[a-z0-9]` sequence with a single space `' '`
+/// 5. Collapse spaces and trim both ends
 String normalizeVietnameseText(String raw) {
   final buf = StringBuffer();
   for (final rune in raw.toLowerCase().runes) {
+    if (rune >= 0x0300 && rune <= 0x036f) continue;
     final ch = String.fromCharCode(rune);
     buf.write(_viCharMap[ch] ?? ch);
   }

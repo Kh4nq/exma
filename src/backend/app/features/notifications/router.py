@@ -146,12 +146,32 @@ def get_my_profile(
 def update_my_profile(
     body: PaymentProfileUpdateRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
     data = service.upsert_my_payment_profile(db, current_user=current_user, body=body)
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     db.commit()
-    return ok_response(data, request)
+    return resp
 
 
 @payment_profiles_router.get("/{user_id}")

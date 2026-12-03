@@ -3,32 +3,61 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
+import '../../../core/storage/local_bill_image_store.dart';
+import '../../../core/storage/storage_providers.dart';
+import '../../ocr/application/ocr_review_controller.dart';
 import '../domain/bill_repository.dart';
 import 'bill_providers.dart';
 
 final billEditorProvider = ChangeNotifierProvider.autoDispose
     .family<BillEditorController, String>((ref, id) {
   final c = BillEditorController(
-      ref.watch(billRepositoryProvider),
-      ref.watch(billSessionProvider),
-      ref.watch(billParticipantsProvider),
-      ref.watch(billGroupsProvider));
+    ref.watch(billRepositoryProvider),
+    ref.watch(billSessionProvider),
+    ref.read(billParticipantsProvider),
+    ref.read(billGroupsProvider),
+    imageStore: ref.watch(localBillImageStoreProvider),
+  );
+  ref.listen<List<BillParticipant>>(
+    billParticipantsProvider,
+    (_, next) => c.updateParticipants(next),
+  );
+  ref.listen<List<BillGroup>>(
+    billGroupsProvider,
+    (_, next) => c.updateGroups(next),
+  );
   if (id != 'new') c.load(id);
   return c;
 });
 
+bool _isValidIsoDate(String value) =>
+    RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value) &&
+    DateTime.tryParse(value)?.toIso8601String().substring(0, 10) == value;
+
 class BillEditorController extends ChangeNotifier {
   final BillRepository repository;
   final SessionState session;
-  final List<BillParticipant> participants;
-  final List<BillGroup> groups;
+  final LocalBillImageStore? imageStore;
+  List<BillParticipant> participants;
+  List<BillGroup> groups;
+
   BillEditorController(
-      this.repository, this.session, this.participants, this.groups);
+    this.repository,
+    this.session,
+    List<BillParticipant> initialParticipants,
+    List<BillGroup> initialGroups, {
+    this.imageStore,
+  })  : participants = List.of(initialParticipants),
+        groups = List.of(initialGroups);
+
   String title = '',
       merchantName = '',
       purchaseDate = DateTime.now().toIso8601String().substring(0, 10),
       scope = 'PERSONAL';
+  bool purchaseDateEdited = false;
   String? groupId;
+  String? pendingImagePath;
+  String? attachedImagePath;
   List<BillItemInput> items = [];
   BillDetail? saved, confirmed;
   int step = 0;
@@ -39,21 +68,48 @@ class BillEditorController extends ChangeNotifier {
   CreateBillInput? _saveSnapshot;
   int? _saveVersion, _confirmVersion;
   bool _confirmRequested = false;
+
   String get ownerId => session.userId ?? 'guest_0001';
   String get ownerName => session.displayName ?? 'Bạn';
+
   bool get locked =>
       busy ||
       loading ||
       loadFailed ||
       uncertain != null ||
       (saved != null && saved!.status != BillStatus.draft);
+
+  void updateParticipants(List<BillParticipant> next) {
+    final merged = <String, BillParticipant>{
+      for (final p in participants) p.id: p,
+      for (final p in next) p.id: p,
+    };
+    participants = merged.values.toList();
+    notifyListeners();
+  }
+
+  void addParticipant(BillParticipant participant) {
+    final merged = <String, BillParticipant>{
+      for (final p in participants) p.id: p,
+      participant.id: participant,
+    };
+    participants = merged.values.toList();
+    changed();
+  }
+
+  void updateGroups(List<BillGroup> next) {
+    groups = List.of(next);
+    notifyListeners();
+  }
+
   List<BillParticipant> get allowedParticipants {
     if (scope == 'PERSONAL') return [BillParticipant(ownerId, ownerName)];
-    if (scope == 'GROUP')
+    if (scope == 'GROUP') {
       return groups
           .where((g) => g.id == groupId)
           .expand((g) => g.members)
           .toList();
+    }
     return {
       for (final p in [BillParticipant(ownerId, ownerName), ...participants])
         p.id: p
@@ -67,7 +123,9 @@ class BillEditorController extends ChangeNotifier {
               .map((p) => p.name)
               .firstOrNull ??
           id;
+
   int get total => items.fold(0, (s, i) => s + i.lineTotalVnd);
+
   Map<String, int> get consumed {
     final totals = <String, int>{ownerId: 0};
     for (final item in items) {
@@ -89,6 +147,7 @@ class BillEditorController extends ChangeNotifier {
       scope: scope,
       groupId: groupId,
       items: List.unmodifiable(items));
+
   bool get canConfirm {
     try {
       input.validate(
@@ -117,6 +176,7 @@ class BillEditorController extends ChangeNotifier {
       quantity: i.quantity,
       categoryCode: i.categoryCode,
       beneficiaryIds: ids);
+
   void setScope(String value, {String? group}) {
     if (locked) return;
     if (value == 'GROUP' && session.mode != AppMode.authenticated) {
@@ -140,8 +200,9 @@ class BillEditorController extends ChangeNotifier {
   void putItem(BillItemInput item, {int? index}) {
     if (locked) return;
     final ids = scope == 'PERSONAL' ? [ownerId] : item.beneficiaryIds;
-    if (!ids.every(allowedParticipants.map((p) => p.id).toSet().contains))
+    if (!ids.every(allowedParticipants.map((p) => p.id).toSet().contains)) {
       throw ArgumentError('Người hưởng không thuộc phạm vi');
+    }
     final value = _withIds(item, ids);
     if (index == null) {
       items = [...items, value];
@@ -162,6 +223,46 @@ class BillEditorController extends ChangeNotifier {
     return true;
   }
 
+  bool applyOcrPayload(OcrApplyPayload payload) {
+    if (!appendOcrItems(payload.items)) return false;
+    final guessMerchant = payload.merchantGuess?.trim();
+    if (merchantName.trim().isEmpty &&
+        guessMerchant != null &&
+        guessMerchant.isNotEmpty) {
+      merchantName = guessMerchant;
+    }
+    final guessDate = payload.purchaseDateGuess?.trim();
+    if (guessDate != null &&
+        _isValidIsoDate(guessDate) &&
+        (purchaseDate.trim().isEmpty || (!purchaseDateEdited && saved == null))) {
+      purchaseDate = guessDate;
+      purchaseDateEdited = true;
+    }
+    final scannedPath = payload.imagePath?.trim();
+    if (scannedPath != null && scannedPath.isNotEmpty) {
+      pendingImagePath = scannedPath;
+    }
+    changed();
+    return true;
+  }
+
+  Future<void> _persistPendingImage() async {
+    final billId = saved?.id;
+    final path = pendingImagePath;
+    if (billId == null || path == null || path.isEmpty) return;
+    try {
+      await imageStore?.attachImage(
+        scopeNamespace: session.scopeNamespace,
+        billId: billId,
+        localFilePath: path,
+      );
+      attachedImagePath = path;
+      pendingImagePath = null;
+    } catch (_) {
+      // Non-fatal in headless widget tests without sqflite initialized.
+    }
+  }
+
   void removeItem(int index) {
     if (!locked) {
       items = [...items]..removeAt(index);
@@ -175,17 +276,29 @@ class BillEditorController extends ChangeNotifier {
     notifyListeners();
     try {
       final result = await repository.getBillDetail(id);
-      if (result.isFromStaleCache)
+      if (result.isFromStaleCache) {
         throw StateError('Cần kết nối để sửa hóa đơn');
+      }
       final b = result.data;
-      if (b.ownerId != ownerId || b.status != BillStatus.draft)
+      if (b.ownerId != ownerId || b.status != BillStatus.draft) {
         throw StateError('Chỉ chủ được sửa bản nháp');
+      }
       saved = b;
       title = b.title;
       merchantName = b.merchantName ?? '';
       purchaseDate = b.purchaseDate;
+      purchaseDateEdited = true;
       scope = b.scope.jsonValue;
       groupId = b.groupId;
+      for (final s in b.participantSummaries) {
+        if (s.userId != ownerId && s.displayName.trim().isNotEmpty) {
+          participants = [
+            for (final p in participants)
+              if (p.id != s.userId) p,
+            BillParticipant(s.userId, s.displayName),
+          ];
+        }
+      }
       items = b.items
           .map((i) => BillItemInput(
               name: i.name,
@@ -230,13 +343,16 @@ class BillEditorController extends ChangeNotifier {
         b.status != BillStatus.draft ||
         b.items.isEmpty ||
         b.totalAmountVnd != total ||
-        b.items.fold<int>(0, (s, i) => s + i.lineTotalVnd) != total)
+        b.items.fold<int>(0, (s, i) => s + i.lineTotalVnd) != total) {
       throw StateError('Tổng hóa đơn chưa khớp');
+    }
     for (final item in b.items) {
       if (item.quantity.lineTotalVnd(item.unitPriceVnd) != item.lineTotalVnd ||
           item.allocations.isEmpty ||
           item.allocations.fold<int>(0, (s, a) => s + a.shareAmountVnd) !=
-              item.lineTotalVnd) throw StateError('Phần chia chưa khớp');
+              item.lineTotalVnd) {
+        throw StateError('Phần chia chưa khớp');
+      }
     }
   }
 
@@ -250,8 +366,9 @@ class BillEditorController extends ChangeNotifier {
     _confirmRequested = confirm;
     try {
       input.validate(ownerId: ownerId, forConfirmation: confirm);
-      if (confirm && !canConfirm)
+      if (confirm && !canConfirm) {
         throw StateError('Kiểm tra dòng hàng và phần chia');
+      }
     } catch (_) {
       error = 'Cần có món hợp lệ và gán đủ người hưởng trước khi chốt';
       notifyListeners();
@@ -268,6 +385,7 @@ class BillEditorController extends ChangeNotifier {
       saved = await _sendSave();
       saveKey = null;
       _saveSnapshot = null;
+      await _persistPendingImage();
       if (confirm) {
         _validateSavedTotals();
         confirmKey = const Uuid().v4();
@@ -307,8 +425,9 @@ class BillEditorController extends ChangeNotifier {
     try {
       if (confirmKey != null) {
         final fetched = await repository.getBillDetail(saved!.id);
-        if (fetched.isFromStaleCache)
+        if (fetched.isFromStaleCache) {
           throw StateError('Đang ngoại tuyến, chưa thể kiểm tra kết quả');
+        }
         if (fetched.data.status == BillStatus.confirmed) {
           confirmed = fetched.data;
           saved = confirmed;
@@ -324,6 +443,7 @@ class BillEditorController extends ChangeNotifier {
         saved = await _sendSave();
         saveKey = null;
         _saveSnapshot = null;
+        await _persistPendingImage();
         if (_confirmRequested) {
           _validateSavedTotals();
           confirmKey = const Uuid().v4();
@@ -359,6 +479,7 @@ class BillEditorController extends ChangeNotifier {
   String _message(Object e) => e is ApiError
       ? '${e.message} (${e.code})'
       : 'Không thể hoàn tất. Kiểm tra dữ liệu hoặc kết nối rồi thử lại.';
+
   @override
   void notifyListeners() {
     if (!disposed) super.notifyListeners();

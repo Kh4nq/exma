@@ -49,7 +49,7 @@ def get_current_user(
     except jwt.ExpiredSignatureError:
         raise AppError(
             status_code=401,
-            code="UNAUTHORIZED",
+            code="TOKEN_EXPIRED",
             message="Phiên đăng nhập đã hết hạn.",
         )
     except jwt.InvalidTokenError:

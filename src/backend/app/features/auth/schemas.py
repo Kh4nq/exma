@@ -53,6 +53,10 @@ class ResendOtpRequest(BaseModel):
     challenge_id: str = Field(..., min_length=1, description="ID challenge cần gửi lại OTP")
 
 
+class LogoutRequest(BaseModel):
+    fcm_token: str | None = Field(default=None, max_length=512)
+
+
 # ---------------------------------------------------------------------------
 # Auth — Response bodies (HD04 §1)
 # ---------------------------------------------------------------------------
