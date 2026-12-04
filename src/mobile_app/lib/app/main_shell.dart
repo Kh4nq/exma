@@ -1,0 +1,175 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../features/bills/application/bill_providers.dart';
+import '../features/notifications/application/notification_controller.dart';
+
+/// Floating pill 4-tab navigation shell + `+` FAB for authenticated sessions
+/// (Figma node-id=102-5942). Guest mode renders [child] without account tabs.
+class MainShell extends ConsumerWidget {
+  final String currentLocation;
+  final Widget child;
+
+  const MainShell({
+    super.key,
+    required this.currentLocation,
+    required this.child,
+  });
+
+  int _selectedIndex() {
+    if (currentLocation.startsWith('/bills')) return 1;
+    if (currentLocation.startsWith('/notifications')) return 2;
+    if (currentLocation.startsWith('/profile')) return 3;
+    return 0;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(billSessionProvider);
+    if (!session.isAuthenticated) return child;
+
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
+    final selected = _selectedIndex();
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 84),
+            child: child,
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 16,
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 60,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(32),
+                        border: Border.all(color: const Color(0xFFE2E5D8)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x14000000),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _ShellTab(
+                            key: const Key('nav-home'),
+                            icon: Icons.home_outlined,
+                            activeIcon: Icons.home,
+                            tooltip: 'Trang chủ',
+                            selected: selected == 0,
+                            onTap: () => context.go('/home'),
+                          ),
+                          _ShellTab(
+                            key: const Key('nav-bills'),
+                            icon: Icons.receipt_long_outlined,
+                            activeIcon: Icons.receipt_long,
+                            tooltip: 'Hóa đơn',
+                            selected: selected == 1,
+                            onTap: () => context.go('/bills'),
+                          ),
+                          _ShellTab(
+                            key: const Key('nav-notifications'),
+                            icon: Icons.notifications_outlined,
+                            activeIcon: Icons.notifications,
+                            tooltip: 'Thông báo',
+                            selected: selected == 2,
+                            badgeCount: unreadCount,
+                            onTap: () => context.go('/notifications'),
+                          ),
+                          _ShellTab(
+                            key: const Key('nav-profile'),
+                            icon: Icons.person_outline,
+                            activeIcon: Icons.person,
+                            tooltip: 'Cá nhân',
+                            selected: selected == 3,
+                            onTap: () => context.go('/profile'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FloatingActionButton(
+                    key: const Key('nav-add-bill'),
+                    heroTag: 'main-shell-add-bill',
+                    backgroundColor: const Color(0xFF4A582C),
+                    foregroundColor: Colors.white,
+                    shape: const CircleBorder(),
+                    tooltip: 'Tạo hóa đơn',
+                    onPressed: () => context.push('/bills/new'),
+                    child: const Icon(Icons.add),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShellTab extends StatelessWidget {
+  final IconData icon;
+  final IconData activeIcon;
+  final String tooltip;
+  final bool selected;
+  final int badgeCount;
+  final VoidCallback onTap;
+
+  const _ShellTab({
+    super.key,
+    required this.icon,
+    required this.activeIcon,
+    required this.tooltip,
+    required this.selected,
+    this.badgeCount = 0,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const olive = Color(0xFF4A582C);
+    const pastel = Color(0xFFECF2C4);
+
+    final iconWidget = Icon(
+      selected ? activeIcon : icon,
+      color: selected ? olive : const Color(0xFF5D6351),
+    );
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? pastel : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: badgeCount > 0
+              ? Badge(
+                  label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
+                  child: iconWidget,
+                )
+              : iconWidget,
+        ),
+      ),
+    );
+  }
+}
