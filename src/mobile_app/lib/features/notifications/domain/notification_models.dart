@@ -117,9 +117,15 @@ NotificationTargetRoute? resolveNotificationTargetRoute(
     case 'INVITATION':
       return const NotificationTargetRoute(path: '/groups');
     case 'SETTLEMENT_BATCH':
-      return NotificationTargetRoute(path: '/settlements/$resourceId');
+      return NotificationTargetRoute(
+        path: '/settlements/$resourceId',
+        verificationEndpoint: '/settlements/$resourceId',
+      );
     case 'TRANSFER':
-      return NotificationTargetRoute(path: '/transfers/$resourceId');
+      return NotificationTargetRoute(
+        path: '/transfers/$resourceId',
+        verificationEndpoint: '/transfers/$resourceId',
+      );
     default:
       return null;
   }

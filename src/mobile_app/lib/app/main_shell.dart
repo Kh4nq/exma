@@ -30,12 +30,13 @@ class MainShell extends ConsumerWidget {
 
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final selected = _selectedIndex();
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
       body: Stack(
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 84),
+            padding: EdgeInsets.only(bottom: 84 + bottomInset),
             child: child,
           ),
           Positioned(
@@ -47,58 +48,58 @@ class MainShell extends ConsumerWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Container(
-                      height: 60,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
+                    child: Material(
+                      color: Colors.white,
+                      elevation: 4,
+                      shadowColor: const Color(0x1F000000),
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(32),
-                        border: Border.all(color: const Color(0xFFE2E5D8)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 12,
-                            offset: Offset(0, 4),
-                          ),
-                        ],
+                        side: const BorderSide(color: Color(0xFFE2E5D8)),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _ShellTab(
-                            key: const Key('nav-home'),
-                            icon: Icons.home_outlined,
-                            activeIcon: Icons.home,
-                            tooltip: 'Trang chủ',
-                            selected: selected == 0,
-                            onTap: () => context.go('/home'),
+                      child: SizedBox(
+                        height: 60,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _ShellTab(
+                                key: const Key('nav-home'),
+                                icon: Icons.home_outlined,
+                                activeIcon: Icons.home,
+                                tooltip: 'Trang chủ',
+                                selected: selected == 0,
+                                onTap: () => context.go('/home'),
+                              ),
+                              _ShellTab(
+                                key: const Key('nav-bills'),
+                                icon: Icons.receipt_long_outlined,
+                                activeIcon: Icons.receipt_long,
+                                tooltip: 'Hóa đơn',
+                                selected: selected == 1,
+                                onTap: () => context.go('/bills'),
+                              ),
+                              _ShellTab(
+                                key: const Key('nav-notifications'),
+                                icon: Icons.notifications_outlined,
+                                activeIcon: Icons.notifications,
+                                tooltip: 'Thông báo',
+                                selected: selected == 2,
+                                badgeCount: unreadCount,
+                                onTap: () => context.go('/notifications'),
+                              ),
+                              _ShellTab(
+                                key: const Key('nav-profile'),
+                                icon: Icons.person_outline,
+                                activeIcon: Icons.person,
+                                tooltip: 'Cá nhân',
+                                selected: selected == 3,
+                                onTap: () => context.go('/profile'),
+                              ),
+                            ],
                           ),
-                          _ShellTab(
-                            key: const Key('nav-bills'),
-                            icon: Icons.receipt_long_outlined,
-                            activeIcon: Icons.receipt_long,
-                            tooltip: 'Hóa đơn',
-                            selected: selected == 1,
-                            onTap: () => context.go('/bills'),
-                          ),
-                          _ShellTab(
-                            key: const Key('nav-notifications'),
-                            icon: Icons.notifications_outlined,
-                            activeIcon: Icons.notifications,
-                            tooltip: 'Thông báo',
-                            selected: selected == 2,
-                            badgeCount: unreadCount,
-                            onTap: () => context.go('/notifications'),
-                          ),
-                          _ShellTab(
-                            key: const Key('nav-profile'),
-                            icon: Icons.person_outline,
-                            activeIcon: Icons.person,
-                            tooltip: 'Cá nhân',
-                            selected: selected == 3,
-                            onTap: () => context.go('/profile'),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),

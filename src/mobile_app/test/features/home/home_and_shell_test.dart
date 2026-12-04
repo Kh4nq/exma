@@ -12,6 +12,8 @@ import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_repository.dart';
+import 'package:exma_mobile/features/notifications/presentation/notifications_screen.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -193,4 +195,131 @@ void main() {
     expect(find.text('Đăng nhập ExMa'), findsOneWidget);
     expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
   });
+
+  testWidgets(
+      'HomeScreen (UI-04) renders populated groups and friends excluding self',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    final repo = MockBillRepository();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(repo),
+          billGroupsProvider.overrideWithValue([
+            const BillGroup(
+              'g1',
+              'Nhà chung',
+              [
+                BillParticipant(BillFixtures.an, 'An'),
+                BillParticipant(BillFixtures.binh, 'Bình'),
+              ],
+            ),
+          ]),
+          billParticipantsProvider.overrideWithValue([
+            const BillParticipant(BillFixtures.an, 'An'),
+            const BillParticipant(BillFixtures.binh, 'Bình'),
+          ]),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_home_populated',
+        );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('home-group-g1')), findsOneWidget);
+    expect(find.text('Nhà chung'), findsOneWidget);
+    expect(find.byKey(const Key('home-person-${BillFixtures.binh}')),
+        findsOneWidget);
+    expect(find.text('Bình'), findsOneWidget);
+    expect(
+        find.byKey(const Key('home-person-${BillFixtures.an}')), findsNothing);
+  });
+
+  testWidgets(
+      'NotificationsScreen (UI-40) shows search action and groups unread vs read sections',
+      (t) async {
+    final fakeRepo = _FakeNotificationRepository([
+      NotificationItemDto.fromJson({
+        'id': 'n_unread',
+        'event_type': 'TRANSFER_REPORTED',
+        'resource_type': 'TRANSFER',
+        'resource_id': 'tr_1',
+        'title': 'Bình báo đã chuyển',
+        'body': '180.000 đ',
+        'is_read': false,
+        'created_at': '2026-11-27T12:00:00Z',
+      }),
+      NotificationItemDto.fromJson({
+        'id': 'n_read',
+        'event_type': 'BILL_CONFIRMED',
+        'resource_type': 'BILL',
+        'resource_id': 'b_1',
+        'title': 'Hóa đơn đã chốt',
+        'body': 'Bữa tối nhà mình',
+        'is_read': true,
+        'created_at': '2026-11-27T11:00:00Z',
+      }),
+    ]);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationRepositoryProvider.overrideWithValue(fakeRepo),
+        ],
+        child: const MaterialApp(home: NotificationsScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('notif-search')), findsOneWidget);
+    expect(find.text('CẦN XỬ LÝ'), findsOneWidget);
+    expect(find.text('CẬP NHẬT'), findsOneWidget);
+    expect(find.text('Bình báo đã chuyển'), findsOneWidget);
+    expect(find.text('Hóa đơn đã chốt'), findsOneWidget);
+  });
+}
+
+class _FakeNotificationRepository implements NotificationRepository {
+  final List<NotificationItemDto> _items;
+  _FakeNotificationRepository(this._items);
+
+  @override
+  Future<NotificationListPage> listNotifications({
+    bool unreadOnly = false,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final filtered =
+        unreadOnly ? _items.where((i) => !i.isRead).toList() : _items;
+    return NotificationListPage(
+      items: filtered,
+      unreadCount: _items.where((i) => !i.isRead).length,
+    );
+  }
+
+  @override
+  Future<NotificationItemDto> markRead(String notificationId) async =>
+      _items.firstWhere((i) => i.id == notificationId).copyWith(isRead: true);
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<void> registerFcmToken({
+    required String fcmToken,
+    String platform = 'ANDROID',
+  }) async {}
+
+  @override
+  Future<void> unregisterFcmToken(String fcmToken) async {}
 }
