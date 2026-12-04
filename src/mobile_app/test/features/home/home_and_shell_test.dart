@@ -13,6 +13,7 @@ import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_repository.dart';
+import 'package:exma_mobile/features/notifications/domain/push_messaging_gateway.dart';
 import 'package:exma_mobile/features/notifications/presentation/notifications_screen.dart';
 
 void main() {
@@ -287,10 +288,106 @@ void main() {
     expect(find.text('Bình báo đã chuyển'), findsOneWidget);
     expect(find.text('Hóa đơn đã chốt'), findsOneWidget);
   });
+
+  testWidgets(
+      'MainShell prefetches notifications and syncs FCM once on authenticated cold-start to /home',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    final repo = MockBillRepository();
+    final fakeNotifRepo = _FakeNotificationRepository([
+      NotificationItemDto.fromJson({
+        'id': 'n_bg_1',
+        'event_type': 'BILL_CONFIRMED',
+        'resource_type': 'BILL',
+        'resource_id': 'b_1',
+        'title': 'Thông báo nền',
+        'body': 'Chưa đọc',
+        'is_read': false,
+        'created_at': '2026-11-27T12:00:00Z',
+      }),
+    ]);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(repo),
+          notificationRepositoryProvider.overrideWithValue(fakeNotifRepo),
+          pushMessagingGatewayProvider.overrideWithValue(_FakePushGateway()),
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+              email: 'an@example.com',
+            ),
+          ),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(fakeNotifRepo.registeredTokens, ['fcm_cold_start_token']);
+  });
+
+  testWidgets(
+      'BillVaultScreen hides duplicate bottom create button when authenticated inside MainShell',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    final repo = MockBillRepository();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_vault_dedup',
+        );
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('nav-bills')));
+    await t.pumpAndSettle();
+
+    expect(find.text('Kho hóa đơn'), findsOneWidget);
+    expect(find.byKey(const Key('nav-add-bill')), findsOneWidget);
+    expect(find.text('Tạo hóa đơn'), findsNothing);
+  });
+}
+
+class _FakePushGateway implements PushMessagingGateway {
+  @override
+  Future<bool> requestPermission() async => true;
+
+  @override
+  Future<String?> getToken() async => 'fcm_cold_start_token';
+
+  @override
+  Stream<String> get onTokenRefresh => const Stream.empty();
+
+  @override
+  Stream<PushPayload> get onForegroundMessage => const Stream.empty();
+
+  @override
+  Stream<PushPayload> get onNotificationOpened => const Stream.empty();
 }
 
 class _FakeNotificationRepository implements NotificationRepository {
   final List<NotificationItemDto> _items;
+  final List<String> registeredTokens = [];
   _FakeNotificationRepository(this._items);
 
   @override
@@ -318,7 +415,9 @@ class _FakeNotificationRepository implements NotificationRepository {
   Future<void> registerFcmToken({
     required String fcmToken,
     String platform = 'ANDROID',
-  }) async {}
+  }) async {
+    registeredTokens.add(fcmToken);
+  }
 
   @override
   Future<void> unregisterFcmToken(String fcmToken) async {}

@@ -68,6 +68,7 @@ final billRouterProvider = Provider<GoRouter>((ref) {
     (_, __) => refreshNotifier.notify(),
   );
   final router = createBillRouter(
+    initialLocation: '/home',
     refreshListenable: refreshNotifier,
     readSession: () => ref.read(billSessionProvider),
   );

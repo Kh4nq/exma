@@ -6,7 +6,7 @@ import '../features/notifications/application/notification_controller.dart';
 
 /// Floating pill 4-tab navigation shell + `+` FAB for authenticated sessions
 /// (Figma node-id=102-5942). Guest mode renders [child] without account tabs.
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   final String currentLocation;
   final Widget child;
 
@@ -16,17 +16,49 @@ class MainShell extends ConsumerWidget {
     required this.child,
   });
 
+  @override
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  String? _bootstrappedScope;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleBootstrapIfNeeded(ref.read(billSessionProvider));
+  }
+
+  void _scheduleBootstrapIfNeeded(SessionState session) {
+    if (!session.isAuthenticated) {
+      _bootstrappedScope = null;
+      return;
+    }
+    if (_bootstrappedScope == session.scopeNamespace) return;
+    _bootstrappedScope = session.scopeNamespace;
+    Future.microtask(() {
+      if (!mounted) return;
+      ref
+          .read(notificationControllerProvider.notifier)
+          .bootstrapAuthenticatedSession();
+    });
+  }
+
   int _selectedIndex() {
-    if (currentLocation.startsWith('/bills')) return 1;
-    if (currentLocation.startsWith('/notifications')) return 2;
-    if (currentLocation.startsWith('/profile')) return 3;
+    if (widget.currentLocation.startsWith('/bills')) return 1;
+    if (widget.currentLocation.startsWith('/notifications')) return 2;
+    if (widget.currentLocation.startsWith('/profile')) return 3;
     return 0;
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    ref.listen<SessionState>(
+      billSessionProvider,
+      (_, next) => _scheduleBootstrapIfNeeded(next),
+    );
     final session = ref.watch(billSessionProvider);
-    if (!session.isAuthenticated) return child;
+    if (!session.isAuthenticated) return widget.child;
 
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final selected = _selectedIndex();
@@ -37,7 +69,7 @@ class MainShell extends ConsumerWidget {
         children: [
           Padding(
             padding: EdgeInsets.only(bottom: 84 + bottomInset),
-            child: child,
+            child: widget.child,
           ),
           Positioned(
             left: 16,
