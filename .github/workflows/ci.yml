@@ -78,7 +78,7 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     env:
-      DATABASE_URL: postgresql://exma:exma_ci_pass@localhost:5432/exma_db
+      DATABASE_URL: postgresql+psycopg2://exma:exma_ci_pass@localhost:5432/exma_db
       APP_ENV: test
       JWT_SECRET: exma_ci_only_jwt_secret_key_min_32_bytes_2026
       DEMO_FIXED_OTP: ''
