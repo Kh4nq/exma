@@ -122,3 +122,56 @@ reviewer's active annotation browser profile. The SVG and JSON fixtures are
 invented, with an explicit synthetic provenance; generate replay into `tmp/`
 using `tests/fixtures/captures.synthetic.json` and supply its image map to the
 diagnostic builder.
+
+## Frozen evaluation framework and P03 evidence adapter
+
+From the repository root, with all data paths pointing to local files:
+
+```powershell
+python src/mobile_app/tool/ai/receipt_lab/evaluation/evaluator.py --labels $approvedLabels --anchors $fixedAnchors --predictions $replay --manifest $manifestCsv --output "$out/evaluation.json"
+python -m unittest discover -s src/mobile_app/tool/ai/receipt_lab/evaluation -p 'test_*.py' -v
+python src/mobile_app/tool/ai/receipt_lab/build_view.py evaluation --captures $captures --replay $replay --images $imageMap --annotations $approvedLabels --anchors $fixedAnchors --evaluation "$out/evaluation.json" --output "$out/evaluation-view"
+```
+
+The evaluator is the reviewed P02C implementation, unchanged. Do not use Python
+`-O`: the original CLI uses an assertion to refuse existing outputs. Its 19
+synthetic tests preserve matching, normalization and denominator behavior. Extra
+tests cover the adapter and view join. CLI stdout includes reference diagnostics;
+redirect logs only into ignored local outputs. Do not commit generated JSON or JS.
+
+The Evaluation Inspector reuses diagnostics/trace and adds GT ↔ prediction,
+FN/FP, field states, matching evidence, metadata and aggregate metrics. It shows
+the supplied result; it does not recompute scores or verify review authenticity.
+Run-specific causal notes and manual adjudication details are omitted; retain
+the original local audit alongside the generated view. Use browser checks with
+`--evaluation $evaluationUrl` for this mode.
+
+P03 candidates can directly emit P01-compatible replay (`cases[].result`, with
+item-aligned `rows[].bands` and `layout.bands[].tokens`), or add
+`cases[].item_source_ids`, a list per output item of original source triples:
+
+```json
+{"item_source_ids": [[[0, 0, 0], [0, 0, 1]], [[0, 1, 0]]]}
+```
+
+This example is invented and represents two output items. Pass that envelope to:
+
+```powershell
+python src/mobile_app/tool/ai/receipt_lab/evaluation/evidence_adapter.py --predictions $candidateExport --captures $captures --output "$out/candidate-replay.json"
+```
+
+The adapter copies item values/order, resolves original source IDs and bounds
+from saved geometry, and creates one serialization band per item. Those bands
+are **not** parser decisions or reconstructed grouping. No labels/anchors are
+accepted. Empty/unknown/malformed evidence is rejected; duplicate predictions
+may share source evidence and remain subject to one-to-one matching. Preserve
+line/block fallback IDs; never relabel source identity based on field agreement.
+Use a direct debug export when the candidate already supplies native bands/traces.
+
+Keep the reviewed threshold (0.50), anchors, scopes, normalization and denominators
+fixed for comparisons. Missing originals must fail; parser exceptions retain FN.
+Run candidates only when P03 is separately assigned. See the
+[protocol](../../../../../docs/git_history/template3/receipt_evaluation_protocol.md)
+and [baseline analysis](../../../../../docs/git_history/template3/receipt_baseline_analysis.md)
+for scoring, uncertainty and limits. Research labels and identity anchors stay
+outside the runtime parser and app assets.

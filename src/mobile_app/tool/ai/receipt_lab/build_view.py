@@ -79,13 +79,15 @@ def diagnostic(captures, replay, images, image_base, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['diagnostic', 'annotation'])
+    parser.add_argument('mode', choices=['diagnostic', 'annotation', 'evaluation'])
     parser.add_argument('--output', type=pathlib.Path, required=True)
     parser.add_argument('--captures', type=pathlib.Path)
     parser.add_argument('--replay', type=pathlib.Path)
     parser.add_argument('--images', type=pathlib.Path)
     parser.add_argument('--annotations', type=pathlib.Path)
     parser.add_argument('--image-base', type=pathlib.Path)
+    parser.add_argument('--evaluation', type=pathlib.Path)
+    parser.add_argument('--anchors', type=pathlib.Path)
     args = parser.parse_args()
     output = args.output.resolve()
     if output.exists():
@@ -114,7 +116,15 @@ def main():
             parser.error('--captures, --replay and --images required')
         payload = diagnostic(read(args.captures), read(args.replay), read(args.images),
                              args.images.resolve().parent, output)
+        if args.mode == 'evaluation':
+            if not all([args.annotations, args.evaluation, args.anchors]):
+                parser.error('--annotations, --evaluation and --anchors required')
+            from evaluation.view import attach
+            attach(payload, read(args.annotations), read(args.evaluation), read(args.anchors))
         shutil.copytree(assets, output)
+        if args.mode == 'evaluation':
+            shutil.copyfile(HERE/'evaluation/index.html', output/'index.html')
+            shutil.copyfile(HERE/'evaluation/evaluation.js', output/'evaluation.js')
         script(output/'data.js', 'INSPECTOR_DATA', payload)
     print('Built local Inspector:', output)
 
