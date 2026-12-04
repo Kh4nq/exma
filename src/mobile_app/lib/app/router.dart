@@ -13,6 +13,8 @@ import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
 import '../features/bills/presentation/bill_trash_screen.dart';
 import '../features/bills/presentation/bill_vault_screen.dart';
+import '../features/home/presentation/guest_home_screen.dart';
+import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
 
@@ -113,7 +115,7 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/guest-home',
-          builder: (_, __) => const BillVaultScreen(),
+          builder: (_, __) => const GuestHomeScreen(),
         ),
         GoRoute(
           path: '/guest-require-login',
@@ -125,7 +127,7 @@ GoRouter createBillRouter({
             child: child,
           ),
           routes: [
-            GoRoute(path: '/home', builder: (_, s) => const BillVaultScreen()),
+            GoRoute(path: '/home', builder: (_, s) => const HomeScreen()),
             GoRoute(path: '/bills', builder: (_, s) => const BillVaultScreen()),
             GoRoute(
               path: '/bills/trash',
