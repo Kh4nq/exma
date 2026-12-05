@@ -33,6 +33,9 @@ Thumbs.db
 postgres_data/
 *.db
 *.sqlite3
+src/backend/backups/
+*.dump
+*.dump.sha256
 
 # Shared documentation renderer (local dependencies and generated files)
 .venv-docs/
