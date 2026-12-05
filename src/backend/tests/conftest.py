@@ -94,19 +94,14 @@ def _ensure_postgres_test_db(test_url: str) -> bool:
 @pytest.fixture(scope="session")
 def pg_engine() -> Generator[Engine, None, None]:
     test_url = _resolve_test_db_url()
-    has_explicit_db_env = bool(
-        os.getenv("TEST_DATABASE_URL", "").strip()
-        or os.getenv("DATABASE_URL", "").strip()
-    )
     is_strict_env = (
-        os.getenv("APP_ENV", "").strip().lower() == "test"
-        or (os.getenv("CI", "").strip().lower() == "true" and has_explicit_db_env)
+        os.getenv("CI", "").strip().lower() == "true"
+        or os.getenv("APP_ENV", "").strip().lower() == "test"
     )
     if not test_url.startswith("postgresql") or not _ensure_postgres_test_db(test_url):
         if is_strict_env:
             pytest.fail(
-                "PostgreSQL 16 is required when APP_ENV=test or CI=true with DATABASE_URL configured, "
-                "but it is not reachable."
+                "PostgreSQL 16 is required when CI=true or APP_ENV=test, but it is not reachable."
             )
         pytest.skip("PostgreSQL 16 is not reachable for integration tests.")
     engine = create_engine(test_url, pool_pre_ping=True, pool_size=10, max_overflow=10)
