@@ -274,6 +274,7 @@ def test_log_redaction_filter_masks_secrets_and_qr_paths() -> None:
         msg=(
             "otp=654321 password=SecretPass! account_number=0123456789 "
             "fcm_token=abc_xyz_token path=/app/private_qr/an_qr.png "
+            r"win_path=C:\app\private_qr\binh_qr.png rel_path=private_qr\chi_qr.png "
             "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"
         ),
         args=(),
@@ -282,7 +283,16 @@ def test_log_redaction_filter_masks_secrets_and_qr_paths() -> None:
     filt = SensitiveLogRedactionFilter()
     filt.filter(record)
     formatted = RedactingFormatter("%(message)s").format(record)
-    for secret in ("654321", "SecretPass!", "0123456789", "abc_xyz_token", "an_qr.png", "eyJhbGciOi"):
+    for secret in (
+        "654321",
+        "SecretPass!",
+        "0123456789",
+        "abc_xyz_token",
+        "an_qr.png",
+        "binh_qr.png",
+        "chi_qr.png",
+        "eyJhbGciOi",
+    ):
         assert secret not in formatted
 
 

@@ -130,3 +130,28 @@ tests/test_settlements_ledger.py::test_concurrent_cancel_vs_issue_settlement_onl
   }
 }
 ```
+
+---
+
+## 4. Kiểm chứng vòng lặp Migration Alembic (`BE10` trên PostgreSQL 16 Docker)
+
+```text
+> docker compose exec web alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+
+> docker compose exec web alembic downgrade -1
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0005_ledger_qr_claims_hardening -> 0004_device_tokens, Add netted_amount_vnd to settlement_batch_sources and notes/reasons to transfer_items.
+
+> docker compose exec web alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 0004_device_tokens -> 0005_ledger_qr_claims_hardening, Add netted_amount_vnd to settlement_batch_sources and notes/reasons to transfer_items.
+
+> docker compose exec web alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0005_ledger_qr_claims_hardening (head)
+```

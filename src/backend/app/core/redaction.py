@@ -15,7 +15,9 @@ _KV_SECRET_RE = re.compile(
     r"(?i)\b(password|password_hash|access_token|refresh_token|fcm_token|"
     r"jwt_secret|smtp_password|otp|otp_code|account_number|qr_storage_key)\s*=\s*([^\s,&;'\"]+)"
 )
-_QR_PATH_RE = re.compile(r"(?:/app/)?private_qr/[^\s\"'<>]+")
+_QR_PATH_RE = re.compile(
+    r"(?:(?:[A-Za-z]:)?[/\\](?:[^\s\"'<>\\/]+[/\\])*)?private_qr[/\\][^\s\"'<>]+"
+)
 
 
 def redact_sensitive_text(value: str) -> str:
