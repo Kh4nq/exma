@@ -125,9 +125,22 @@ def main() -> None:
         conn.execute(text(f"CREATE DATABASE {drill_db}"))
 
     try:
-        subprocess.run(
-            ["pg_restore", "--no-owner", "--no-privileges", "-d", drill_url, args.dump],
+        dump_sql = subprocess.run(
+            ["pg_restore", "--no-owner", "--no-privileges", "-f", "-", args.dump],
             check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        # pg_restore 17+ emits `SET transaction_timeout = 0;` which PG 16 rejects.
+        filtered_sql = "\n".join(
+            line for line in dump_sql.splitlines() if not line.startswith("SET transaction_timeout")
+        )
+        subprocess.run(
+            ["psql", "-v", "ON_ERROR_STOP=1", "-d", drill_url],
+            input=filtered_sql,
+            check=True,
+            text=True,
+            capture_output=True,
         )
         source_metrics = _collect_metrics(source_url)
         drill_metrics = _collect_metrics(drill_url)
