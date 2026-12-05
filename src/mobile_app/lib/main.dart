@@ -1,15 +1,75 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/bills_app.dart';
+import 'core/config/env.dart';
 import 'features/bills/application/bill_providers.dart';
 import 'features/bills/data/bill_fixtures.dart';
 import 'features/bills/data/mock_bill_repository.dart';
+import 'features/bills/domain/bill_repository.dart';
 import 'features/smart_ai/application/ai_classifier_provider.dart';
 import 'features/smart_ai/application/ai_receipt_providers.dart';
 import 'features/smart_ai/category/keyword_category_classifier.dart';
 
-/// Explicit demo composition root. DP replaces these overrides with real sessions/repos.
-Future<void> main() async {
+export 'app/bills_app.dart' show BillsApp, ExmaApp;
+
+/// Opt-in mock overrides used only when `--dart-define=EXMA_DEMO_MOCK=true`
+/// or explicitly injected in tests.
+List<Override> buildDemoMockOverrides({
+  KeywordCategoryClassifier? classifier,
+  BillRepository? repository,
+}) {
+  final repo = repository ?? MockBillRepository();
+  return [
+    if (classifier != null) ...aiManualEntryOverrides(classifier: classifier),
+    billRepositoryProvider.overrideWithValue(repo),
+    demoModeProvider.overrideWithValue(true),
+    billSessionProvider.overrideWithValue(const SessionState(
+      mode: AppMode.authenticated,
+      userId: BillFixtures.an,
+      displayName: 'An',
+    )),
+    billParticipantsProvider.overrideWithValue(const [
+      BillParticipant(BillFixtures.an, 'An'),
+      BillParticipant(BillFixtures.binh, 'Bình'),
+      BillParticipant(BillFixtures.chi, 'Chi'),
+    ]),
+    billGroupsProvider.overrideWithValue(const [
+      BillGroup(BillFixtures.groupId, 'Nhà chung', [
+        BillParticipant(BillFixtures.an, 'An'),
+        BillParticipant(BillFixtures.binh, 'Bình'),
+        BillParticipant(BillFixtures.chi, 'Chi'),
+      ]),
+    ]),
+  ];
+}
+
+/// Builds the root [ProviderScope] + [ExmaApp] widget tree.
+Widget buildExmaAppScope({
+  required KeywordCategoryClassifier classifier,
+  bool demoMock = ExmaEnv.demoMockMode,
+  List<Override> extraOverrides = const [],
+}) {
+  final overrides = <Override>[
+    if (demoMock)
+      ...buildDemoMockOverrides(classifier: classifier)
+    else ...[
+      ...aiManualEntryOverrides(classifier: classifier),
+      demoModeProvider.overrideWithValue(false),
+    ],
+    ...extraOverrides,
+  ];
+  return ProviderScope(
+    overrides: overrides,
+    child: const ExmaApp(),
+  );
+}
+
+/// Starts ExMa in real mode by default (`demoModeProvider = false`, session
+/// restore + `/login` guard + AI4/AI5), or in mock mode when [demoMock] is true.
+Future<void> runExmaApp({
+  bool demoMock = ExmaEnv.demoMockMode,
+  List<Override> extraOverrides = const [],
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
   final KeywordCategoryClassifier classifier;
   try {
@@ -31,25 +91,14 @@ Future<void> main() async {
     ));
     return;
   }
-  runApp(ProviderScope(overrides: [
-    ...aiManualEntryOverrides(classifier: classifier),
-    billRepositoryProvider.overrideWithValue(MockBillRepository()),
-    demoModeProvider.overrideWithValue(true),
-    billSessionProvider.overrideWithValue(const SessionState(
-        mode: AppMode.authenticated,
-        userId: BillFixtures.an,
-        displayName: 'An')),
-    billParticipantsProvider.overrideWithValue(const [
-      BillParticipant(BillFixtures.an, 'An'),
-      BillParticipant(BillFixtures.binh, 'Bình'),
-      BillParticipant(BillFixtures.chi, 'Chi')
-    ]),
-    billGroupsProvider.overrideWithValue(const [
-      BillGroup(BillFixtures.groupId, 'Nhà chung', [
-        BillParticipant(BillFixtures.an, 'An'),
-        BillParticipant(BillFixtures.binh, 'Bình'),
-        BillParticipant(BillFixtures.chi, 'Chi')
-      ])
-    ]),
-  ], child: const BillsApp()));
+
+  runApp(
+    buildExmaAppScope(
+      classifier: classifier,
+      demoMock: demoMock,
+      extraOverrides: extraOverrides,
+    ),
+  );
 }
+
+Future<void> main() => runExmaApp();

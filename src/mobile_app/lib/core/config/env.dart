@@ -1,6 +1,14 @@
 /// Environment configuration for the ExMa mobile application.
 enum AppEnvironment { devEmulator, devLan, staging, production }
 
+/// Compile-time `--dart-define` flags for ExMa startup behavior.
+abstract final class ExmaEnv {
+  static const bool demoMockMode = bool.fromEnvironment(
+    'EXMA_DEMO_MOCK',
+    defaultValue: false,
+  );
+}
+
 /// Runtime API and platform configuration (never hardcodes production secrets).
 class AppConfig {
   final AppEnvironment environment;

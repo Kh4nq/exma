@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from pydantic import EmailStr
 from sqlalchemy.orm import Session
 
 from app.core.envelope import ok_response
+from app.core.time_utils import to_utc_iso
 from app.database import get_db
 from app.features.auth import service
 from app.features.auth.deps import get_current_user, get_email_adapter
@@ -14,6 +15,7 @@ from app.features.auth.email_adapter import EmailSender
 from app.features.auth.schemas import (
     ChallengeOut,
     LoginRequest,
+    LogoutRequest,
     RegisterRequest,
     ResendOtpRequest,
     TokenOut,
@@ -93,8 +95,13 @@ def resend_otp(
 @auth_router.post("/logout")
 def logout(
     request: Request,
+    body: LogoutRequest | None = Body(default=None),
+    fcm_token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    token_to_remove = (body.fcm_token if body and body.fcm_token else None) or fcm_token
+    service.logout_user(db, user_id=current_user.id, fcm_token=token_to_remove)
     return ok_response(
         {"logged_out": True, "user_id": current_user.id},
         request,
@@ -111,7 +118,7 @@ def get_me(
         email=current_user.email,
         display_name=current_user.display_name,
         is_verified=current_user.is_verified,
-        created_at=current_user.created_at.isoformat(),
+        created_at=to_utc_iso(current_user.created_at) or "",
     )
     return ok_response(out.model_dump(), request)
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../ocr/application/ocr_review_controller.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
 import 'bill_item_dialog.dart';
@@ -16,6 +17,75 @@ class BillEditorScreen extends ConsumerStatefulWidget {
 
 class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   final form = GlobalKey<FormState>();
+  final _titleCtrl = TextEditingController();
+  final _merchantCtrl = TextEditingController();
+  final _dateCtrl = TextEditingController();
+  bool _guestParticipantsLoaded = false;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _merchantCtrl.dispose();
+    _dateCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncControllers(BillEditorController c) {
+    if (_titleCtrl.text != c.title) {
+      _titleCtrl.text = c.title;
+    }
+    if (_merchantCtrl.text != c.merchantName) {
+      _merchantCtrl.text = c.merchantName;
+    }
+    if (_dateCtrl.text != c.purchaseDate) {
+      _dateCtrl.text = c.purchaseDate;
+    }
+  }
+
+  Future<void> _hydrateGuestParticipantsIfNeeded(BillEditorController c) async {
+    if (_guestParticipantsLoaded ||
+        !c.session.isGuest ||
+        ref.read(demoModeProvider)) {
+      return;
+    }
+    _guestParticipantsLoaded = true;
+    try {
+      final names =
+          await ref.read(guestBillRepositoryProvider).listParticipantNames();
+      if (!mounted) return;
+      final loaded = [
+        for (final entry in names.entries)
+          if (entry.key != c.ownerId) BillParticipant(entry.key, entry.value),
+      ];
+      if (loaded.isNotEmpty) {
+        ref.read(addedParticipantsProvider.notifier).upsertAll(loaded);
+        c.updateParticipants(loaded);
+      }
+    } catch (_) {
+      // Non-fatal in pure mock widget tests without sqflite initialized.
+    }
+  }
+
+  Future<void> _pickPurchaseDate(BillEditorController c) async {
+    final parsed = DateTime.tryParse(c.purchaseDate.trim());
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: parsed ?? now,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    final yyyy = picked.year.toString().padLeft(4, '0');
+    final mm = picked.month.toString().padLeft(2, '0');
+    final dd = picked.day.toString().padLeft(2, '0');
+    final formatted = '$yyyy-$mm-$dd';
+    _dateCtrl.text = formatted;
+    c.purchaseDate = formatted;
+    c.purchaseDateEdited = true;
+    c.changed();
+  }
+
   Future<void> submit(BillEditorController c, bool confirm) async {
     await c.submit(confirm: confirm);
     if (!mounted) return;
@@ -32,16 +102,23 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(billEditorProvider(widget.draftId));
-    if (c.loading)
+    _syncControllers(c);
+    if (c.session.isGuest && !_guestParticipantsLoaded) {
+      Future.microtask(() => _hydrateGuestParticipantsIfNeeded(c));
+    }
+
+    if (c.loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (c.loadFailed)
+    }
+    if (c.loadFailed) {
       return BillPage(title: 'Không mở được bản nháp', children: [
         Text(c.error ?? 'Không tải được dữ liệu'),
         FilledButton(
             onPressed: () => c.load(widget.draftId),
             child: const Text('Tải lại bản nháp'))
       ]);
-    if (c.uncertain != null)
+    }
+    if (c.uncertain != null) {
       return PopScope(
           canPop: false,
           child: BillPage(
@@ -71,6 +148,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         },
                   child: Text(
                       c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'))));
+    }
     return PopScope(
         canPop: !c.busy,
         child: BillPage(
@@ -89,8 +167,10 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               ? (c.canConfirm ? () => submit(c, true) : null)
                               : () {
                                   if (c.step == 0 &&
-                                      !(form.currentState?.validate() ?? false))
+                                      !(form.currentState?.validate() ??
+                                          false)) {
                                     return;
+                                  }
                                   setState(() => c.step++);
                                 },
                       child: Text(c.busy
@@ -128,7 +208,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             children: [
                               TextFormField(
                                   key: const Key('bill-title'),
-                                  initialValue: c.title,
+                                  controller: _titleCtrl,
                                   decoration: const InputDecoration(
                                       labelText: 'Tên hóa đơn'),
                                   validator: (v) => (v ?? '').trim().isEmpty
@@ -141,7 +221,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               const SizedBox(height: 14),
                               TextFormField(
                                   key: const Key('bill-merchant'),
-                                  initialValue: c.merchantName,
+                                  controller: _merchantCtrl,
                                   decoration: const InputDecoration(
                                       labelText: 'Cửa hàng (không bắt buộc)'),
                                   onChanged: (v) {
@@ -151,11 +231,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               const SizedBox(height: 14),
                               TextFormField(
                                   key: const Key('bill-date'),
-                                  initialValue: c.purchaseDate,
-                                  decoration: const InputDecoration(
+                                  controller: _dateCtrl,
+                                  decoration: InputDecoration(
                                       labelText: 'Ngày mua (YYYY-MM-DD)',
-                                      suffixIcon:
-                                          Icon(Icons.calendar_today_outlined)),
+                                      suffixIcon: IconButton(
+                                          key: const Key('pick-bill-date'),
+                                          tooltip: 'Chọn ngày mua',
+                                          onPressed: c.locked
+                                              ? null
+                                              : () => _pickPurchaseDate(c),
+                                          icon: const Icon(
+                                              Icons.calendar_today_outlined))),
                                   validator: (v) => v != null &&
                                           RegExp(r'^\d{4}-\d{2}-\d{2}$')
                                               .hasMatch(v) &&
@@ -167,6 +253,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                       : 'Ngày không hợp lệ',
                                   onChanged: (v) {
                                     c.purchaseDate = v;
+                                    c.purchaseDateEdited = true;
                                     c.changed();
                                   }),
                               billCard(Row(children: [
@@ -189,6 +276,18 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                               ? c.groups.firstOrNull?.id
                                               : null))
                               ]),
+                              if (c.scope == 'DIRECT') ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final p in c.allowedParticipants)
+                                      Chip(label: Text(p.name)),
+                                  ],
+                                ),
+                                DirectParticipantAdder(editor: c),
+                              ],
                               if (c.scope == 'GROUP')
                                 DropdownButtonFormField<String>(
                                     key: ValueKey(c.groupId),
@@ -210,20 +309,30 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           children: [
                             const Text(
                                 'Thêm món rồi chọn người sử dụng. Có thể lưu nháp khi chưa gán đủ phần.'),
+                            if (c.scope == 'DIRECT')
+                              DirectParticipantAdder(editor: c),
                             OutlinedButton.icon(
                                 key: const Key('scan-receipt'),
                                 onPressed: c.locked
                                     ? null
                                     : () async {
-                                        final result = await context
-                                            .push<List<BillItemInput>>(
+                                        final result =
+                                            await context.push<Object?>(
                                                 '/bills/${widget.draftId}/ocr');
                                         if (!mounted || result == null) return;
-                                        if (!c.appendOcrItems(result))
+                                        final applied = switch (result) {
+                                          OcrApplyPayload p =>
+                                            c.applyOcrPayload(p),
+                                          List<BillItemInput> items =>
+                                            c.appendOcrItems(items),
+                                          _ => false,
+                                        };
+                                        if (!applied) {
                                           ScaffoldMessenger.of(context)
                                               .showSnackBar(const SnackBar(
                                                   content: Text(
                                                       'Nháp đã thay đổi trạng thái. Chưa áp dụng kết quả OCR.')));
+                                        }
                                       },
                                 icon:
                                     const Icon(Icons.document_scanner_outlined),
@@ -325,7 +434,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                       ? null
                       : () {
                           if (c.step == 0 &&
-                              !(form.currentState?.validate() ?? false)) return;
+                              !(form.currentState?.validate() ?? false)) {
+                            return;
+                          }
                           submit(c, false);
                         },
                   child: const Text('Lưu bản nháp')),

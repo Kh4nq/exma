@@ -366,6 +366,23 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         label: Text(_busy ? 'Đang xử lý…' : 'Bỏ vào thùng rác'),
                       ),
                     ],
+                    if (b.status == BillStatus.draft &&
+                        b.scope == BillScopeType.group &&
+                        !envelope.isFromStaleCache &&
+                        !session.isGuest) ...[
+                      const SizedBox(height: 8),
+                      FilledButton.tonalIcon(
+                        key: const Key('open-bill-claims-button'),
+                        onPressed:
+                            _busy ? null : () => context.push('/bills/${b.id}/claims'),
+                        icon: const Icon(Icons.playlist_add_check_outlined),
+                        label: Text(
+                          b.ownerId == session.userId
+                              ? 'Quản lý khai phần nhóm'
+                              : 'Khai phần sử dụng',
+                        ),
+                      ),
+                    ],
                     if (b.status == BillStatus.trashed && isOwnerOnline) ...[
                       const ListTile(
                         leading: Icon(Icons.delete_outline),
@@ -392,7 +409,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         title: Text('Đã khóa chỉnh sửa tài chính'),
                         subtitle: Text('Hóa đơn đã xác nhận được giữ nguyên.'),
                       ),
-                      if (isOwnerOnline && !session.isGuest)
+                      if (isOwnerOnline)
                         OutlinedButton.icon(
                           key: const Key('cancel-bill-button'),
                           onPressed: () =>

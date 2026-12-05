@@ -25,6 +25,7 @@ class _MockAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    await requestStream?.drain<void>();
     return handler(options, requestStream);
   }
 
@@ -237,5 +238,75 @@ void main() {
             .having((e) => e.code, 'code', 'INVALID_RESPONSE'),
       ),
     );
+  });
+
+  test(
+      '401 on /auth/login, /auth/verify-otp, includeAuth=false, or empty token never calls onUnauthorized',
+      () async {
+    var unauthorizedCalls = 0;
+    final adapter = _MockAdapter((options, _) async {
+      return _jsonBody(
+        {
+          'error': {
+            'code': 'INVALID_CREDENTIALS',
+            'message': 'Sai mật khẩu.',
+            'request_id': 'req_auth_401',
+          },
+        },
+        statusCode: 401,
+      );
+    });
+
+    final client = buildClient(
+      adapter,
+      onUnauthorized: () async {
+        unauthorizedCalls++;
+      },
+    );
+
+    // Public auth endpoints never attach stale Bearer or trigger logout
+    await expectLater(
+      () => client.post('/auth/login', body: {'email': 'a@b.com', 'password': 'x'}),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'INVALID_CREDENTIALS')),
+    );
+    expect(adapter.requests.last.headers.containsKey('Authorization'), isFalse);
+
+    await expectLater(
+      () => client.post('/auth/verify-otp', body: {'code': '000000'}),
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+
+    await expectLater(
+      () => client.get('/users/me', includeAuth: false),
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+
+    // Protected endpoint when no token is stored also does not trigger logout
+    await tokenStore.clearAccessToken();
+    await expectLater(
+      () => client.get('/users/me'),
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+
+    expect(unauthorizedCalls, 0);
+  });
+
+  test('DELETE handles 204 No Content and empty response bodies cleanly',
+      () async {
+    var callIndex = 0;
+    final adapter = _MockAdapter((_, __) async {
+      callIndex++;
+      if (callIndex == 1) {
+        return ResponseBody.fromString('', 204);
+      }
+      return ResponseBody.fromString('', 200);
+    });
+
+    final client = buildClient(adapter);
+    final r1 = await client.delete('/devices/fcm-token?fcm_token=tok1');
+    expect(r1.data, isEmpty);
+
+    final r2 = await client.delete('/users/me/payment-profile/qr');
+    expect(r2.data, isEmpty);
   });
 }

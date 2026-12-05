@@ -185,6 +185,7 @@ class Bill(Base):
         CheckConstraint("content_version >= 1", name="ck_bills_content_version"),
         Index("ix_bills_owner_status_date", "owner_id", "status", "purchase_date"),
         Index("ix_bills_group_status", "group_id", "status"),
+        Index("ix_bills_status_purchase_date", "status", "purchase_date"),
     )
 
     id: Mapped[str] = mapped_column(UUID_COL, primary_key=True)
@@ -251,6 +252,13 @@ class BillItem(Base):
             name="ck_bill_items_category",
         ),
         Index("ix_bill_items_bill_id_sort", "bill_id", "sort_order"),
+        Index("ix_bill_items_category_price", "category_code", "unit_price_vnd"),
+        Index(
+            "ix_bill_items_normalized_name_trgm",
+            "normalized_name",
+            postgresql_using="gin",
+            postgresql_ops={"normalized_name": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[str] = mapped_column(UUID_COL, primary_key=True)
@@ -466,7 +474,9 @@ class SettlementBatchSource(Base):
             name="ck_batch_sources_status",
         ),
         CheckConstraint(
-            "reserved_amount_vnd > 0", name="ck_batch_sources_reserved_pos"
+            "reserved_amount_vnd >= 0 AND netted_amount_vnd >= 0 "
+            "AND (reserved_amount_vnd > 0 OR netted_amount_vnd > 0)",
+            name="ck_batch_sources_reserved_pos",
         ),
         Index(
             "uq_active_source_reservation",
@@ -484,6 +494,9 @@ class SettlementBatchSource(Base):
         UUID_COL, ForeignKey("obligation_ledger.id", ondelete="RESTRICT"), nullable=False
     )
     reserved_amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    netted_amount_vnd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
     source_status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default=text("'ACTIVE'")
     )
@@ -522,6 +535,8 @@ class TransferItem(Base):
     version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("1")
     )
+    report_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dispute_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     reported_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

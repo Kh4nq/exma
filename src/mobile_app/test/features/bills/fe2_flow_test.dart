@@ -14,6 +14,11 @@ import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/smart_ai/domain/suggestions.dart';
 
+const _writeTestScreenshots = bool.fromEnvironment(
+  'EXMA_WRITE_TEST_SCREENSHOTS',
+  defaultValue: false,
+);
+
 const participants = [
   BillParticipant(BillFixtures.an, 'An'),
   BillParticipant(BillFixtures.binh, 'Bình'),
@@ -416,9 +421,12 @@ void main() {
           find.byKey(const Key('preview')));
       final image = await boundary.toImage();
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      final file = File('../../tmp/fe2-information.png');
-      file.parent.createSync(recursive: true);
-      file.writeAsBytesSync(bytes!.buffer.asUint8List());
+      expect(bytes, isNotNull);
+      if (_writeTestScreenshots) {
+        final file = File('../../tmp/fe2-information.png');
+        file.parent.createSync(recursive: true);
+        file.writeAsBytesSync(bytes!.buffer.asUint8List());
+      }
       image.dispose();
     });
     expect(t.takeException(), isNull);

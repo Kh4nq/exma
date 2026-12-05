@@ -24,7 +24,7 @@ VALID_CATEGORIES = (
 class BillItemInputSchema(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     unit: str = Field(..., min_length=1, max_length=50)
-    unit_price_vnd: int = Field(..., ge=0)
+    unit_price_vnd: int = Field(..., ge=0, le=1_000_000_000_000)
     quantity: str = Field(..., min_length=1)
     category_code: str = Field(default="UNCATEGORIZED")
     beneficiary_ids: list[str] = Field(default_factory=list)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SourceSnapshotIn(BaseModel):
@@ -33,10 +33,26 @@ class TransferReportPaidRequest(BaseModel):
     expected_version: int = Field(..., ge=1)
     note: str | None = Field(default=None, max_length=300)
 
+    @field_validator("note")
+    @classmethod
+    def strip_note(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        return s if s else None
+
 
 class TransferDisputeRequest(BaseModel):
     expected_version: int = Field(..., ge=1)
     reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        return s if s else None
 
 
 class TransferConfirmRequest(BaseModel):
@@ -107,8 +123,22 @@ class TransferItemOut(BaseModel):
     amount_vnd: int
     status: str
     version: int
-    reported_at: str | None
-    confirmed_at: str | None
+    report_note: str | None = None
+    dispute_reason: str | None = None
+    reported_at: str | None = None
+    confirmed_at: str | None = None
+
+
+class TransferDetailOut(TransferItemOut):
+    batch_status: str
+    scope: str
+    group_id: str | None = None
+    recipient_id: str
+    recipient_name: str
+    bank_name: str | None = None
+    account_holder: str | None = None
+    account_number: str | None = None
+    has_qr: bool = False
 
 
 class SettlementBatchOut(BaseModel):

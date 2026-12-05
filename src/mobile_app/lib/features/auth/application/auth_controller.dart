@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/session/session_state.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../notifications/application/notification_controller.dart';
 import '../data/remote_auth_repository.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_repository.dart';
@@ -76,6 +78,7 @@ class AuthController extends StateNotifier<AuthState> {
     required String displayName,
     required String email,
     required String password,
+    String? confirmPassword,
   }) async {
     final trimmedName = displayName.trim();
     final trimmedEmail = email.trim();
@@ -96,6 +99,13 @@ class AuthController extends StateNotifier<AuthState> {
     if (password.length < 8) {
       state = state.copyWith(
         errorMessage: 'Mật khẩu phải có ít nhất 8 ký tự.',
+        errorCode: 'VALIDATION_ERROR',
+      );
+      return false;
+    }
+    if (confirmPassword != null && confirmPassword != password) {
+      state = state.copyWith(
+        errorMessage: 'Mật khẩu xác nhận không khớp.',
         errorCode: 'VALIDATION_ERROR',
       );
       return false;
@@ -214,7 +224,14 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// Restores an existing JWT session on startup; handles 401 expiry gracefully.
   Future<bool> restoreSession() async {
-    final token = await _ref.read(tokenStoreProvider).readAccessToken();
+    final String? token;
+    try {
+      token = await _ref.read(tokenStoreProvider).readAccessToken();
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
     if (token == null || token.isEmpty) return false;
 
     state = state.copyWith(isLoading: true, clearError: true);
@@ -252,6 +269,8 @@ class AuthController extends StateNotifier<AuthState> {
   /// Enters offline Guest mode (`guest:local`) without touching server state.
   void continueAsGuest() {
     state = const AuthState();
+    _ref.read(notificationControllerProvider.notifier).reset();
+    _ref.read(addedParticipantsProvider.notifier).clear();
     _session.enterGuestMode();
   }
 
@@ -260,6 +279,11 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> logout() async {
     final prevUserId = _ref.read(sessionProvider).userId;
     state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      await _ref.read(notificationControllerProvider.notifier).clearFcmToken();
+    } catch (_) {
+      // Best-effort FCM unregister before clearing JWT.
+    }
     await _repo.logout();
     await _session.logout();
     if (prevUserId != null && prevUserId.isNotEmpty) {
@@ -269,6 +293,8 @@ class AuthController extends StateNotifier<AuthState> {
         // Non-fatal if local SQLite is unavailable (e.g. widget tests without sqflite).
       }
     }
+    _ref.read(notificationControllerProvider.notifier).reset();
+    _ref.read(addedParticipantsProvider.notifier).clear();
     _ref.invalidate(billListProvider);
     _ref.invalidate(billTrashListProvider);
     _ref.invalidate(billDetailProvider);

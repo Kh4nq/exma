@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class PaymentProfileUpdateRequest(BaseModel):
@@ -12,7 +12,14 @@ class PaymentProfileUpdateRequest(BaseModel):
     bank_name: str | None = Field(default=None, max_length=120)
     account_number: str | None = Field(default=None, max_length=64)
     account_holder: str | None = Field(default=None, max_length=120)
-    qr_storage_key: str | None = Field(default=None, max_length=500)
+
+    @field_validator("bank_name", "account_number", "account_holder")
+    @classmethod
+    def strip_optional_text(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        return s if s else None
 
 
 class PaymentProfileOut(BaseModel):
@@ -22,7 +29,8 @@ class PaymentProfileOut(BaseModel):
     bank_name: str | None
     account_number: str | None
     account_holder: str | None
-    qr_storage_key: str | None
+    has_qr: bool = False
+    qr_storage_key: str | None = None
     version: int
     updated_at: str | None
 
@@ -41,3 +49,9 @@ class NotificationOut(BaseModel):
     body: str
     is_read: bool
     created_at: str
+
+
+class NotificationListOut(BaseModel):
+    items: list[NotificationOut]
+    unread_count: int
+    has_more: bool
