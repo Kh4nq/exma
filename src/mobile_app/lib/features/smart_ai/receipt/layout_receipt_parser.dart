@@ -40,6 +40,22 @@ class LayoutReceiptParser implements ReceiptParser {
 
   LayoutParseDetails analyze(OcrRawResult raw) {
     final legacy = VietnameseReceiptParser(classifier: classifier);
+    if (raw is PositionedOcrResult) {
+      final scope = assessReceiptScope(raw.geometry);
+      if (scope.ambiguous) {
+        return (
+          result: OcrParseResult(
+              schemaVersion: '1.0.0',
+              status: OcrParseStatus.failedNoItems,
+              computedTotalVnd: 0,
+              items: const []),
+          layout: null,
+          evidence: const [],
+          balance: null,
+          notes: [(kind: ReceiptNoteKind.unparsed, rawLine: scope.reason)],
+        );
+      }
+    }
     final layout = raw is PositionedOcrResult
         ? reconstructor.reconstruct(raw.geometry)
         : null;

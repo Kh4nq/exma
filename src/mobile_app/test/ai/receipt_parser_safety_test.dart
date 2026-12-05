@@ -1,8 +1,10 @@
 // Invented controls, independent of real receipt values/identities.
+import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:exma_mobile/features/smart_ai/receipt/vietnamese_receipt_parser.dart';
 import 'package:exma_mobile/features/smart_ai/receipt/ocr_geometry.dart';
 import 'layout_receipt_parser_test.dart' as f;
+import 'package:exma_mobile/features/smart_ai/receipt/receipt_scope.dart';
 
 void main() {
   const parser = LayoutReceiptParser();
@@ -70,5 +72,51 @@ void main() {
       [('Amount', 650, 60), ('2700', 650, 120)],
     ]));
     expect(r.items.single.quantity, null);
+  });
+  test('synthetic: two equally plausible rotated receipts require SAFE-ABSTAIN',
+      () {
+    OcrTextRegion line(String text, double x, double y, double angle) {
+      final w = text.length * 8.0,
+          h = 18.0,
+          c = math.cos(angle),
+          s = math.sin(angle);
+      final points = [
+        (x: x, y: y),
+        (x: x + w * c, y: y + w * s),
+        (x: x + w * c - h * s, y: y + w * s + h * c),
+        (x: x - h * s, y: y + h * c)
+      ];
+      final box = (
+        left: points.map((p) => p.x).reduce(math.min),
+        top: points.map((p) => p.y).reduce(math.min),
+        right: points.map((p) => p.x).reduce(math.max),
+        bottom: points.map((p) => p.y).reduce(math.max)
+      );
+      final element = OcrTextRegion(text: text, box: box, corners: points);
+      return OcrTextRegion(
+          text: text, box: box, corners: points, children: [element]);
+    }
+
+    final blocks = <OcrTextRegion>[];
+    for (final (x, y, a) in [(80.0, 380.0, -.8), (450.0, 100.0, .1)]) {
+      blocks.add(OcrTextRegion(text: '', children: [
+        line('Receipt Item Qty Price Amount', x, y, a),
+        line('Cocoa 2 11,000 22,000', x, y + 60, a),
+        line('Lemon 3 12,000 36,000', x, y + 120, a),
+      ]));
+    }
+    final r = parser.analyze(PositionedOcrResult(
+        fullText: '',
+        lines: [],
+        elapsedMs: 0,
+        geometry: OcrPageGeometry(width: 1000, height: 1000, blocks: blocks)));
+    expect(
+        assessReceiptScope(
+                OcrPageGeometry(width: 1000, height: 1000, blocks: blocks))
+            .ambiguous,
+        true);
+    expect(r.result.items, isEmpty);
+    expect(r.result.merchantGuess, null);
+    expect(r.result.printedTotalVnd, null);
   });
 }

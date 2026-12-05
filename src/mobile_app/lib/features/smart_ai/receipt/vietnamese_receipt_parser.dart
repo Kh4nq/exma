@@ -6,6 +6,7 @@ import '../domain/suggestions.dart';
 import '../text/normalize_vietnamese.dart';
 import 'ocr_geometry.dart';
 import 'receipt_layout.dart';
+import 'receipt_scope.dart';
 
 part 'layout_receipt_parser.dart';
 part 'receipt_table_columns.dart';
