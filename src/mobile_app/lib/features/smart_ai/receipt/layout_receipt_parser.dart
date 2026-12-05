@@ -63,10 +63,24 @@ class LayoutReceiptParser implements ReceiptParser {
         if (_knownReceiptHeader(line, label)) metadata.add(line);
         continue;
       }
-      final totalRank = _summaryRank(line);
+      // Preserve a structurally complete item even when its name starts like metadata.
+      if (_isAuxiliaryReceiptLine(line) &&
+          (_payment.hasMatch(label) ||
+              _spatialPayment.hasMatch(label) ||
+              _readBand(band, layout, headers).numbers.length < 2)) {
+        notes.add((
+          kind: _payment.hasMatch(label) || _spatialPayment.hasMatch(label)
+              ? ReceiptNoteKind.payment
+              : ReceiptNoteKind.unparsed,
+          rawLine: line
+        ));
+
+        continue;
+      }
+      final totalRank = _receiptSummaryRank(line);
       if (totalRank != null) {
         footer = true;
-        final amount = _money(_amountSuffix.firstMatch(line)?[0]);
+        final amount = _spatialMoney(_amountSuffix.firstMatch(line)?[0]);
         if (amount == null) {
           notes.add((kind: ReceiptNoteKind.unparsed, rawLine: line));
         } else {
@@ -132,7 +146,8 @@ class LayoutReceiptParser implements ReceiptParser {
       return _textFallback(legacy, raw, layout: layout);
     }
     _prepareRows(candidates, headers, layout, notes);
-    _joinWrappedNames(candidates, layout.glyphHeight, headers.isNotEmpty);
+    _removeIdentifierCells(candidates, headers, layout);
+    _groupLogicalItems(candidates, layout.glyphHeight, headers.isNotEmpty);
     final rows = candidates
         .where((row) =>
             !row.used && (row.numbers.isNotEmpty || row.standaloneName))
@@ -143,6 +158,7 @@ class LayoutReceiptParser implements ReceiptParser {
       _assignTableColumns(rows, headers, layout);
     }
 
+    _rescueNumericColumns(rows, headers, layout);
     var computed = BigInt.zero;
     final items = <ParsedReceiptItem>[];
     final evidence = <ReceiptRowEvidence>[];
@@ -489,7 +505,7 @@ class _SpatialRow {
   String name;
   double? nameX;
   final List<_NumberCell> numbers;
-  final String? unit;
+  String? unit;
   final issues = <String>{};
   bool used = false;
   bool standaloneName = false;
@@ -589,6 +605,8 @@ _SpatialRow _readBand(
     final text = cell.map((t) => t.text).join(' ');
     final center = (cell.first.box.left + cell.last.box.right) / 2;
     final role = column(center);
+    if (RegExp(r'^(?:VAT|AT|TAX)\s*\d{1,2}%$', caseSensitive: false)
+        .hasMatch(text)) continue;
     if (role == _Role.unit &&
         _knownUnit.contains(normalizeVietnameseText(text))) {
       unit = text;
@@ -678,6 +696,8 @@ List<String> _numericWords(String text) {
 final _asciiCurrency = RegExp(r'^(?:\d{4,}|\d{1,3}(?:[., ]\d{3})+)\s*[dD]$');
 
 int? _spatialMoney(String? text) {
+  final typed = _zeroFractionMoney(text);
+  if (typed != null) return typed;
   if (text != null && _asciiCurrency.hasMatch(text)) {
     return _money(text.substring(0, text.length - 1));
   }

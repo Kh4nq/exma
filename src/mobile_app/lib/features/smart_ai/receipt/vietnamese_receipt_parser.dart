@@ -9,6 +9,9 @@ import 'receipt_layout.dart';
 
 part 'layout_receipt_parser.dart';
 part 'receipt_table_columns.dart';
+part 'receipt_boundary.dart';
+part 'receipt_item_grouping.dart';
+part 'receipt_numeric_inference.dart';
 
 enum ReceiptNoteKind { adjustment, payment, unparsed, conflictingMetadata }
 
