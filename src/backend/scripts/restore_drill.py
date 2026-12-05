@@ -28,10 +28,16 @@ CORE_TABLES = [
     "bills",
     "bill_items",
     "item_allocations",
+    "claim_requests",
+    "claim_submissions",
     "obligation_ledger",
     "settlement_batches",
+    "settlement_batch_sources",
+    "transfer_items",
+    "transfer_source_allocations",
     "payment_receipts",
     "payment_profiles",
+    "device_tokens",
     "notifications",
 ]
 
@@ -66,11 +72,39 @@ def _collect_metrics(db_url: str) -> dict:
             ).scalar()
             or 0
         )
+        reserved_sum = int(
+            conn.execute(
+                text("SELECT COALESCE(SUM(reserved_amount_vnd), 0) FROM settlement_batch_sources")
+            ).scalar()
+            or 0
+        )
+        netted_sum = int(
+            conn.execute(
+                text("SELECT COALESCE(SUM(netted_amount_vnd), 0) FROM settlement_batch_sources")
+            ).scalar()
+            or 0
+        )
+        report_notes_count = int(
+            conn.execute(
+                text("SELECT COUNT(*) FROM transfer_items WHERE report_note IS NOT NULL")
+            ).scalar()
+            or 0
+        )
+        dispute_reasons_count = int(
+            conn.execute(
+                text("SELECT COUNT(*) FROM transfer_items WHERE dispute_reason IS NOT NULL")
+            ).scalar()
+            or 0
+        )
     engine.dispose()
     return {
         "row_counts": counts,
         "sum_bills_total_vnd": bills_sum,
         "sum_obligations_remaining_vnd": rem_sum,
+        "sum_batch_sources_reserved_vnd": reserved_sum,
+        "sum_batch_sources_netted_vnd": netted_sum,
+        "count_transfer_report_notes": report_notes_count,
+        "count_transfer_dispute_reasons": dispute_reasons_count,
         "ledger_invariant_violations": bad_rows,
     }
 
