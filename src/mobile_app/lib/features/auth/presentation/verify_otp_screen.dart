@@ -55,7 +55,7 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
         .read(authControllerProvider.notifier)
         .verifyOtp(_otpController.text);
     if (ok && mounted) {
-      context.go('/bills');
+      context.go('/home');
     }
   }
 

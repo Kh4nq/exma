@@ -302,6 +302,10 @@ void main() {
     await t.tap(find.byKey(const Key('otp-submit')));
     await t.pumpAndSettle();
 
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('nav-bills')));
+    await t.pumpAndSettle();
     expect(find.text('Bữa tối nhà mình'), findsOneWidget);
   });
 
@@ -416,9 +420,9 @@ void main() {
     );
     expect(container.read(unreadNotificationCountProvider), 1);
     await t.pumpAndSettle();
-    expect(find.text('Kho hóa đơn'), findsOneWidget);
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
 
-    await t.tap(find.byKey(const Key('vault-profile-action')));
+    await t.tap(find.byKey(const Key('nav-profile')));
     await t.pumpAndSettle();
     expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
 

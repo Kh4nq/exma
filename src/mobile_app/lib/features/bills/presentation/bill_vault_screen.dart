@@ -69,10 +69,13 @@ class BillVaultScreen extends ConsumerWidget {
                   : context.push('/profile'),
               icon: const Icon(Icons.person_outline)),
         ],
-        bottom: FilledButton.icon(
-            onPressed: () => context.push('/bills/new'),
-            icon: const Icon(Icons.add),
-            label: const Text('Tạo hóa đơn')),
+        bottom: session.isAuthenticated
+            ? null
+            : FilledButton.icon(
+                onPressed: () => context.push('/bills/new'),
+                icon: const Icon(Icons.add),
+                label: const Text('Tạo hóa đơn'),
+              ),
         children: [
           OfflineBanner(
             key: const Key('vault-offline-banner'),
@@ -103,10 +106,25 @@ class BillVaultScreen extends ConsumerWidget {
                   ..sort((a, b) => b.purchaseDate.compareTo(a.purchaseDate));
                 if (bills.isEmpty) {
                   return [
-                    const Padding(
-                        padding: EdgeInsets.all(40),
-                        child: Text(
-                            'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.'))
+                    Padding(
+                      padding: const EdgeInsets.all(40),
+                      child: Column(
+                        children: [
+                          const Text(
+                            'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.',
+                            textAlign: TextAlign.center,
+                          ),
+                          if (session.isAuthenticated) ...[
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              onPressed: () => context.push('/bills/new'),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Tạo hóa đơn'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ];
                 }
                 String? day;
