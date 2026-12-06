@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../ocr/application/ocr_review_controller.dart';
+import '../../ocr/presentation/receipt_image_screen.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
 import 'bill_item_dialog.dart';
@@ -193,6 +194,18 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                   minHeight: 5,
                   borderRadius: BorderRadius.circular(10)),
               const SizedBox(height: 18),
+              if (c.imageError != null) Text(c.imageError!),
+              if ((c.pendingImagePath ?? c.attachedImagePath) != null)
+                TextButton.icon(
+                  key: const Key('bill-view-receipt'),
+                  icon: const Icon(Icons.image_outlined),
+                  label: const Text('Xem ảnh hóa đơn gốc'),
+                  onPressed: () =>
+                      Navigator.of(context).push<void>(MaterialPageRoute(
+                    builder: (_) => ReceiptImageScreen(
+                        path: c.pendingImagePath ?? c.attachedImagePath!),
+                  )),
+                ),
               if (c.error != null)
                 Padding(
                     padding: const EdgeInsets.all(10),

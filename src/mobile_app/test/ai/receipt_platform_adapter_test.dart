@@ -102,6 +102,20 @@ void main() {
     expect(picker.lastCorrection?['reason'], 'invalid_image');
   });
 
+  test('applied originals survive cleanup while corrected copies are discarded',
+      () async {
+    respond = (call) => call.method == 'retainOriginal'
+        ? 'original.jpg'
+        : {'corrected': true, 'path': 'corrected.jpg'};
+    final picker = CorrectingReceiptImagePicker(sourcePicker: FakePicker());
+    await picker.pickImage(ImageSource.gallery);
+    await picker.discard(picker.lastSelection!, keepOriginal: true);
+    expect(calls.last.arguments, {
+      'paths': ['corrected.jpg']
+    });
+    expect(picker.lastSelection, isNull);
+  });
+
   test('missing native registration and empty input fail without mock text',
       () async {
     const engine = MlKitOcrEngine();

@@ -88,14 +88,16 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
   }
 
   /// Drops a native cache copy if a caller no longer needs to review it.
-  Future<void> discard(ReceiptImageSelection selection) async {
+  Future<void> discard(ReceiptImageSelection selection,
+      {bool keepOriginal = false}) async {
     final isCurrent = _lastSelection == selection;
     final overlay = isCurrent ? (_lastCorrection?['overlay_path']) : null;
     try {
       await channel.invokeMethod<void>('discardImages', {
         'paths': [
-          selection.originalPath,
-          selection.ocrPath,
+          if (!keepOriginal) selection.originalPath,
+          if (!keepOriginal || selection.ocrPath != selection.originalPath)
+            selection.ocrPath,
           if (overlay is String) overlay
         ],
       });

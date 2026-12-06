@@ -58,6 +58,7 @@ class BillEditorController extends ChangeNotifier {
   String? groupId;
   String? pendingImagePath;
   String? attachedImagePath;
+  String? imageError;
   List<BillItemInput> items = [];
   BillDetail? saved, confirmed;
   int step = 0;
@@ -234,7 +235,8 @@ class BillEditorController extends ChangeNotifier {
     final guessDate = payload.purchaseDateGuess?.trim();
     if (guessDate != null &&
         _isValidIsoDate(guessDate) &&
-        (purchaseDate.trim().isEmpty || (!purchaseDateEdited && saved == null))) {
+        (purchaseDate.trim().isEmpty ||
+            (!purchaseDateEdited && saved == null))) {
       purchaseDate = guessDate;
       purchaseDateEdited = true;
     }
@@ -249,17 +251,20 @@ class BillEditorController extends ChangeNotifier {
   Future<void> _persistPendingImage() async {
     final billId = saved?.id;
     final path = pendingImagePath;
-    if (billId == null || path == null || path.isEmpty) return;
+    if (billId == null || path == null || path.isEmpty || imageStore == null)
+      return;
     try {
-      await imageStore?.attachImage(
+      await imageStore!.attachImage(
         scopeNamespace: session.scopeNamespace,
         billId: billId,
         localFilePath: path,
       );
       attachedImagePath = path;
       pendingImagePath = null;
+      imageError = null;
     } catch (_) {
-      // Non-fatal in headless widget tests without sqflite initialized.
+      imageError =
+          'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
     }
   }
 
@@ -290,6 +295,12 @@ class BillEditorController extends ChangeNotifier {
       purchaseDateEdited = true;
       scope = b.scope.jsonValue;
       groupId = b.groupId;
+      try {
+        attachedImagePath = await imageStore?.getImagePath(
+            scopeNamespace: session.scopeNamespace, billId: b.id);
+      } catch (_) {
+        imageError = 'Chưa tải được ảnh hóa đơn cục bộ.';
+      }
       for (final s in b.participantSummaries) {
         if (s.userId != ownerId && s.displayName.trim().isNotEmpty) {
           participants = [
