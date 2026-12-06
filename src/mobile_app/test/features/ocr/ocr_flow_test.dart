@@ -306,7 +306,7 @@ void main() {
               ? 'Chưa có quyền'
               : s == MockOcrScenario.imageUnreadable
                   ? 'Ảnh không đọc được'
-                  : 'Không tìm thấy văn bản'),
+                  : 'Không xác định được dòng hàng'),
           findsOneWidget);
       expect(t.takeException(), isNull);
       await tap(t, find.text('Chuyển sang nhập tay'));
@@ -460,7 +460,8 @@ void main() {
     );
     await t.pumpAndSettle();
 
-    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
     final editor = container.read(billEditorProvider('new'));
     // Leave merchantName blank & purchaseDate unedited, enter title, go to Step 1
     await t.enterText(find.byKey(const Key('bill-title')), 'Hóa đơn quét');

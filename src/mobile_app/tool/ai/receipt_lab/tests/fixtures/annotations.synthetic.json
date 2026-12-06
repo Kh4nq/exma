@@ -1,0 +1,1143 @@
+{
+  "schema_version": "exma.annotation/1.0.0",
+  "corpus_id": "synthetic-receipt-lab",
+  "created_at": "2000-01-01T00:00:00Z",
+  "policy": {
+    "synthetic_only": true,
+    "labels_are_drafts": true
+  },
+  "receipts": [
+    {
+      "id": "synthetic-basic",
+      "image": "synthetic.svg",
+      "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+      "image_size": [
+        500,
+        240
+      ],
+      "scope": {
+        "variant": "original",
+        "target_sheet": "invented test sheet",
+        "target_bbox": null,
+        "image_completeness": "complete",
+        "cropped_areas": [],
+        "item_inventory": "draft_visible_region_only"
+      },
+      "fields": {
+        "merchant": {
+          "state": "visible",
+          "value": "Synthetic Shop",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "purchase_date": {
+          "state": "visible",
+          "value": "2000-01-01",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "subtotal": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "discount": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "tax": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "surcharge": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "total": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        }
+      },
+      "items": [
+        {
+          "id": "synthetic-basic-item",
+          "fields": {
+            "name": {
+              "state": "visible",
+              "value": "Item",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "quantity": {
+              "state": "visible",
+              "value": "1",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit_price": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "line_total": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit": {
+              "state": "absent",
+              "value": null,
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            }
+          },
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          }
+        }
+      ],
+      "tax_components": [
+        {
+          "label": "invented included tax",
+          "included_in_total": true,
+          "amount": {
+            "state": "visible",
+            "value": "1",
+            "raw": null,
+            "notes": "synthetic",
+            "provenance": {
+              "method": "human_edit",
+              "reference": "invented synthetic fixture; no real receipt",
+              "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+              "actor": "synthetic-test-generator"
+            },
+            "review": {
+              "status": "pending",
+              "reviewer": null,
+              "at": null
+            }
+          }
+        }
+      ],
+      "notes": "invented fixture; no measured data",
+      "review": {
+        "status": "ai_draft",
+        "reviewer": null,
+        "at": null
+      },
+      "provenance": {
+        "method": "human_edit",
+        "reference": "invented synthetic fixture; no real receipt",
+        "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+        "actor": "synthetic-test-generator"
+      },
+      "exposure": {
+        "parser_seen": true,
+        "parser_evidence": [
+          "synthetic test only"
+        ],
+        "historical_parser_split": "synthetic",
+        "historical_model_annotation_split": "none",
+        "model_training_membership": "none",
+        "current_split": "exposed_review_pool",
+        "independent_holdout": false
+      }
+    },
+    {
+      "id": "synthetic-copy",
+      "image": "synthetic.svg",
+      "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+      "image_size": [
+        500,
+        240
+      ],
+      "scope": {
+        "variant": "original",
+        "target_sheet": "invented test sheet",
+        "target_bbox": null,
+        "image_completeness": "complete",
+        "cropped_areas": [],
+        "item_inventory": "draft_visible_region_only"
+      },
+      "fields": {
+        "merchant": {
+          "state": "visible",
+          "value": "Synthetic Shop",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "purchase_date": {
+          "state": "visible",
+          "value": "2000-01-01",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "subtotal": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "discount": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "tax": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "surcharge": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "total": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        }
+      },
+      "items": [
+        {
+          "id": "synthetic-copy-item",
+          "fields": {
+            "name": {
+              "state": "visible",
+              "value": "Item",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "quantity": {
+              "state": "visible",
+              "value": "1",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit_price": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "line_total": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit": {
+              "state": "absent",
+              "value": null,
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            }
+          },
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          }
+        }
+      ],
+      "tax_components": [
+        {
+          "label": "invented included tax",
+          "included_in_total": true,
+          "amount": {
+            "state": "visible",
+            "value": "1",
+            "raw": null,
+            "notes": "synthetic",
+            "provenance": {
+              "method": "human_edit",
+              "reference": "invented synthetic fixture; no real receipt",
+              "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+              "actor": "synthetic-test-generator"
+            },
+            "review": {
+              "status": "pending",
+              "reviewer": null,
+              "at": null
+            }
+          }
+        }
+      ],
+      "notes": "invented fixture; no measured data",
+      "review": {
+        "status": "ai_draft",
+        "reviewer": null,
+        "at": null
+      },
+      "provenance": {
+        "method": "human_edit",
+        "reference": "invented synthetic fixture; no real receipt",
+        "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+        "actor": "synthetic-test-generator"
+      },
+      "exposure": {
+        "parser_seen": true,
+        "parser_evidence": [
+          "synthetic test only"
+        ],
+        "historical_parser_split": "synthetic",
+        "historical_model_annotation_split": "none",
+        "model_training_membership": "none",
+        "current_split": "exposed_review_pool",
+        "independent_holdout": false
+      }
+    },
+    {
+      "id": "synthetic-weight",
+      "image": "synthetic.svg",
+      "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+      "image_size": [
+        500,
+        240
+      ],
+      "scope": {
+        "variant": "original",
+        "target_sheet": "invented test sheet",
+        "target_bbox": null,
+        "image_completeness": "complete",
+        "cropped_areas": [],
+        "item_inventory": "draft_visible_region_only"
+      },
+      "fields": {
+        "merchant": {
+          "state": "visible",
+          "value": "Synthetic Shop",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "purchase_date": {
+          "state": "visible",
+          "value": "2000-01-01",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "subtotal": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "discount": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "tax": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "surcharge": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "total": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        }
+      },
+      "items": [
+        {
+          "id": "synthetic-weight-item",
+          "fields": {
+            "name": {
+              "state": "visible",
+              "value": "Item",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "quantity": {
+              "state": "visible",
+              "value": "0.148",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit_price": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "line_total": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit": {
+              "state": "absent",
+              "value": null,
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            }
+          },
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          }
+        }
+      ],
+      "tax_components": [
+        {
+          "label": "invented included tax",
+          "included_in_total": true,
+          "amount": {
+            "state": "visible",
+            "value": "1",
+            "raw": null,
+            "notes": "synthetic",
+            "provenance": {
+              "method": "human_edit",
+              "reference": "invented synthetic fixture; no real receipt",
+              "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+              "actor": "synthetic-test-generator"
+            },
+            "review": {
+              "status": "pending",
+              "reviewer": null,
+              "at": null
+            }
+          }
+        }
+      ],
+      "notes": "invented fixture; no measured data",
+      "review": {
+        "status": "ai_draft",
+        "reviewer": null,
+        "at": null
+      },
+      "provenance": {
+        "method": "human_edit",
+        "reference": "invented synthetic fixture; no real receipt",
+        "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+        "actor": "synthetic-test-generator"
+      },
+      "exposure": {
+        "parser_seen": true,
+        "parser_evidence": [
+          "synthetic test only"
+        ],
+        "historical_parser_split": "synthetic",
+        "historical_model_annotation_split": "none",
+        "model_training_membership": "none",
+        "current_split": "exposed_review_pool",
+        "independent_holdout": false
+      }
+    },
+    {
+      "id": "synthetic-tax",
+      "image": "synthetic.svg",
+      "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+      "image_size": [
+        500,
+        240
+      ],
+      "scope": {
+        "variant": "original",
+        "target_sheet": "invented test sheet",
+        "target_bbox": null,
+        "image_completeness": "complete",
+        "cropped_areas": [],
+        "item_inventory": "draft_visible_region_only"
+      },
+      "fields": {
+        "merchant": {
+          "state": "visible",
+          "value": "Synthetic Shop",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "purchase_date": {
+          "state": "visible",
+          "value": "2000-01-01",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "subtotal": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "discount": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "tax": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "surcharge": {
+          "state": "absent",
+          "value": null,
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        },
+        "total": {
+          "state": "visible",
+          "value": "10",
+          "raw": null,
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          },
+          "review": {
+            "status": "pending",
+            "reviewer": null,
+            "at": null
+          }
+        }
+      },
+      "items": [
+        {
+          "id": "synthetic-tax-item",
+          "fields": {
+            "name": {
+              "state": "visible",
+              "value": "Item",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "quantity": {
+              "state": "visible",
+              "value": "1",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit_price": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "line_total": {
+              "state": "visible",
+              "value": "10",
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            },
+            "unit": {
+              "state": "absent",
+              "value": null,
+              "raw": null,
+              "notes": "synthetic",
+              "provenance": {
+                "method": "human_edit",
+                "reference": "invented synthetic fixture; no real receipt",
+                "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+                "actor": "synthetic-test-generator"
+              },
+              "review": {
+                "status": "pending",
+                "reviewer": null,
+                "at": null
+              }
+            }
+          },
+          "notes": "synthetic",
+          "provenance": {
+            "method": "human_edit",
+            "reference": "invented synthetic fixture; no real receipt",
+            "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+            "actor": "synthetic-test-generator"
+          }
+        }
+      ],
+      "tax_components": [
+        {
+          "label": "invented included tax",
+          "included_in_total": true,
+          "amount": {
+            "state": "visible",
+            "value": "5932.63",
+            "raw": null,
+            "notes": "synthetic",
+            "provenance": {
+              "method": "human_edit",
+              "reference": "invented synthetic fixture; no real receipt",
+              "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+              "actor": "synthetic-test-generator"
+            },
+            "review": {
+              "status": "pending",
+              "reviewer": null,
+              "at": null
+            }
+          }
+        }
+      ],
+      "notes": "invented fixture; no measured data",
+      "review": {
+        "status": "ai_draft",
+        "reviewer": null,
+        "at": null
+      },
+      "provenance": {
+        "method": "human_edit",
+        "reference": "invented synthetic fixture; no real receipt",
+        "image_sha256": "5741cd2d6ef9e74a45c2448558055d6363b230f2e0a69a07d9fa2c43920d23f9",
+        "actor": "synthetic-test-generator"
+      },
+      "exposure": {
+        "parser_seen": true,
+        "parser_evidence": [
+          "synthetic test only"
+        ],
+        "historical_parser_split": "synthetic",
+        "historical_model_annotation_split": "none",
+        "model_training_membership": "none",
+        "current_split": "exposed_review_pool",
+        "independent_holdout": false
+      }
+    }
+  ]
+}

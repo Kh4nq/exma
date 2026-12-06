@@ -1,0 +1,79 @@
+{
+  "cases": [
+    {
+      "id": "synthetic-basic",
+      "before": {
+        "success": true,
+        "text": "Item 1 10 10",
+        "lines": [
+          "Item 1 10 10"
+        ],
+        "ocr_ms": 0,
+        "geometry": {
+          "width": 500,
+          "height": 240,
+          "blocks": [
+            {
+              "text": "Item 1 10 10",
+              "box": [
+                20,
+                60,
+                440,
+                80
+              ],
+              "lines": [
+                {
+                  "text": "Item 1 10 10",
+                  "box": [
+                    20,
+                    60,
+                    440,
+                    80
+                  ],
+                  "elements": [
+                    {
+                      "text": "Item",
+                      "box": [
+                        20,
+                        60,
+                        60,
+                        80
+                      ]
+                    },
+                    {
+                      "text": "1",
+                      "box": [
+                        200,
+                        60,
+                        240,
+                        80
+                      ]
+                    },
+                    {
+                      "text": "10",
+                      "box": [
+                        300,
+                        60,
+                        340,
+                        80
+                      ]
+                    },
+                    {
+                      "text": "10",
+                      "box": [
+                        400,
+                        60,
+                        440,
+                        80
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -43,3 +43,10 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Bundled recognizer and local image processing; no Play Services model download.
+dependencies {
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("org.opencv:opencv:4.13.0")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
+}

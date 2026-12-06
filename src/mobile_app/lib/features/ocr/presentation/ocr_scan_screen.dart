@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../application/ocr_providers.dart';
 import '../application/ocr_review_controller.dart';
 import '../data/mock_ocr_service.dart';
@@ -20,8 +23,33 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   bool busy = false;
   String? error;
   OcrReviewController? review;
+  CorrectingReceiptImagePicker? _selectionPicker;
+  ReceiptImageSelection? _selection;
+  bool _applied = false;
+
+  Future<void> _releaseSelection() async {
+    final selection = _selection;
+    final picker = _selectionPicker;
+    _selection = null;
+    _selectionPicker = null;
+    if (selection != null && picker != null) {
+      await picker.discard(selection, keepOriginal: _applied);
+    }
+  }
+
+  Future<void> retake() async {
+    review?.dispose();
+    setState(() {
+      review = null;
+      busy = true;
+    });
+    await _releaseSelection();
+    if (mounted) setState(() => busy = false);
+  }
+
   @override
   void dispose() {
+    unawaited(_releaseSelection());
     review?.dispose();
     super.dispose();
   }
@@ -58,6 +86,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     try {
       final path =
           source == null ? 'mock://hd05' : await picker.pickImage(source);
+      if (picker is CorrectingReceiptImagePicker) {
+        _selectionPicker = picker;
+        _selection = picker.lastSelection;
+      }
       if (!mounted || path == null) return;
       final raw = await engine.recognizeImage(path);
       if (!mounted) return;
@@ -68,13 +100,14 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       final result = parser.parse(raw);
       if (result.status == OcrParseStatus.failedNoItems ||
           result.items.isEmpty) {
-        setState(() => error = message(OcrErrorCode.noTextDetected));
+        setState(() => error = 'Không xác định được dòng hàng để rà soát. '
+            'Hãy chụp rõ một hóa đơn hoặc chuyển sang nhập tay.');
         return;
       }
       setState(
         () => review = OcrReviewController(
           result,
-          imagePath: source == null ? null : path,
+          imagePath: source == null ? null : (_selection?.originalPath ?? path),
         ),
       );
     } on PlatformException catch (e) {
@@ -91,6 +124,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       if (mounted)
         setState(() => error = message(OcrErrorCode.imageUnreadable));
     } finally {
+      if (!mounted || review == null) await _releaseSelection();
       if (mounted) setState(() => busy = false);
     }
   }
@@ -98,7 +132,12 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   @override
   Widget build(BuildContext context) {
     if (review != null)
-      return OcrReviewScreen(controller: review!, onCancel: cancel);
+      return OcrReviewScreen(
+        controller: review!,
+        onCancel: cancel,
+        onRetake: retake,
+        onApply: () => _applied = true,
+      );
     final mock = ref.watch(isMockOcrProvider);
     return BillPage(
         title: 'Quét hóa đơn',
