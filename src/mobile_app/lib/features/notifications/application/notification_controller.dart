@@ -185,6 +185,31 @@ class NotificationController extends StateNotifier<NotificationsState> {
     return target.path;
   }
 
+  Future<void> bootstrapAuthenticatedSession() async {
+    final session = _ref.read(billSessionProvider);
+    if (!session.isAuthenticated || _ref.read(demoModeProvider)) return;
+    final scope = session.scopeNamespace;
+
+    if (state.items.isEmpty && !state.isLoading) {
+      try {
+        final page = await _repo.listNotifications(unreadOnly: false);
+        if (mounted &&
+            _ref.read(billSessionProvider).scopeNamespace == scope &&
+            state.items.isEmpty) {
+          state = state.copyWith(items: page.items, clearError: true);
+        }
+      } catch (_) {
+        // Best-effort background prefetch for unread badge; keep UI silent.
+      }
+    }
+
+    try {
+      await syncFcmToken();
+    } catch (_) {
+      // Best-effort FCM registration; NoopPushMessagingGateway is a safe no-op.
+    }
+  }
+
   Future<void> syncFcmToken() async {
     final granted = await _push.requestPermission();
     if (!granted) return;

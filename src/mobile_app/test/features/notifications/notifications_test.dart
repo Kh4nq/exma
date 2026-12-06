@@ -268,4 +268,79 @@ void main() {
 
     expect(find.textContaining('không còn quyền'), findsOneWidget);
   });
+
+  test(
+      'resolveNotificationTargetRoute and resolveAndOpen verify SETTLEMENT_BATCH and TRANSFER permissions',
+      () async {
+    final batchTarget =
+        resolveNotificationTargetRoute('SETTLEMENT_BATCH', 'sb_1');
+    expect(batchTarget?.path, '/settlements/sb_1');
+    expect(batchTarget?.verificationEndpoint, '/settlements/sb_1');
+
+    final transferTarget = resolveNotificationTargetRoute('TRANSFER', 'tr_1');
+    expect(transferTarget?.path, '/transfers/tr_1');
+    expect(transferTarget?.verificationEndpoint, '/transfers/tr_1');
+
+    client.handlers['GET /settlements/sb_1'] = () async => _ok({'id': 'sb_1'});
+    client.handlers['GET /transfers/tr_1'] = () async => _ok({'id': 'tr_1'});
+    client.handlers['GET /settlements/sb_denied'] = () async {
+      throw const ApiError(statusCode: 403, code: 'FORBIDDEN', message: 'Denied');
+    };
+    client.handlers['GET /transfers/tr_missing'] = () async {
+      throw const ApiError(statusCode: 404, code: 'NOT_FOUND', message: 'Missing');
+    };
+
+    final c = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(client),
+      billSessionProvider.overrideWithValue(
+        const SessionState(mode: AppMode.authenticated, userId: 'u1'),
+      ),
+    ]);
+    addTearDown(c.dispose);
+
+    final ctrl = c.read(notificationControllerProvider.notifier);
+
+    expect(
+      await ctrl.resolveAndOpen(
+        NotificationItemDto.fromJson(
+          _notifJson('n_sb_ok', isRead: true, resourceType: 'SETTLEMENT_BATCH', resourceId: 'sb_1'),
+        ),
+      ),
+      '/settlements/sb_1',
+    );
+    expect(
+      await ctrl.resolveAndOpen(
+        NotificationItemDto.fromJson(
+          _notifJson('n_tr_ok', isRead: true, resourceType: 'TRANSFER', resourceId: 'tr_1'),
+        ),
+      ),
+      '/transfers/tr_1',
+    );
+
+    expect(
+      await ctrl.resolveAndOpen(
+        NotificationItemDto.fromJson(
+          _notifJson('n_sb_403', isRead: true, resourceType: 'SETTLEMENT_BATCH', resourceId: 'sb_denied'),
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      c.read(notificationControllerProvider).navigationBlockedMessage,
+      contains('không còn quyền'),
+    );
+
+    expect(
+      await ctrl.resolveAndOpen(
+        NotificationItemDto.fromJson(
+          _notifJson('n_tr_404', isRead: true, resourceType: 'TRANSFER', resourceId: 'tr_missing'),
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      c.read(notificationControllerProvider).navigationBlockedMessage,
+      contains('không còn quyền'),
+    );
+  });
 }

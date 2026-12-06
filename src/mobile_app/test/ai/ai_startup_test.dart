@@ -119,7 +119,7 @@ void main() {
     expect(container.read(demoModeProvider), isFalse);
     expect(container.read(billSessionProvider).isAuthenticated, isTrue);
     expect(container.read(billSessionProvider).userId, BillFixtures.an);
-    expect(find.text('Kho hóa đơn'), findsOneWidget);
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
   });
 
   testWidgets(
