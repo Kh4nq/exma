@@ -50,6 +50,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       appBar: AppBar(
         title: const Text('Thông báo'),
         actions: [
+          IconButton(
+            key: const Key('notif-search'),
+            tooltip: 'Tìm kiếm',
+            icon: const Icon(Icons.search),
+            onPressed: () => context.push('/search'),
+          ),
           if (state.unreadCount > 0)
             TextButton(
               key: const Key('notif-mark-all'),
@@ -120,45 +126,75 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       return const Center(child: Text('Không có thông báo nào.'));
     }
 
+    final actionNeeded = state.items.where((i) => !i.isRead).toList();
+    final updates = state.items.where((i) => i.isRead).toList();
+
     return RefreshIndicator(
       onRefresh: controller.loadNotifications,
-      child: ListView.builder(
+      child: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        itemCount: state.items.length,
-        itemBuilder: (context, index) {
-          final item = state.items[index];
-          return Card(
-            child: ListTile(
-              key: Key('notif-item-${item.id}'),
-              leading: Icon(
-                item.isRead
-                    ? Icons.notifications_none
-                    : Icons.notifications_active,
-                color: item.isRead ? scheme.onSurfaceVariant : scheme.primary,
-              ),
-              title: Text(
-                item.title,
-                style: TextStyle(
-                  fontWeight:
-                      item.isRead ? FontWeight.normal : FontWeight.w700,
-                ),
-              ),
-              subtitle: Text(item.body),
-              trailing: item.isRead
-                  ? null
-                  : Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: scheme.primary,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-              onTap: () => _onTapItem(item),
-            ),
-          );
-        },
+        children: [
+          if (actionNeeded.isNotEmpty) ...[
+            _sectionHeader(context, 'CẦN XỬ LÝ'),
+            for (final item in actionNeeded) _buildCard(item, scheme),
+          ],
+          if (updates.isNotEmpty) ...[
+            _sectionHeader(context, 'CẬP NHẬT'),
+            for (final item in updates) _buildCard(item, scheme),
+          ],
+        ],
       ),
     );
   }
+
+  Widget _sectionHeader(BuildContext context, String label) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF4A582C),
+              ),
+        ),
+      );
+
+  Widget _buildCard(NotificationItemDto item, ColorScheme scheme) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          decoration: item.isRead
+              ? null
+              : const BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: Color(0xFF4A582C), width: 4),
+                  ),
+                ),
+          child: ListTile(
+            key: Key('notif-item-${item.id}'),
+            leading: Icon(
+              item.isRead
+                  ? Icons.notifications_none
+                  : Icons.notifications_active,
+              color: item.isRead ? scheme.onSurfaceVariant : scheme.primary,
+            ),
+            title: Text(
+              item.title,
+              style: TextStyle(
+                fontWeight: item.isRead ? FontWeight.normal : FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(item.body),
+            trailing: item.isRead
+                ? null
+                : Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+            onTap: () => _onTapItem(item),
+          ),
+        ),
+      );
 }

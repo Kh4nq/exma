@@ -63,12 +63,33 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: exma
+          POSTGRES_PASSWORD: exma_ci_pass
+          POSTGRES_DB: exma_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U exma -d exma_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql+psycopg2://exma:exma_ci_pass@localhost:5432/exma_db
+      APP_ENV: test
+      JWT_SECRET: exma_ci_only_jwt_secret_key_min_32_bytes_2026
+      DEMO_FIXED_OTP: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install, lint & test backend
+          cache: 'pip'
+          cache-dependency-path: src/backend/requirements.txt
+      - name: Install, migrate, lint & test backend
         shell: bash
         run: |
           set -euo pipefail
@@ -89,8 +110,9 @@ jobs:
             exit 0
           fi
 
+          alembic upgrade head
           ruff check .
-          pytest
+          pytest -v
 
   ci-success:
     name: CI Success
