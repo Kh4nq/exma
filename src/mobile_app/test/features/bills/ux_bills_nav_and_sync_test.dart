@@ -194,7 +194,7 @@ void main() {
       expect(unfiltered.length, 4);
 
       // Switch to Guest session -> hides bell, shows Thống kê tháng, and pushes /login keeping stack
-      final guestRouter = createBillRouter(initialLocation: '/guest-home');
+      final guestRouter = createBillRouter(initialLocation: '/bills');
       addTearDown(guestRouter.dispose);
       await t.pumpWidget(
         ProviderScope(

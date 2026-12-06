@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
@@ -61,6 +62,7 @@ class BillEditorController extends ChangeNotifier {
   List<List<String>>? _stashedSharedBeneficiaries;
   String? pendingImagePath;
   String? attachedImagePath;
+  String? imageError;
   List<BillItemInput> items = [];
   BillDetail? saved, confirmed;
   int step = 0;
@@ -352,20 +354,33 @@ class BillEditorController extends ChangeNotifier {
     return true;
   }
 
+  bool _isUnsupportedPlatformStorageError(Object error) =>
+      kIsWeb ||
+      error is MissingPluginException ||
+      error.toString().contains('databaseFactory not initialized');
+
   Future<void> _persistPendingImage() async {
     final billId = saved?.id;
     final path = pendingImagePath;
-    if (billId == null || path == null || path.isEmpty) return;
+    if (billId == null ||
+        path == null ||
+        path.isEmpty ||
+        imageStore == null ||
+        kIsWeb) return;
     try {
-      await imageStore?.attachImage(
+      await imageStore!.attachImage(
         scopeNamespace: session.scopeNamespace,
         billId: billId,
         localFilePath: path,
       );
       attachedImagePath = path;
       pendingImagePath = null;
-    } catch (_) {
-      // Non-fatal in headless widget tests without sqflite initialized.
+      imageError = null;
+    } catch (e) {
+      if (!_isUnsupportedPlatformStorageError(e)) {
+        imageError =
+            'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
+      }
     }
   }
 
@@ -399,6 +414,17 @@ class BillEditorController extends ChangeNotifier {
       groupId = b.groupId;
       _preferredGroupId = b.groupId;
       _stashedSharedBeneficiaries = null;
+      if (!kIsWeb && imageStore != null) {
+        try {
+          attachedImagePath = await imageStore!.getImagePath(
+              scopeNamespace: session.scopeNamespace, billId: b.id);
+          imageError = null;
+        } catch (e) {
+          if (!_isUnsupportedPlatformStorageError(e)) {
+            imageError = 'Chưa tải được ảnh hóa đơn cục bộ.';
+          }
+        }
+      }
       for (final s in b.participantSummaries) {
         if (s.userId != ownerId && s.displayName.trim().isNotEmpty) {
           participants = [

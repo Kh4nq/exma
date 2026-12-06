@@ -6,8 +6,7 @@ import '../../bills/presentation/bill_widgets.dart';
 import '../application/ocr_review_controller.dart';
 import '../domain/ocr_contracts.dart';
 import 'ocr_edit_line_screen.dart';
-import 'ocr_image_preview_stub.dart'
-    if (dart.library.io) 'ocr_image_preview_io.dart';
+import 'receipt_image_screen.dart';
 
 String _reviewReasonLabel(ReviewReason reason) => switch (reason) {
       ReviewReason.missingName => 'Thiếu tên món',
@@ -21,13 +20,15 @@ String _reviewReasonLabel(ReviewReason reason) => switch (reason) {
 class OcrReviewScreen extends StatelessWidget {
   final OcrReviewController controller;
   final VoidCallback onCancel;
-  final VoidCallback? onRescan;
+  final VoidCallback? onRetake;
+  final VoidCallback? onApply;
 
   const OcrReviewScreen({
     super.key,
     required this.controller,
     required this.onCancel,
-    this.onRescan,
+    this.onRetake,
+    this.onApply,
   });
 
   Future<void> _editLine(BuildContext context, int index) async {
@@ -41,27 +42,6 @@ class OcrReviewScreen extends StatelessWidget {
       controller.update(index, edited);
     }
   }
-
-  void _showReceiptImageDialog(BuildContext context, String imagePath) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        title: const Text('Ảnh hóa đơn gốc'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480, maxHeight: 520),
-          child: buildOcrReceiptPreviewWidget(imagePath),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Đóng'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: controller,
@@ -86,26 +66,30 @@ class OcrReviewScreen extends StatelessWidget {
               const Text(
                 'Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
               ),
-              if (onRescan != null || hasImagePath) ...[
+              if (onRetake != null || hasImagePath) ...[
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (onRescan != null)
-                      OutlinedButton.icon(
-                        key: const Key('ocr-rescan'),
-                        onPressed: onRescan,
-                        icon: const Icon(Icons.cameraswitch_outlined, size: 18),
-                        label: const Text('Chụp / chọn ảnh khác'),
-                      ),
                     if (hasImagePath)
                       OutlinedButton.icon(
-                        key: const Key('ocr-preview-image'),
-                        onPressed: () =>
-                            _showReceiptImageDialog(context, c.imagePath!),
+                        key: const Key('ocr-view-original'),
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ReceiptImageScreen(path: c.imagePath!),
+                          ),
+                        ),
                         icon: const Icon(Icons.image_outlined, size: 18),
                         label: const Text('Xem ảnh hóa đơn gốc'),
+                      ),
+                    if (onRetake != null)
+                      OutlinedButton.icon(
+                        key: const Key('ocr-retake'),
+                        onPressed: onRetake,
+                        icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                        label: const Text('Thử chụp lại hoặc chọn ảnh khác'),
                       ),
                   ],
                 ),
@@ -232,7 +216,11 @@ class OcrReviewScreen extends StatelessWidget {
             bottom: FilledButton(
               key: const Key('ocr-apply'),
               onPressed: c.canApply && context.canPop()
-                  ? () => context.pop<OcrApplyPayload>(c.toApplyPayload())
+                  ? () {
+                      final payload = c.toApplyPayload();
+                      onApply?.call();
+                      context.pop<OcrApplyPayload>(payload);
+                    }
                   : null,
               child: const Text('Đưa vào nháp & gán người hưởng'),
             ),

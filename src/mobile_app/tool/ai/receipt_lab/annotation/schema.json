@@ -1,0 +1,491 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "exma.annotation/1.0.0"
+    },
+    "corpus_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "policy": {
+      "type": "object"
+    },
+    "receipts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/receipt"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "corpus_id",
+    "created_at",
+    "policy",
+    "receipts"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "field": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "visible",
+            "absent",
+            "unreadable",
+            "unassessed"
+          ]
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "review": {
+          "$ref": "#/$defs/review"
+        }
+      },
+      "required": [
+        "state",
+        "value",
+        "raw",
+        "notes",
+        "provenance",
+        "review"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "visible"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "money": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/field"
+        },
+        {
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^-?(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,2})?$"
+            }
+          }
+        }
+      ]
+    },
+    "positiveMoney": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/field"
+        },
+        {
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,2})?$"
+            }
+          }
+        }
+      ]
+    },
+    "quantity": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/field"
+        },
+        {
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,4})?$"
+            }
+          }
+        }
+      ]
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "draft",
+            "legacy_unreviewed",
+            "ai_draft",
+            "needs_review",
+            "human_verified",
+            "pending"
+          ]
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "reviewer",
+        "at"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "human_verified"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reviewer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "unassessed",
+            "legacy_csv",
+            "ai_direct_image",
+            "human_edit"
+          ]
+        },
+        "reference": {
+          "type": "string"
+        },
+        "image_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "reference",
+        "image_sha256",
+        "actor"
+      ],
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/field"
+            },
+            "quantity": {
+              "$ref": "#/$defs/quantity"
+            },
+            "unit_price": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "line_total": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "unit": {
+              "$ref": "#/$defs/field"
+            }
+          },
+          "required": [
+            "name",
+            "quantity",
+            "unit_price",
+            "line_total",
+            "unit"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      },
+      "required": [
+        "id",
+        "fields",
+        "notes",
+        "provenance"
+      ],
+      "additionalProperties": false
+    },
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "image": {
+          "type": "string"
+        },
+        "image_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "image_size": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "variant": {
+              "const": "original"
+            },
+            "target_sheet": {
+              "type": "string"
+            },
+            "target_bbox": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "image_completeness": {
+              "type": "string"
+            },
+            "cropped_areas": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "item_inventory": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "variant",
+            "target_sheet",
+            "target_bbox",
+            "image_completeness",
+            "cropped_areas",
+            "item_inventory"
+          ],
+          "additionalProperties": false
+        },
+        "fields": {
+          "type": "object",
+          "properties": {
+            "merchant": {
+              "$ref": "#/$defs/field"
+            },
+            "purchase_date": {
+              "$ref": "#/$defs/field"
+            },
+            "subtotal": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "discount": {
+              "$ref": "#/$defs/money"
+            },
+            "tax": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "surcharge": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "total": {
+              "$ref": "#/$defs/positiveMoney"
+            }
+          },
+          "required": [
+            "merchant",
+            "purchase_date",
+            "subtotal",
+            "discount",
+            "tax",
+            "surcharge",
+            "total"
+          ],
+          "additionalProperties": false
+        },
+        "tax_components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "included_in_total": {
+                "type": "boolean"
+              },
+              "amount": {
+                "$ref": "#/$defs/positiveMoney"
+              }
+            },
+            "required": [
+              "label",
+              "included_in_total",
+              "amount"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        },
+        "notes": {
+          "type": "string"
+        },
+        "review": {
+          "$ref": "#/$defs/review"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "exposure": {
+          "type": "object",
+          "properties": {
+            "parser_seen": {
+              "type": "boolean"
+            },
+            "parser_evidence": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "historical_parser_split": {
+              "type": "string"
+            },
+            "historical_model_annotation_split": {
+              "type": "string"
+            },
+            "model_training_membership": {
+              "type": "string"
+            },
+            "current_split": {
+              "const": "exposed_review_pool"
+            },
+            "independent_holdout": {
+              "const": false
+            }
+          },
+          "required": [
+            "parser_seen",
+            "parser_evidence",
+            "historical_parser_split",
+            "historical_model_annotation_split",
+            "model_training_membership",
+            "current_split",
+            "independent_holdout"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "image",
+        "image_sha256",
+        "image_size",
+        "scope",
+        "fields",
+        "tax_components",
+        "items",
+        "notes",
+        "review",
+        "provenance",
+        "exposure"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

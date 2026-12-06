@@ -1,5 +1,9 @@
 # AI Template 2
 
+Công cụ nghiên cứu geometry replay, diagnostic trace và annotation cho Template 3:
+[Receipt lab](receipt_lab/README.md). Dữ liệu và kết quả nghiên cứu giữ local;
+evaluator văn bản tổng hợp dưới đây vẫn dùng độc lập.
+
 | Task | Có trên main | Bàn giao | Còn lại |
 | --- | --- | --- | --- |
 | AI1 | Bốn fixture HD05 và cặp engine/parser mock | Dùng lại fixture, thêm văn bản thuần đối chiếu trong `test/ai/fixtures/hd05_text.json` | — |

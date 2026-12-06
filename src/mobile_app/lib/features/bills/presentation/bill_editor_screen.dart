@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
+import '../../ocr/presentation/receipt_image_screen.dart';
 import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
@@ -292,6 +293,37 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
           const SizedBox(height: 10),
           ExmaStepProgressBar(currentStep: c.step, totalSteps: 3),
           const SizedBox(height: 16),
+          if (c.imageError != null)
+            ExmaCalloutCard(
+              backgroundColor: ExmaColors.dangerBg,
+              borderColor: const Color(0xFFF3C8C2),
+              child: Text(
+                c.imageError!,
+                style: const TextStyle(
+                  color: ExmaColors.dangerInk,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          if ((c.pendingImagePath ?? c.attachedImagePath) != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: const Key('bill-view-receipt'),
+                  icon: const Icon(Icons.image_outlined, size: 18),
+                  label: const Text('Xem ảnh hóa đơn gốc'),
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => ReceiptImageScreen(
+                        path: c.pendingImagePath ?? c.attachedImagePath!,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (c.error != null)
             ExmaCalloutCard(
               backgroundColor: ExmaColors.dangerBg,

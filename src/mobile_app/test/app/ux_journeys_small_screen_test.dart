@@ -205,11 +205,9 @@ void main() {
       await t.pumpAndSettle();
 
       expect(router.state.matchedLocation, '/guest-home');
-      // Account-only notification bell is hidden in Guest mode
-      expect(find.byKey(const Key('vault-notifications-action')), findsNothing);
 
       // 1) /guest-home -> /stats -> back -> /guest-home
-      await _tapVisible(t, find.byKey(const Key('vault-quick-stats')));
+      await _tapVisible(t, find.byKey(const Key('guest-home-stats')));
       expect(router.state.matchedLocation, '/stats');
       expect(find.byKey(const Key('stats-total-spent-card')), findsOneWidget);
       expect(find.text('60.000 đ'), findsWidgets);
@@ -218,20 +216,29 @@ void main() {
       await t.pumpAndSettle();
       expect(router.state.matchedLocation, '/guest-home');
 
-      // 2) /guest-home -> /search -> back -> /guest-home
+      // 2) /guest-home -> /bills (Guest BillVaultScreen) -> account-only notification bell hidden
+      await _tapVisible(t, find.byKey(const Key('guest-home-bills')));
+      expect(router.state.matchedLocation, '/bills');
+      expect(find.byKey(const Key('vault-notifications-action')), findsNothing);
+
+      // 3) /bills -> /search -> back -> /bills
       await _tapVisible(t, find.byKey(const Key('vault-search-action')));
       expect(router.state.matchedLocation, '/search');
       expect(find.text('Cà phê'), findsWidgets);
 
       await t.pageBack();
       await t.pumpAndSettle();
-      expect(router.state.matchedLocation, '/guest-home');
+      expect(router.state.matchedLocation, '/bills');
 
-      // 3) /guest-home -> /login (pushed, preserving Guest stack) -> back -> /guest-home
+      // 4) /bills -> /login (pushed, preserving Guest stack) -> back -> /bills -> back -> /guest-home
       await _tapVisible(t, find.byKey(const Key('vault-profile-action')));
       expect(router.state.matchedLocation, '/login');
       expect(find.text('Đăng nhập ExMa'), findsOneWidget);
       expect(router.canPop(), isTrue);
+
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(router.state.matchedLocation, '/bills');
 
       await t.pageBack();
       await t.pumpAndSettle();

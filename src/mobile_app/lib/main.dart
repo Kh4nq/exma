@@ -8,6 +8,7 @@ import 'features/bills/data/mock_bill_repository.dart';
 import 'features/bills/domain/bill_repository.dart';
 import 'features/smart_ai/application/ai_classifier_provider.dart';
 import 'features/smart_ai/application/ai_receipt_providers.dart';
+import 'features/smart_ai/application/ai_platform_composition.dart';
 import 'features/smart_ai/category/keyword_category_classifier.dart';
 
 export 'app/bills_app.dart' show BillsApp, ExmaApp;
@@ -45,7 +46,7 @@ Widget buildExmaAppScope({
     if (demoMock)
       ...buildDemoMockOverrides(classifier: classifier)
     else ...[
-      ...aiManualEntryOverrides(classifier: classifier),
+      ...aiPlatformOverrides(classifier: classifier),
       demoModeProvider.overrideWithValue(false),
     ],
     ...extraOverrides,

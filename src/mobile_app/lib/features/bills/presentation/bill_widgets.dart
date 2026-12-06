@@ -261,7 +261,7 @@ String? resolveLogicalParentRoute(String path, {required bool isGuest}) {
       return '/profile';
     case 'profile':
     case 'notifications':
-      return '/bills';
+      return null;
     case 'search':
       return segments.length >= 2 ? '/search' : homeRoute;
     case 'stats':
@@ -408,16 +408,19 @@ class BillPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canPopNavigator = Navigator.of(context).canPop();
+    final router = GoRouter.maybeOf(context);
+    final canPopRoute = canPopNavigator || (router?.canPop() ?? false);
     final allowsPop =
         ModalRoute.of(context)?.popDisposition != RoutePopDisposition.doNotPop;
-    final router = GoRouter.maybeOf(context);
 
     String? effectiveFallback;
-    if (!canPopNavigator && allowsPop && router != null) {
+    if (!canPopRoute && allowsPop && router != null) {
       final currentPath = _resolveCurrentPath(context, router);
       if (currentPath != '/bills' &&
           currentPath != '/guest-home' &&
-          currentPath != '/home') {
+          currentPath != '/home' &&
+          currentPath != '/profile' &&
+          currentPath != '/notifications') {
         effectiveFallback = fallbackRoute ??
             resolveLogicalParentRoute(
               currentPath,
@@ -426,15 +429,15 @@ class BillPage extends StatelessWidget {
       }
     }
 
-    final showBack = canPopNavigator || effectiveFallback != null;
+    final showBack = canPopRoute || effectiveFallback != null;
     final Widget? backButton = !showBack
         ? null
         : Tooltip(
-            message: canPopNavigator
+            message: canPopRoute
                 ? MaterialLocalizations.of(context).backButtonTooltip
                 : 'Quay lại',
             child: InkWell(
-              key: canPopNavigator
+              key: canPopRoute
                   ? null
                   : (fallbackBackKey ?? const Key('bill-page-fallback-back')),
               borderRadius: BorderRadius.circular(999),
@@ -445,6 +448,10 @@ class BillPage extends StatelessWidget {
                 }
                 if (ModalRoute.of(context)?.popDisposition ==
                     RoutePopDisposition.doNotPop) {
+                  return;
+                }
+                if (router != null && router.canPop()) {
+                  router.pop();
                   return;
                 }
                 router!.go(effectiveFallback!);

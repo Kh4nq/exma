@@ -27,7 +27,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go(session.isGuest ? '/guest-home' : '/bills');
+      context.go('/bills');
     }
   }
 

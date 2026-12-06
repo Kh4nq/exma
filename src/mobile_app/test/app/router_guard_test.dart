@@ -43,13 +43,13 @@ void main() {
     expect(guardRoute(session, '/bills/123/claims'), '/guest-require-login');
   });
 
-  test('authenticated allows protected routes and redirects /login to /bills',
+  test('authenticated allows protected routes and redirects /login to /home',
       () {
     const session = SessionState(
       mode: AppMode.authenticated,
       userId: 'user_1',
     );
-    expect(guardRoute(session, '/login'), '/bills');
+    expect(guardRoute(session, '/login'), '/home');
     expect(guardRoute(session, '/groups'), isNull);
     expect(guardRoute(session, '/debts'), isNull);
     expect(guardRoute(session, '/notifications'), isNull);
@@ -76,7 +76,7 @@ void main() {
     final initialRouter = container.read(billRouterProvider);
     expect(find.text('Đăng nhập ExMa'), findsOneWidget);
 
-    // Authenticate -> refreshes redirect on same GoRouter instance (/login -> /bills)
+    // Authenticate -> refreshes redirect on same GoRouter instance (/login -> /home)
     await container.read(sessionProvider.notifier).setAuthenticated(
           userId: BillFixtures.an,
           displayName: 'An',
@@ -85,6 +85,10 @@ void main() {
         );
     await t.pumpAndSettle();
     expect(container.read(billRouterProvider), same(initialRouter));
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('nav-bills')));
+    await t.pumpAndSettle();
     expect(find.text('Kho hóa đơn'), findsOneWidget);
 
     // Push detail onto navigation stack, then toggle offline flag -> history preserved!
@@ -158,6 +162,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Tính năng này cần tài khoản'), findsOneWidget);
     await t.tap(find.byKey(const Key('guest-continue-trial')));
+    await t.pumpAndSettle();
+    expect(find.text('Trang chủ của bạn'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('guest-home-bills')));
     await t.pumpAndSettle();
     expect(find.text('Kho hóa đơn'), findsOneWidget);
     expect(find.text('Cà phê khách'), findsOneWidget);

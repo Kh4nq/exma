@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'main_shell.dart';
 import '../features/auth/presentation/guest_require_login_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/profile_screen.dart';
@@ -17,6 +18,8 @@ import '../features/groups/presentation/claim_submission_screen.dart';
 import '../features/groups/presentation/group_create_screen.dart';
 import '../features/groups/presentation/group_detail_screen.dart';
 import '../features/groups/presentation/groups_list_screen.dart';
+import '../features/home/presentation/guest_home_screen.dart';
+import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
 import '../features/search_stats/presentation/item_search_screen.dart';
@@ -47,7 +50,7 @@ const _guestAllowedRoutes = {
 /// - `unauthenticated` is redirected to `/login` for protected routes.
 String? guardRoute(SessionState session, String location) {
   if (_authRoutes.contains(location)) {
-    if (session.isAuthenticated) return '/bills';
+    if (session.isAuthenticated) return '/home';
     return null;
   }
 
@@ -79,6 +82,7 @@ final billRouterProvider = Provider<GoRouter>((ref) {
     (_, __) => refreshNotifier.notify(),
   );
   final router = createBillRouter(
+    initialLocation: '/home',
     refreshListenable: refreshNotifier,
     readSession: () => ref.read(billSessionProvider),
   );
@@ -118,24 +122,40 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/guest-home',
-          builder: (_, __) => const BillVaultScreen(),
+          builder: (_, __) => const GuestHomeScreen(),
         ),
         GoRoute(
           path: '/guest-require-login',
           builder: (_, __) => const GuestRequireLoginScreen(),
         ),
-        GoRoute(path: '/home', redirect: (_, s) => '/bills'),
-        GoRoute(path: '/bills', builder: (_, s) => const BillVaultScreen()),
+        ShellRoute(
+          builder: (_, state, child) => MainShell(
+            currentLocation: state.matchedLocation,
+            child: child,
+          ),
+          routes: [
+            GoRoute(path: '/home', builder: (_, s) => const HomeScreen()),
+            GoRoute(path: '/bills', builder: (_, s) => const BillVaultScreen()),
+            GoRoute(
+              path: '/bills/trash',
+              builder: (_, s) => const BillTrashScreen(),
+            ),
+            GoRoute(
+              path: '/profile',
+              builder: (_, __) => const ProfileScreen(),
+            ),
+            GoRoute(
+              path: '/notifications',
+              builder: (_, __) => const NotificationsScreen(),
+            ),
+          ],
+        ),
         GoRoute(
           path: '/bills/new',
           builder: (_, s) => BillEditorScreen(
             initialScope: s.uri.queryParameters['scope'],
             initialGroupId: s.uri.queryParameters['groupId'],
           ),
-        ),
-        GoRoute(
-          path: '/bills/trash',
-          builder: (_, s) => const BillTrashScreen(),
         ),
         GoRoute(path: '/bills/:id/ocr', builder: (_, s) => const OcrScanScreen()),
         GoRoute(
@@ -224,14 +244,6 @@ GoRouter createBillRouter({
           builder: (_, s) => MonthlyStatsScreen(
             initialMonth: s.uri.queryParameters['month'],
           ),
-        ),
-        GoRoute(
-          path: '/profile',
-          builder: (_, __) => const ProfileScreen(),
-        ),
-        GoRoute(
-          path: '/notifications',
-          builder: (_, __) => const NotificationsScreen(),
         ),
       ],
   );

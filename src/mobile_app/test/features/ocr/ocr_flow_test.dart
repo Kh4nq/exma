@@ -22,6 +22,7 @@ import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart'
 import 'package:exma_mobile/features/ocr/data/mock_ocr_service.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
+import 'package:exma_mobile/features/ocr/presentation/receipt_image_screen.dart';
 
 const _writeTestScreenshots = bool.fromEnvironment(
   'EXMA_WRITE_TEST_SCREENSHOTS',
@@ -306,7 +307,7 @@ void main() {
               ? 'Chưa có quyền'
               : s == MockOcrScenario.imageUnreadable
                   ? 'Ảnh không đọc được'
-                  : 'Không tìm thấy văn bản'),
+                  : 'Không xác định được dòng hàng'),
           findsOneWidget);
       expect(t.takeException(), isNull);
       await tap(t, find.text('Chuyển sang nhập tay'));
@@ -460,7 +461,8 @@ void main() {
     );
     await t.pumpAndSettle();
 
-    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
     final editor = container.read(billEditorProvider('new'));
     // Leave merchantName blank & purchaseDate unedited, enter title, go to Step 1
     await t.enterText(find.byKey(const Key('bill-title')), 'Hóa đơn quét');
@@ -531,13 +533,17 @@ void main() {
 
     expect(find.text('Kiểm tra hóa đơn'), findsOneWidget);
     expect(find.text('Ngày hóa đơn: 2026-11-07'), findsOneWidget);
-    expect(find.byKey(const Key('ocr-rescan')), findsOneWidget);
-    expect(find.byKey(const Key('ocr-preview-image')), findsOneWidget);
+    expect(find.byKey(const Key('ocr-retake')), findsOneWidget);
+    expect(find.byKey(const Key('ocr-view-original')), findsOneWidget);
 
-    // Preview receipt image dialog safely even when local file does not exist on disk
-    await tap(t, find.byKey(const Key('ocr-preview-image')));
+    // Preview receipt image screen safely even when local file does not exist on disk
+    await tap(t, find.byKey(const Key('ocr-view-original')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pumpAndSettle();
+    expect(find.byType(ReceiptImageScreen), findsOneWidget);
     expect(find.text('Ảnh hóa đơn gốc'), findsOneWidget);
-    await tap(t, find.text('Đóng'));
+    Navigator.of(t.element(find.byType(ReceiptImageScreen))).pop();
+    await t.pumpAndSettle();
 
     // Scroll to flagged row #3 on 360x800 to inspect localized review reasons & rawLine
     await t.scrollUntilVisible(
@@ -549,14 +555,14 @@ void main() {
     expect(find.textContaining('Lý do:'), findsWidgets);
     expect(find.textContaining('Dòng gốc:'), findsWidgets);
 
-    // Scroll back up and rescan -> returns to OcrScanScreen without popping BillEditorScreen
+    // Scroll back up and retake -> returns to OcrScanScreen without popping BillEditorScreen
     await t.scrollUntilVisible(
-      find.byKey(const Key('ocr-rescan')),
+      find.byKey(const Key('ocr-retake')),
       -150,
       scrollable: find.byType(Scrollable),
     );
     await t.pumpAndSettle();
-    await tap(t, find.byKey(const Key('ocr-rescan')));
+    await tap(t, find.byKey(const Key('ocr-retake')));
     expect(find.text('Quét hóa đơn'), findsOneWidget);
 
     // Switch scenario to clear & scan again -> auto-fills title, merchant, date, and items

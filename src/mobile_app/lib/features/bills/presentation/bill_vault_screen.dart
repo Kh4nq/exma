@@ -107,11 +107,13 @@ class BillVaultScreen extends ConsumerWidget {
           icon: const Icon(Icons.person_outline_rounded),
         ),
       ],
-      bottom: FilledButton.icon(
-        onPressed: () => context.push('/bills/new'),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Tạo hóa đơn'),
-      ),
+      bottom: session.isAuthenticated
+          ? null
+          : FilledButton.icon(
+              onPressed: () => context.push('/bills/new'),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Tạo hóa đơn'),
+            ),
       children: [
         OfflineBanner(
           key: const Key('vault-offline-banner'),
@@ -205,7 +207,7 @@ class BillVaultScreen extends ConsumerWidget {
         VaultSegmentedToggle(
           isTrashSelected: false,
           onSelectVault: null,
-          onSelectTrash: () => context.push('/bills/trash'),
+          onSelectTrash: () => context.go('/bills/trash'),
         ),
         const SizedBox(height: 14),
         Row(
@@ -346,14 +348,25 @@ class BillVaultScreen extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: billCard(
-                    const Column(
+                    Column(
                       children: [
-                        ExmaBadgeIcon(Icons.receipt_long_outlined, size: 48),
-                        SizedBox(height: 12),
-                        Text(
+                        const ExmaBadgeIcon(
+                          Icons.receipt_long_outlined,
+                          size: 48,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
                           'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.',
                           textAlign: TextAlign.center,
                         ),
+                        if (session.isAuthenticated) ...[
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            onPressed: () => context.push('/bills/new'),
+                            icon: const Icon(Icons.add_rounded),
+                            label: const Text('Tạo hóa đơn'),
+                          ),
+                        ],
                       ],
                     ),
                   ),
