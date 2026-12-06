@@ -73,8 +73,6 @@ void main() {
   testWidgets(
       'production Android startup selects the registered native OCR pair',
       (t) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final classifier = await t.runAsync(() => loadAiCategoryClassifier());
     await t.pumpWidget(app.buildExmaAppScope(classifier: classifier!));
     await t.pumpAndSettle();
@@ -83,7 +81,7 @@ void main() {
     expect(container.read(isMockOcrProvider), isFalse);
     expect(container.read(ocrEngineProvider), isA<MlKitOcrEngine>());
     expect(container.read(demoModeProvider), isFalse);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   testWidgets(
       'default main boots real mode (demoModeProvider = false), wires AI4/AI5, and routes unauthenticated users to /login',
       (t) async {
