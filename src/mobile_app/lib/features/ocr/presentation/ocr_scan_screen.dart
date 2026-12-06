@@ -161,10 +161,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
               const Center(
                 child: ExmaBadgeIcon(
                   Icons.document_scanner_outlined,
-                  size: 68,
+                  size: 52,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
               Text(
                 'Đưa hóa đơn vào khung hình',
                 textAlign: TextAlign.center,
