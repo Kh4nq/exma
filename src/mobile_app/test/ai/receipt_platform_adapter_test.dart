@@ -102,6 +102,19 @@ void main() {
     expect(picker.lastCorrection?['reason'], 'invalid_image');
   });
 
+  test('missing native registration and empty input fail without mock text',
+      () async {
+    const engine = MlKitOcrEngine();
+    expect((await engine.recognizeImage(' ')).errorCode,
+        OcrErrorCode.imageUnreadable);
+    expect(calls, isEmpty);
+    messenger.setMockMethodCallHandler(receiptMlKitChannel, null);
+    final raw = await engine.recognizeImage('local.jpg');
+    expect(raw.errorCode, OcrErrorCode.engineUnavailable);
+    expect(raw.lines, isEmpty);
+    expect(raw.success, isFalse);
+  });
+
   test('native Latin output and failures map to HD05', () async {
     const engine = MlKitOcrEngine();
     respond = (_) => {

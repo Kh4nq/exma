@@ -14,8 +14,9 @@ import 'package:exma_mobile/features/smart_ai/application/ai_beneficiary_provide
 import 'package:exma_mobile/features/smart_ai/application/ai_classifier_provider.dart';
 import 'package:exma_mobile/features/smart_ai/beneficiaries/bill_repository_beneficiary_history.dart';
 import 'package:exma_mobile/features/smart_ai/category/keyword_category_classifier.dart';
+import 'package:exma_mobile/features/smart_ai/receipt/ml_kit_ocr_engine.dart';
 import 'package:exma_mobile/main.dart' as app;
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,20 @@ class _SpyStartupAuthRepo implements AuthRepository {
 }
 
 void main() {
+  testWidgets(
+      'production Android startup selects the registered native OCR pair',
+      (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final classifier = await t.runAsync(() => loadAiCategoryClassifier());
+    await t.pumpWidget(app.buildExmaAppScope(classifier: classifier!));
+    await t.pumpAndSettle();
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    expect(container.read(isMockOcrProvider), isFalse);
+    expect(container.read(ocrEngineProvider), isA<MlKitOcrEngine>());
+    expect(container.read(demoModeProvider), isFalse);
+  });
   testWidgets(
       'default main boots real mode (demoModeProvider = false), wires AI4/AI5, and routes unauthenticated users to /login',
       (t) async {
