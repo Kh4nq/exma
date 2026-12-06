@@ -133,9 +133,21 @@ Future<void> tap(WidgetTester t, Finder f) async {
       150,
       scrollable: find.byType(Scrollable).first,
     );
+    await t.pumpAndSettle();
   }
-  await t.ensureVisible(f);
-  await t.tap(f);
+  final target = f.first;
+  final scrollable = find.ancestor(
+    of: target,
+    matching: find.byType(Scrollable),
+  );
+  if (scrollable.evaluate().isNotEmpty) {
+    await Scrollable.ensureVisible(
+      t.element(target),
+      alignment: 0.3,
+    );
+    await t.pumpAndSettle();
+  }
+  await t.tap(target);
   await t.pumpAndSettle();
 }
 
