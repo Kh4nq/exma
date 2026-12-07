@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
@@ -7,6 +8,7 @@ import '../../../core/storage/local_bill_image_store.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
 import '../domain/bill_repository.dart';
+import '../presentation/bill_widgets.dart';
 import 'bill_providers.dart';
 
 final billEditorProvider = ChangeNotifierProvider.autoDispose
@@ -56,6 +58,8 @@ class BillEditorController extends ChangeNotifier {
       scope = 'PERSONAL';
   bool purchaseDateEdited = false;
   String? groupId;
+  String? _preferredGroupId;
+  List<List<String>>? _stashedSharedBeneficiaries;
   String? pendingImagePath;
   String? attachedImagePath;
   String? imageError;
@@ -80,6 +84,33 @@ class BillEditorController extends ChangeNotifier {
       uncertain != null ||
       (saved != null && saved!.status != BillStatus.draft);
 
+  /// Applies optional query parameters (`/bills/new?scope=GROUP&groupId=...`)
+  /// once when creating a new bill without firing synchronous build notifications.
+  void applyInitialQuery({
+    String? initialScope,
+    String? initialGroupId,
+    bool notify = false,
+  }) {
+    if (saved != null || loading) return;
+    final normalizedScope = initialScope?.trim().toUpperCase();
+    if (normalizedScope == 'GROUP') {
+      if (session.mode != AppMode.authenticated) return;
+      scope = 'GROUP';
+      _preferredGroupId = initialGroupId;
+      if (initialGroupId != null &&
+          groups.any((g) => g.id == initialGroupId)) {
+        groupId = initialGroupId;
+      } else {
+        groupId = initialGroupId ?? groups.firstOrNull?.id;
+      }
+      if (notify) notifyListeners();
+    } else if (normalizedScope == 'DIRECT' || normalizedScope == 'PERSONAL') {
+      scope = normalizedScope!;
+      groupId = null;
+      if (notify) notifyListeners();
+    }
+  }
+
   void updateParticipants(List<BillParticipant> next) {
     final merged = <String, BillParticipant>{
       for (final p in participants) p.id: p,
@@ -100,6 +131,15 @@ class BillEditorController extends ChangeNotifier {
 
   void updateGroups(List<BillGroup> next) {
     groups = List.of(next);
+    if (scope == 'GROUP' && next.isNotEmpty) {
+      if (_preferredGroupId != null &&
+          next.any((g) => g.id == _preferredGroupId)) {
+        groupId = _preferredGroupId;
+      } else if (groupId == null ||
+          (saved == null && !next.any((g) => g.id == groupId))) {
+        groupId = next.first.id;
+      }
+    }
     notifyListeners();
   }
 
@@ -113,13 +153,17 @@ class BillEditorController extends ChangeNotifier {
     }
     return {
       for (final p in [BillParticipant(ownerId, ownerName), ...participants])
-        p.id: p
+        p.id: p,
     }.values.toList();
   }
 
   String nameOf(String id) => id == ownerId
       ? ownerName
       : allowedParticipants
+              .where((p) => p.id == id)
+              .map((p) => p.name)
+              .firstOrNull ??
+          participants
               .where((p) => p.id == id)
               .map((p) => p.name)
               .firstOrNull ??
@@ -149,8 +193,34 @@ class BillEditorController extends ChangeNotifier {
       groupId: groupId,
       items: List.unmodifiable(items));
 
+  bool get _contentChangedFromSaved {
+    final old = saved;
+    if (old == null) return false;
+    if (old.scope.jsonValue != scope || old.groupId != groupId) return true;
+    if (old.items.length != items.length) return true;
+    for (var k = 0; k < items.length; k++) {
+      final prev = old.items[k];
+      final cur = items[k];
+      if (prev.name != cur.name.trim() ||
+          prev.unit != cur.unit.trim() ||
+          prev.unitPriceVnd != cur.unitPriceVnd ||
+          prev.quantity != cur.quantity) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// True when an existing GROUP draft still has `claimStatus == collecting`
+  /// and item content has not changed (so `confirmBill` would reject with `409`).
+  bool get hasBlockingOpenClaims =>
+      saved != null &&
+      saved!.claimStatus == BillClaimStatus.collecting &&
+      !_contentChangedFromSaved;
+
   bool get canConfirm {
     try {
+      if (hasBlockingOpenClaims) return false;
       input.validate(
           ownerId: ownerId,
           forConfirmation: true,
@@ -185,16 +255,50 @@ class BillEditorController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final previousScope = scope;
+    if (previousScope != 'PERSONAL' && value == 'PERSONAL') {
+      _stashedSharedBeneficiaries = [
+        for (final i in items) [...i.beneficiaryIds],
+      ];
+    }
     scope = value;
-    groupId = value == 'GROUP' ? group : null;
+    if (value == 'GROUP') {
+      _preferredGroupId = group ?? _preferredGroupId;
+      groupId = group ?? groups.firstOrNull?.id;
+    } else {
+      groupId = null;
+    }
     final allowed = allowedParticipants.map((p) => p.id).toSet();
-    items = items
-        .map((i) => _withIds(
-            i,
-            value == 'PERSONAL'
-                ? [ownerId]
-                : i.beneficiaryIds.where(allowed.contains).toList()))
-        .toList();
+    final canRestoreStashed = previousScope == 'PERSONAL' &&
+        value != 'PERSONAL' &&
+        _stashedSharedBeneficiaries != null &&
+        _stashedSharedBeneficiaries!.length == items.length;
+
+    items = [
+      for (var idx = 0; idx < items.length; idx++)
+        _withIds(
+          items[idx],
+          value == 'PERSONAL'
+              ? [ownerId]
+              : (canRestoreStashed &&
+                      _stashedSharedBeneficiaries![idx]
+                          .where(allowed.contains)
+                          .isNotEmpty
+                  ? _stashedSharedBeneficiaries![idx]
+                      .where(allowed.contains)
+                      .toList()
+                  : items[idx].beneficiaryIds.where(allowed.contains).toList()),
+        ),
+    ];
+    changed();
+  }
+
+  void assignAllItemsToAllParticipants() {
+    if (locked || scope == 'PERSONAL' || items.isEmpty) return;
+    final allIds = allowedParticipants.map((p) => p.id).toList();
+    if (allIds.isEmpty) return;
+    _stashedSharedBeneficiaries = null;
+    items = [for (final i in items) _withIds(i, allIds)];
     changed();
   }
 
@@ -204,6 +308,7 @@ class BillEditorController extends ChangeNotifier {
     if (!ids.every(allowedParticipants.map((p) => p.id).toSet().contains)) {
       throw ArgumentError('Người hưởng không thuộc phạm vi');
     }
+    _stashedSharedBeneficiaries = null;
     final value = _withIds(item, ids);
     if (index == null) {
       items = [...items, value];
@@ -215,6 +320,7 @@ class BillEditorController extends ChangeNotifier {
 
   bool appendOcrItems(List<BillItemInput> incoming) {
     if (disposed || locked || incoming.isEmpty) return false;
+    _stashedSharedBeneficiaries = null;
     final appended = incoming
         .map((i) => _withIds(i, scope == 'PERSONAL' ? [ownerId] : const []))
         .toList();
@@ -248,11 +354,19 @@ class BillEditorController extends ChangeNotifier {
     return true;
   }
 
+  bool _isUnsupportedPlatformStorageError(Object error) =>
+      kIsWeb ||
+      error is MissingPluginException ||
+      error.toString().contains('databaseFactory not initialized');
+
   Future<void> _persistPendingImage() async {
     final billId = saved?.id;
     final path = pendingImagePath;
-    if (billId == null || path == null || path.isEmpty || imageStore == null)
-      return;
+    if (billId == null ||
+        path == null ||
+        path.isEmpty ||
+        imageStore == null ||
+        kIsWeb) return;
     try {
       await imageStore!.attachImage(
         scopeNamespace: session.scopeNamespace,
@@ -262,14 +376,17 @@ class BillEditorController extends ChangeNotifier {
       attachedImagePath = path;
       pendingImagePath = null;
       imageError = null;
-    } catch (_) {
-      imageError =
-          'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
+    } catch (e) {
+      if (!_isUnsupportedPlatformStorageError(e)) {
+        imageError =
+            'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
+      }
     }
   }
 
   void removeItem(int index) {
     if (!locked) {
+      _stashedSharedBeneficiaries = null;
       items = [...items]..removeAt(index);
       changed();
     }
@@ -295,11 +412,18 @@ class BillEditorController extends ChangeNotifier {
       purchaseDateEdited = true;
       scope = b.scope.jsonValue;
       groupId = b.groupId;
-      try {
-        attachedImagePath = await imageStore?.getImagePath(
-            scopeNamespace: session.scopeNamespace, billId: b.id);
-      } catch (_) {
-        imageError = 'Chưa tải được ảnh hóa đơn cục bộ.';
+      _preferredGroupId = b.groupId;
+      _stashedSharedBeneficiaries = null;
+      if (!kIsWeb && imageStore != null) {
+        try {
+          attachedImagePath = await imageStore!.getImagePath(
+              scopeNamespace: session.scopeNamespace, billId: b.id);
+          imageError = null;
+        } catch (e) {
+          if (!_isUnsupportedPlatformStorageError(e)) {
+            imageError = 'Chưa tải được ảnh hóa đơn cục bộ.';
+          }
+        }
       }
       for (final s in b.participantSummaries) {
         if (s.userId != ownerId && s.displayName.trim().isNotEmpty) {
@@ -371,6 +495,12 @@ class BillEditorController extends ChangeNotifier {
     if (locked) return;
     if (session.mode == AppMode.unauthenticated) {
       error = 'Cần đăng nhập hoặc chọn chế độ Khách';
+      notifyListeners();
+      return;
+    }
+    if (confirm && hasBlockingOpenClaims) {
+      error =
+          'Đợt khai phần nhóm đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
       notifyListeners();
       return;
     }
@@ -488,7 +618,11 @@ class BillEditorController extends ChangeNotifier {
   }
 
   String _message(Object e) => e is ApiError
-      ? '${e.message} (${e.code})'
+      ? friendlyBillApiError(
+          e,
+          fallback:
+              'Không thể hoàn tất. Kiểm tra dữ liệu hoặc kết nối rồi thử lại.',
+        )
       : 'Không thể hoàn tất. Kiểm tra dữ liệu hoặc kết nối rồi thử lại.';
 
   @override

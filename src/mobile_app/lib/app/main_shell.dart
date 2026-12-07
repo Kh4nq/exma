@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../features/bills/application/bill_providers.dart';
 import '../features/notifications/application/notification_controller.dart';
+import 'theme.dart';
 
-/// Floating pill 4-tab navigation shell + `+` FAB for authenticated sessions
-/// (Figma node-id=102-5942). Guest mode renders [child] without account tabs.
+/// Floating frosted-sage 4-tab navigation shell + pastel `+` action button for
+/// authenticated sessions (Figma `node-id=102-5942`, `UI-04` & `UI-40`).
+/// Guest mode renders [child] without account tabs.
 class MainShell extends ConsumerStatefulWidget {
   final String currentLocation;
   final Widget child;
@@ -65,6 +67,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
+      backgroundColor: ExmaColors.cream,
       body: Stack(
         children: [
           Padding(
@@ -72,81 +75,116 @@ class _MainShellState extends ConsumerState<MainShell> {
             child: widget.child,
           ),
           Positioned(
-            left: 16,
-            right: 16,
-            bottom: 16,
+            left: 0,
+            right: 0,
+            bottom: 0,
             child: SafeArea(
               top: false,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Material(
-                      color: Colors.white,
-                      elevation: 4,
-                      shadowColor: const Color(0x1F000000),
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(32),
-                        side: const BorderSide(color: Color(0xFFE2E5D8)),
-                      ),
-                      child: SizedBox(
-                        height: 60,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _ShellTab(
-                                key: const Key('nav-home'),
-                                icon: Icons.home_outlined,
-                                activeIcon: Icons.home,
-                                tooltip: 'Trang chủ',
-                                selected: selected == 0,
-                                onTap: () => context.go('/home'),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 62,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE3EBC6)
+                                  .withValues(alpha: 0.94),
+                              borderRadius: BorderRadius.circular(32),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                width: 1.5,
                               ),
-                              _ShellTab(
-                                key: const Key('nav-bills'),
-                                icon: Icons.receipt_long_outlined,
-                                activeIcon: Icons.receipt_long,
-                                tooltip: 'Hóa đơn',
-                                selected: selected == 1,
-                                onTap: () => context.go('/bills'),
-                              ),
-                              _ShellTab(
-                                key: const Key('nav-notifications'),
-                                icon: Icons.notifications_outlined,
-                                activeIcon: Icons.notifications,
-                                tooltip: 'Thông báo',
-                                selected: selected == 2,
-                                badgeCount: unreadCount,
-                                onTap: () => context.go('/notifications'),
-                              ),
-                              _ShellTab(
-                                key: const Key('nav-profile'),
-                                icon: Icons.person_outline,
-                                activeIcon: Icons.person,
-                                tooltip: 'Cá nhân',
-                                selected: selected == 3,
-                                onTap: () => context.go('/profile'),
+                              boxShadow: [
+                                BoxShadow(
+                                  color:
+                                      ExmaColors.olive.withValues(alpha: 0.08),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                _ShellTab(
+                                  key: const Key('nav-home'),
+                                  icon: Icons.home_outlined,
+                                  activeIcon: Icons.home_rounded,
+                                  tooltip: 'Trang chủ',
+                                  selected: selected == 0,
+                                  onTap: () => context.go('/home'),
+                                ),
+                                _ShellTab(
+                                  key: const Key('nav-bills'),
+                                  icon: Icons.receipt_long_outlined,
+                                  activeIcon: Icons.receipt_long_rounded,
+                                  tooltip: 'Hóa đơn',
+                                  selected: selected == 1,
+                                  onTap: () => context.go('/bills'),
+                                ),
+                                _ShellTab(
+                                  key: const Key('nav-notifications'),
+                                  icon: Icons.notifications_outlined,
+                                  activeIcon: Icons.notifications_rounded,
+                                  tooltip: 'Thông báo',
+                                  selected: selected == 2,
+                                  badgeCount: unreadCount,
+                                  onTap: () => context.go('/notifications'),
+                                ),
+                                _ShellTab(
+                                  key: const Key('nav-profile'),
+                                  icon: Icons.person_outline_rounded,
+                                  activeIcon: Icons.person_rounded,
+                                  tooltip: 'Cá nhân',
+                                  selected: selected == 3,
+                                  onTap: () => context.go('/profile'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          width: 58,
+                          height: 58,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: ExmaColors.olive.withValues(alpha: 0.12),
+                                blurRadius: 14,
+                                offset: const Offset(0, 6),
                               ),
                             ],
                           ),
+                          child: FloatingActionButton(
+                            key: const Key('nav-add-bill'),
+                            heroTag: 'main-shell-add-bill',
+                            elevation: 0,
+                            highlightElevation: 0,
+                            backgroundColor: const Color(0xFFE5F0AE),
+                            foregroundColor: ExmaColors.olive,
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                width: 1.5,
+                              ),
+                            ),
+                            tooltip: 'Tạo hóa đơn',
+                            onPressed: () => context.push('/bills/new'),
+                            child: const Icon(Icons.add_rounded, size: 28),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  FloatingActionButton(
-                    key: const Key('nav-add-bill'),
-                    heroTag: 'main-shell-add-bill',
-                    backgroundColor: const Color(0xFF4A582C),
-                    foregroundColor: Colors.white,
-                    shape: const CircleBorder(),
-                    tooltip: 'Tạo hóa đơn',
-                    onPressed: () => context.push('/bills/new'),
-                    child: const Icon(Icons.add),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -176,31 +214,49 @@ class _ShellTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const olive = Color(0xFF4A582C);
-    const pastel = Color(0xFFECF2C4);
-
-    final iconWidget = Icon(
+    final baseIcon = Icon(
       selected ? activeIcon : icon,
-      color: selected ? olive : const Color(0xFF5D6351),
+      size: 22,
+      color: selected ? ExmaColors.olive : ExmaColors.mutedInk,
     );
+
+    final iconWithBadge = badgeCount > 0
+        ? Badge(
+            backgroundColor: ExmaColors.olive,
+            textColor: Colors.white,
+            label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
+            child: baseIcon,
+          )
+        : baseIcon;
 
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(24),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? pastel : Colors.transparent,
+            color: selected ? ExmaColors.pastel : Colors.transparent,
             borderRadius: BorderRadius.circular(24),
           ),
-          child: badgeCount > 0
-              ? Badge(
-                  label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
-                  child: iconWidget,
-                )
-              : iconWidget,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              iconWithBadge,
+              const SizedBox(height: 3),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: selected ? ExmaColors.olive : Colors.transparent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

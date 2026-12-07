@@ -13,10 +13,24 @@ import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
 import '../features/bills/presentation/bill_trash_screen.dart';
 import '../features/bills/presentation/bill_vault_screen.dart';
+import '../features/groups/presentation/bill_claims_screen.dart';
+import '../features/groups/presentation/claim_submission_screen.dart';
+import '../features/groups/presentation/group_create_screen.dart';
+import '../features/groups/presentation/group_detail_screen.dart';
+import '../features/groups/presentation/groups_list_screen.dart';
 import '../features/home/presentation/guest_home_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
+import '../features/search_stats/presentation/item_search_screen.dart';
+import '../features/search_stats/presentation/monthly_stats_screen.dart';
+import '../features/search_stats/presentation/price_history_screen.dart';
+import '../features/settlement/presentation/debts_screen.dart';
+import '../features/settlement/presentation/payment_profile_screen.dart';
+import '../features/settlement/presentation/settlement_create_screen.dart';
+import '../features/settlement/presentation/settlement_detail_screen.dart';
+import '../features/settlement/presentation/transfer_detail_screen.dart';
+import '../features/settlement/presentation/transfer_qr_screen.dart';
 
 const _authRoutes = {'/login', '/register', '/verify-otp'};
 const _guestAllowedRoutes = {
@@ -79,14 +93,6 @@ final billRouterProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
-Widget _placeholderScreen(String title, String subtitle) => Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(subtitle),
-      ),
-    );
-
 GoRouter createBillRouter({
   String initialLocation = '/bills',
   SessionState? session,
@@ -144,7 +150,13 @@ GoRouter createBillRouter({
             ),
           ],
         ),
-        GoRoute(path: '/bills/new', builder: (_, s) => const BillEditorScreen()),
+        GoRoute(
+          path: '/bills/new',
+          builder: (_, s) => BillEditorScreen(
+            initialScope: s.uri.queryParameters['scope'],
+            initialGroupId: s.uri.queryParameters['groupId'],
+          ),
+        ),
         GoRoute(path: '/bills/:id/ocr', builder: (_, s) => const OcrScanScreen()),
         GoRoute(
           path: '/bills/:id/edit',
@@ -153,10 +165,8 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/bills/:id/claims',
-          builder: (_, __) => _placeholderScreen(
-            'Khai phần',
-            'Luồng khai phần nhóm sẽ được tích hợp trong FE3.',
-          ),
+          builder: (_, s) =>
+              BillClaimsScreen(billId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/bills/:id/cancel',
@@ -169,66 +179,71 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/groups',
-          builder: (_, __) => _placeholderScreen('Nhóm', 'Danh sách nhóm (FE3).'),
+          builder: (_, __) => const GroupsListScreen(),
         ),
         GoRoute(
           path: '/groups/new',
-          builder: (_, __) => _placeholderScreen('Tạo nhóm', 'Tạo nhóm mới (FE3).'),
+          builder: (_, __) => const GroupCreateScreen(),
         ),
         GoRoute(
           path: '/groups/:id',
-          builder: (_, __) =>
-              _placeholderScreen('Chi tiết nhóm', 'Chi tiết nhóm (FE3).'),
+          builder: (_, s) =>
+              GroupDetailScreen(groupId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/claims/:requestId',
-          builder: (_, __) =>
-              _placeholderScreen('Đề nghị khai phần', 'Gửi đề nghị (FE3).'),
+          builder: (_, s) => ClaimSubmissionScreen(
+            claimRequestId: s.pathParameters['requestId']!,
+          ),
         ),
         GoRoute(
           path: '/debts',
-          builder: (_, __) =>
-              _placeholderScreen('Công nợ', 'Tổng hợp công nợ (FE4).'),
+          builder: (_, __) => const DebtsScreen(),
         ),
         GoRoute(
           path: '/settlements/new',
-          builder: (_, __) =>
-              _placeholderScreen('Tạo tất toán', 'Phát hành tất toán (FE4).'),
+          builder: (_, s) => SettlementCreateScreen(
+            initialScope: s.uri.queryParameters['scope'],
+            initialGroupId: s.uri.queryParameters['groupId'],
+            initialCounterpartyId: s.uri.queryParameters['counterpartyId'],
+          ),
         ),
         GoRoute(
           path: '/settlements/:id',
-          builder: (_, __) =>
-              _placeholderScreen('Chi tiết tất toán', 'Theo dõi tất toán (FE4).'),
+          builder: (_, s) =>
+              SettlementDetailScreen(batchId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/payment-profile',
-          builder: (_, __) =>
-              _placeholderScreen('Thông tin nhận tiền', 'Cấu hình QR/STK (FE5).'),
+          builder: (_, __) => const PaymentProfileScreen(),
         ),
         GoRoute(
           path: '/transfers/:id',
-          builder: (_, __) =>
-              _placeholderScreen('Khoản chuyển', 'Báo chuyển & xác nhận (FE5).'),
+          builder: (_, s) =>
+              TransferDetailScreen(transferId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/transfers/:id/qr',
-          builder: (_, __) =>
-              _placeholderScreen('Mã QR', 'Hiển thị QR nhận tiền (FE5).'),
+          builder: (_, s) =>
+              TransferQrScreen(transferId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/search',
-          builder: (_, __) =>
-              _placeholderScreen('Tra cứu', 'Tra cứu mặt hàng (FE7).'),
+          builder: (_, __) => const ItemSearchScreen(),
         ),
         GoRoute(
           path: '/search/history',
-          builder: (_, __) =>
-              _placeholderScreen('Lịch sử giá', 'Đối chiếu lịch sử giá (FE7).'),
+          builder: (_, s) => PriceHistoryScreen(
+            normalizedName: s.uri.queryParameters['name'] ?? '',
+            initialDisplayName: s.uri.queryParameters['display'],
+            initialUnit: s.uri.queryParameters['unit'],
+          ),
         ),
         GoRoute(
           path: '/stats',
-          builder: (_, __) =>
-              _placeholderScreen('Thống kê', 'Thống kê chi tiêu (FE7).'),
+          builder: (_, s) => MonthlyStatsScreen(
+            initialMonth: s.uri.queryParameters['month'],
+          ),
         ),
       ],
   );

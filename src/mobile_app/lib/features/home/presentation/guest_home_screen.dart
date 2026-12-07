@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
 import '../../../core/session/session_state.dart';
+import '../../bills/application/bill_providers.dart';
+import '../../bills/domain/bill_models.dart';
+import '../../bills/presentation/bill_widgets.dart';
 
 /// Offline Guest home screen matching Figma `UI-57` & `UI-58`.
 /// Does not render the 4-tab account `MainShell` and preserves `guest_*` SQLite.
@@ -10,88 +14,263 @@ class GuestHomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
+    final vaultBills =
+        ref.watch(unfilteredBillListProvider).valueOrNull?.data ??
+            const <BillSummaryDto>[];
+    final confirmedBills =
+        vaultBills.where((b) => b.status == BillStatus.confirmed).toList();
+    final totalSpentVnd =
+        confirmedBills.fold<int>(0, (sum, b) => sum + b.totalAmountVnd);
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          key: const Key('guest-home-back'),
-          tooltip: 'Quay lại',
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () async {
-            await ref.read(sessionProvider.notifier).logout();
-            if (context.mounted) {
-              context.go('/login');
-            }
-          },
-        ),
-        title: const Text('Trang chủ của bạn'),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECF2C4),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.offline_bolt_outlined, color: Color(0xFF232A16)),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Chế độ Khách (Offline) — dữ liệu lưu cục bộ trên thiết bị.',
-                      style: TextStyle(color: Color(0xFF232A16)),
+      backgroundColor: ExmaColors.cream,
+      body: Stack(
+        children: [
+          const ExmaWaveBackground(),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Tooltip(
+                            message: 'Quay lại',
+                            child: InkWell(
+                              key: const Key('guest-home-back'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () async {
+                                await ref
+                                    .read(sessionProvider.notifier)
+                                    .logout();
+                                if (context.mounted) {
+                                  context.go('/login');
+                                }
+                              },
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: ExmaColors.pastel,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: ExmaColors.calloutBorder,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.arrow_back_rounded,
+                                  size: 20,
+                                  color: ExmaColors.olive,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Trang chủ của bạn',
+                            style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                              color: ExmaColors.pastelInk,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          const Text(
+                            'Chế độ Khách (Offline) · Dữ liệu lưu trên thiết bị',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: ExmaColors.mutedInk,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: ListTile(
-                key: const Key('guest-home-stats'),
-                leading: const CircleAvatar(child: Icon(Icons.bar_chart)),
-                title: const Text('CHI TIÊU THÁNG'),
-                subtitle: const Text('Xem thống kê phần chi tiêu cá nhân offline'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/stats'),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                key: const Key('guest-home-groups'),
-                leading: CircleAvatar(
-                  backgroundColor: scheme.surfaceContainerHighest,
-                  child: const Icon(Icons.lock_outline),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                        children: [
+                          // Hero pastel monthly spend card matching UI-57
+                          Material(
+                            color: ExmaColors.pastel,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(22),
+                              side: const BorderSide(
+                                color: ExmaColors.calloutBorder,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: const Key('guest-home-stats'),
+                              onTap: () => context.push('/stats'),
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'CHI TIÊU THÁNG',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.6,
+                                              color: ExmaColors.olive,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            formatVnd(totalSpentVnd),
+                                            style: const TextStyle(
+                                              fontSize: 28,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.4,
+                                              color: ExmaColors.pastelInk,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            confirmedBills.isEmpty
+                                                ? 'Chưa có hóa đơn đã xác nhận · Chạm xem thống kê'
+                                                : '${confirmedBills.length} hóa đơn đã xác nhận · Chạm xem thống kê',
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              color: ExmaColors.oliveSoft,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: ExmaColors.olive,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _GuestActionCard(
+                            cardKey: const Key('guest-home-groups'),
+                            icon: Icons.lock_outline_rounded,
+                            badgeBg: ExmaColors.mutedBg,
+                            badgeIconColor: ExmaColors.mutedInk,
+                            title: 'Nhóm · Đăng nhập để dùng nhóm',
+                            subtitle: 'Tạo nhóm, khai phần và tất toán công nợ',
+                            onTap: () => context.push('/guest-require-login'),
+                          ),
+                          const SizedBox(height: 10),
+                          _GuestActionCard(
+                            cardKey: const Key('guest-home-bills'),
+                            icon: Icons.receipt_long_outlined,
+                            title: 'Nhập hoặc quét hóa đơn',
+                            subtitle: 'Mở kho hóa đơn Khách & bản nháp offline',
+                            onTap: () => context.push('/bills'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                      child: FilledButton.icon(
+                        key: const Key('guest-home-new-bill'),
+                        onPressed: () => context.push('/bills/new'),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Chia hóa đơn trực tiếp'),
+                      ),
+                    ),
+                  ],
                 ),
-                title: const Text('Nhóm · Đăng nhập để dùng nhóm'),
-                subtitle: const Text('Tạo nhóm, khai phần và tất toán công nợ'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/guest-require-login'),
               ),
             ),
-            Card(
-              child: ListTile(
-                key: const Key('guest-home-bills'),
-                leading: const CircleAvatar(child: Icon(Icons.receipt_long)),
-                title: const Text('Nhập hoặc quét hóa đơn'),
-                subtitle: const Text('Mở kho hóa đơn Khách & bản nháp offline'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/bills'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GuestActionCard extends StatelessWidget {
+  final Key cardKey;
+  final IconData icon;
+  final Color? badgeBg;
+  final Color? badgeIconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _GuestActionCard({
+    required this.cardKey,
+    required this.icon,
+    this.badgeBg,
+    this.badgeIconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: ExmaColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: cardKey,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              ExmaBadgeIcon(
+                icon,
+                backgroundColor: badgeBg,
+                iconColor: badgeIconColor,
               ),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              key: const Key('guest-home-new-bill'),
-              onPressed: () => context.push('/bills/new'),
-              icon: const Icon(Icons.add),
-              label: const Text('Chia hóa đơn trực tiếp'),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: ExmaColors.pastelInk,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: ExmaColors.mutedInk,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: ExmaColors.mutedInk,
+              ),
+            ],
+          ),
         ),
       ),
     );

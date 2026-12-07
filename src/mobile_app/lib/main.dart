@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/bills_app.dart';
 import 'core/config/env.dart';
+import 'core/session/session_state.dart';
 import 'features/bills/application/bill_providers.dart';
 import 'features/bills/data/bill_fixtures.dart';
 import 'features/bills/data/mock_bill_repository.dart';
@@ -15,6 +16,10 @@ export 'app/bills_app.dart' show BillsApp, ExmaApp;
 
 /// Opt-in mock overrides used only when `--dart-define=EXMA_DEMO_MOCK=true`
 /// or explicitly injected in tests.
+///
+/// Note: `billGroupsProvider` and `billParticipantsProvider` are intentionally
+/// NOT statically overridden so newly created groups and added participants
+/// propagate live across `BillVaultScreen` and `BillEditorScreen`.
 List<Override> buildDemoMockOverrides({
   KeywordCategoryClassifier? classifier,
   BillRepository? repository,
@@ -22,25 +27,26 @@ List<Override> buildDemoMockOverrides({
   final repo = repository ?? MockBillRepository();
   return [
     if (classifier != null) ...aiManualEntryOverrides(classifier: classifier),
-    billRepositoryProvider.overrideWithValue(repo),
+    tokenStoreProvider.overrideWith((ref) => InMemoryTokenStore()),
+    sessionProvider.overrideWith(
+      (ref) => SessionNotifier(
+        ref.watch(tokenStoreProvider),
+        initialState: const SessionState(
+          mode: AppMode.authenticated,
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+        ),
+      ),
+    ),
+    billRepositoryProvider.overrideWith((ref) {
+      final session = ref.watch(billSessionProvider);
+      if (session.isGuest) {
+        return ref.watch(webGuestBillRepositoryProvider);
+      }
+      return repo;
+    }),
     demoModeProvider.overrideWithValue(true),
-    billSessionProvider.overrideWithValue(const SessionState(
-      mode: AppMode.authenticated,
-      userId: BillFixtures.an,
-      displayName: 'An',
-    )),
-    billParticipantsProvider.overrideWithValue(const [
-      BillParticipant(BillFixtures.an, 'An'),
-      BillParticipant(BillFixtures.binh, 'Bình'),
-      BillParticipant(BillFixtures.chi, 'Chi'),
-    ]),
-    billGroupsProvider.overrideWithValue(const [
-      BillGroup(BillFixtures.groupId, 'Nhà chung', [
-        BillParticipant(BillFixtures.an, 'An'),
-        BillParticipant(BillFixtures.binh, 'Bình'),
-        BillParticipant(BillFixtures.chi, 'Chi'),
-      ]),
-    ]),
   ];
 }
 

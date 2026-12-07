@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import '../../../app/theme.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -21,6 +22,14 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
   String? _pendingKey;
   int? _pendingVersion;
   String? _pendingBillId;
+
+  void _returnToVault(SessionState session) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/bills');
+    }
+  }
 
   Future<void> _restore(BillDetail b) async {
     if (_busyBillId != null || _uncertain != null) return;
@@ -64,7 +73,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
         _clearPending();
         setState(() {
           _busyBillId = null;
-          _error = '${e.message} (${e.code})';
+          _error = friendlyBillApiError(e);
         });
       }
     } catch (_) {
@@ -143,7 +152,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
       }
       setState(() {
         _busyBillId = null;
-        _error = '${e.message} (${e.code})';
+        _error = friendlyBillApiError(e);
       });
     } catch (_) {
       if (!mounted) return;
@@ -165,6 +174,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     });
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(billDetailProvider(billId));
   }
 
@@ -175,8 +185,13 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     });
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(billDetailProvider(restored.id));
-    context.go('/bills/${restored.id}');
+    if (context.canPop()) {
+      context.pushReplacement('/bills/${restored.id}');
+    } else {
+      context.go('/bills/${restored.id}');
+    }
   }
 
   void _clearPending() {
@@ -188,162 +203,208 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
   @override
   Widget build(BuildContext context) {
     final result = ref.watch(billTrashListProvider);
+    final session = ref.watch(billSessionProvider);
 
     if (_uncertain != null) {
       return PopScope(
-          canPop: false,
-          child: BillPage(
-            title: 'Chưa rõ kết quả khôi phục',
-            bottom: FilledButton(
-              key: const Key('trash-check-status'),
-              onPressed: _busyBillId != null ? null : _reconcileRestore,
-              child: Text(
-                _busyBillId != null ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái',
+        canPop: false,
+        child: BillPage(
+          title: 'Chưa rõ kết quả khôi phục',
+          bottom: FilledButton(
+            key: const Key('trash-check-status'),
+            onPressed: _busyBillId != null ? null : _reconcileRestore,
+            child: Text(
+              _busyBillId != null ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái',
+            ),
+          ),
+          children: [
+            ExmaCalloutCard(
+              title: 'Đang kiểm tra trạng thái',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Yêu cầu khôi phục có thể đã được ghi nhận. Hãy kiểm tra trạng thái trước khi thao tác lại.',
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: ExmaColors.dangerInk),
+                    ),
+                  ],
+                ],
               ),
             ),
-            children: [
-              billCard(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.hourglass_top_rounded,
-                      size: 44,
-                      color: Color(0xFF4A582C),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Yêu cầu khôi phục có thể đã được ghi nhận. Hãy kiểm tra trạng thái trước khi thao tác lại.',
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 8),
-                      Text(_error!, style: const TextStyle(color: Colors.red)),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ));
+          ],
+        ),
+      );
     }
 
     return PopScope(
-        canPop: _busyBillId == null,
-        child: BillPage(
-          title: 'Thùng rác',
-          bottom: OutlinedButton(
-            onPressed: _busyBillId != null ? null : () => context.go('/bills'),
-            child: const Text('Về kho hóa đơn'),
+      canPop: _busyBillId == null,
+      child: BillPage(
+        title: 'Hóa đơn',
+        onRefresh: _busyBillId != null
+            ? null
+            : () async {
+                ref.invalidate(billTrashListProvider);
+                try {
+                  await ref.read(billTrashListProvider.future);
+                } catch (_) {}
+              },
+        actions: [
+          IconButton(
+            key: const Key('trash-search-action'),
+            tooltip: 'Tìm kiếm',
+            onPressed:
+                _busyBillId != null ? null : () => context.push('/search'),
+            icon: const Icon(Icons.search_rounded),
           ),
-          children: [
-            const Text(
-              'Bản nháp đã bỏ được giữ nguyên ID và các món để khôi phục.',
+        ],
+        bottom: OutlinedButton(
+          onPressed:
+              _busyBillId != null ? null : () => _returnToVault(session),
+          child: const Text('Về kho hóa đơn'),
+        ),
+        children: [
+          VaultSegmentedToggle(
+            isTrashSelected: true,
+            onSelectVault:
+                _busyBillId != null ? null : () => _returnToVault(session),
+            onSelectTrash: null,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Bản nháp đã bỏ',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Bản nháp đã bỏ được giữ nguyên ID và các món để khôi phục.',
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(_error!, style: const TextStyle(color: Colors.red)),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+          const SizedBox(height: 12),
+          ...result.when(
+            skipLoadingOnRefresh: false,
+            loading: () => const [Center(child: CircularProgressIndicator())],
+            error: (_, __) => [
+              const Text('Không tải được danh sách thùng rác'),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => ref.invalidate(billTrashListProvider),
+                child: const Text('Thử lại'),
               ),
-            const SizedBox(height: 12),
-            ...result.when(
-              skipLoadingOnRefresh: false,
-              loading: () => const [Center(child: CircularProgressIndicator())],
-              error: (_, __) => [
-                const Text('Không tải được danh sách thùng rác'),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () => ref.invalidate(billTrashListProvider),
-                  child: const Text('Thử lại'),
-                ),
-              ],
-              data: (envelope) {
-                final bills = [...envelope.data]
-                  ..sort((a, b) => b.purchaseDate.compareTo(a.purchaseDate));
-                if (bills.isEmpty) {
-                  return const [
-                    Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text(
-                        'Thùng rác trống. Các bản nháp đã bỏ sẽ hiển thị tại đây.',
-                      ),
+            ],
+            data: (envelope) {
+              final bills = [...envelope.data]
+                ..sort((a, b) => b.purchaseDate.compareTo(a.purchaseDate));
+              if (bills.isEmpty) {
+                return const [
+                  Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text(
+                      'Thùng rác trống. Các bản nháp đã bỏ sẽ hiển thị tại đây.',
                     ),
-                  ];
-                }
-                return [
-                  if (envelope.isFromStaleCache)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
-                    ),
-                  for (final b in bills)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            InkWell(
-                              onTap: _busyBillId != null
-                                  ? null
-                                  : () => context.push('/bills/${b.id}'),
-                              child: Row(
-                                children: [
-                                  const CircleAvatar(
-                                    backgroundColor: Color(0xFFECF2C4),
-                                    child: Icon(Icons.delete_outline),
+                  ),
+                ];
+              }
+              return [
+                if (envelope.isFromStaleCache)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text('Ngoại tuyến — dữ liệu lưu có thể đã cũ'),
+                  ),
+                for (final b in bills)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: _busyBillId != null
+                                ? null
+                                : () => context.push('/bills/${b.id}'),
+                            child: Row(
+                              children: [
+                                const ExmaBadgeIcon(Icons.delete_outline),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        b.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${formatDateVi(b.purchaseDate)} • ${scopeLabel(b.scope.jsonValue)} • ${b.items.length} món',
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          b.title,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium,
-                                        ),
-                                        Text(
-                                          '${b.purchaseDate} • ${scopeLabel(b.scope.jsonValue)} • ${b.items.length} món',
-                                        ),
-                                      ],
-                                    ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  formatVnd(b.totalAmountVnd),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: ExmaColors.olive,
                                   ),
-                                  Text(
-                                    formatVnd(b.totalAmountVnd),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 12),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: FilledButton.tonalIcon(
-                                key: Key('restore-bill-${b.id}'),
-                                onPressed: envelope.isFromStaleCache ||
-                                        _busyBillId != null
-                                    ? null
-                                    : () => _restore(b),
-                                icon: const Icon(
-                                    Icons.restore_from_trash_outlined),
-                                label: Text(
-                                  _busyBillId == b.id
-                                      ? 'Đang khôi phục…'
-                                      : 'Khôi phục',
+                          ),
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton.icon(
+                              key: Key('restore-bill-${b.id}'),
+                              style: exmaSecondaryPillStyle().copyWith(
+                                minimumSize:
+                                    const WidgetStatePropertyAll(Size(0, 42)),
+                                padding: const WidgetStatePropertyAll(
+                                  EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
                                 ),
                               ),
+                              onPressed: envelope.isFromStaleCache ||
+                                      _busyBillId != null
+                                  ? null
+                                  : () => _restore(b),
+                              icon: const Icon(
+                                Icons.restore_from_trash_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _busyBillId == b.id
+                                    ? 'Đang khôi phục…'
+                                    : 'Khôi phục',
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
-                ];
-              },
-            ),
-          ],
-        ));
+                  ),
+              ];
+            },
+          ),
+        ],
+      ),
+    );
   }
 }

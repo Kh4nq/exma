@@ -3,6 +3,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/network/network_providers.dart';
 import '../../bills/application/bill_providers.dart';
+import '../data/mock_notification_repository.dart';
 import '../data/remote_notification_repository.dart';
 import '../domain/notification_models.dart';
 import '../domain/notification_repository.dart';
@@ -49,9 +50,12 @@ final pushMessagingGatewayProvider = Provider<PushMessagingGateway>(
   (ref) => const NoopPushMessagingGateway(),
 );
 
-final notificationRepositoryProvider = Provider<NotificationRepository>(
-  (ref) => RemoteNotificationRepository(ref.watch(apiClientProvider)),
-);
+final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
+  if (ref.watch(demoModeProvider)) {
+    return MockNotificationRepository();
+  }
+  return RemoteNotificationRepository(ref.watch(apiClientProvider));
+});
 
 final notificationControllerProvider =
     StateNotifierProvider<NotificationController, NotificationsState>(
@@ -164,7 +168,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
       return null;
     }
 
-    if (target.verificationEndpoint != null) {
+    if (target.verificationEndpoint != null && !_ref.read(demoModeProvider)) {
       try {
         await _client.get(target.verificationEndpoint!);
       } on ApiError catch (e) {
@@ -187,7 +191,8 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> bootstrapAuthenticatedSession() async {
     final session = _ref.read(billSessionProvider);
-    if (!session.isAuthenticated || _ref.read(demoModeProvider)) return;
+    final isDemo = _ref.read(demoModeProvider);
+    if (!session.isAuthenticated) return;
     final scope = session.scopeNamespace;
 
     if (state.items.isEmpty && !state.isLoading) {
@@ -203,6 +208,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
       }
     }
 
+    if (isDemo) return;
     try {
       await syncFcmToken();
     } catch (_) {

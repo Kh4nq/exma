@@ -1,0 +1,284 @@
+import 'dart:io';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/network_providers.dart';
+import '../../../core/storage/storage_providers.dart';
+import '../../bills/application/bill_providers.dart';
+import '../../bills/data/mock_bill_repository.dart';
+import '../../bills/data/remote_bill_repository.dart';
+import '../../bills/domain/bill_repository.dart';
+import '../data/mock_group_repository.dart';
+import '../data/remote_group_repository.dart';
+import '../domain/group_models.dart';
+import '../domain/group_repository.dart';
+
+class BillClaimsViewData {
+  final BillDetail bill;
+  final GroupDetailDto? group;
+  final ClaimRequestDto? claimRequest;
+  final bool isFromStaleCache;
+
+  const BillClaimsViewData({
+    required this.bill,
+    this.group,
+    this.claimRequest,
+    this.isFromStaleCache = false,
+  });
+}
+
+class MemberClaimViewData {
+  final BillDetail bill;
+  final GroupDetailDto? group;
+  final ClaimRequestDto claimRequest;
+
+  const MemberClaimViewData({
+    required this.bill,
+    this.group,
+    required this.claimRequest,
+  });
+}
+
+final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
+  final session = ref.read(billSessionProvider);
+  final repo = MockGroupRepository(
+    currentUserId: session.userId ?? '01930000-0000-7000-8000-000000000001',
+    currentDisplayName: session.displayName ?? 'An',
+  );
+
+  BillRepository? maybeBillRepo;
+  try {
+    maybeBillRepo = ref.read(billRepositoryProvider);
+  } catch (_) {
+    maybeBillRepo = null;
+  }
+
+  if (maybeBillRepo is MockBillRepository) {
+    final billRepo = maybeBillRepo;
+    for (final g in repo.currentGroups) {
+      billRepo.knownGroupNames[g.id] = g.name;
+      for (final m in g.members) {
+        if (m.displayName.trim().isNotEmpty) {
+          billRepo.knownUserNames[m.userId] = m.displayName.trim();
+        }
+      }
+    }
+    billRepo.resolveGroupMemberIds ??= repo.peekGroupMemberIds;
+    repo.onGroupChanged = (g) {
+      billRepo.knownGroupNames[g.id] = g.name;
+      for (final m in g.members) {
+        if (m.displayName.trim().isNotEmpty) {
+          billRepo.knownUserNames[m.userId] = m.displayName.trim();
+        }
+      }
+    };
+    repo.readBillDetail = billRepo.peekBill;
+    repo.onBillSynced = (updated) {
+      billRepo.putSyncedBill(updated);
+      ref.invalidate(unfilteredBillListProvider);
+      ref.invalidate(billListProvider);
+      ref.invalidate(billDetailProvider(updated.id));
+    };
+    void billListener(BillDetail b) => repo.syncFromBillMutation(b);
+    billRepo.addBillChangedListener(billListener);
+    ref.onDispose(() => billRepo.removeBillChangedListener(billListener));
+  }
+
+  ref.listen<SessionState>(billSessionProvider, (_, next) {
+    if (next.userId != null) {
+      repo.currentUserId = next.userId!;
+      if (ref.read(demoModeProvider) && maybeBillRepo is MockBillRepository) {
+        maybeBillRepo.ownerId = next.userId!;
+      }
+    }
+    if (next.displayName != null && next.displayName!.isNotEmpty) {
+      repo.currentDisplayName = next.displayName!;
+      if (next.userId != null && maybeBillRepo is MockBillRepository) {
+        maybeBillRepo.knownUserNames[next.userId!] = next.displayName!;
+      }
+    }
+  });
+  return repo;
+});
+
+/// Public handle to the singleton [MockGroupRepository] for cross-feature demo sync.
+Provider<MockGroupRepository> get mockGroupSingletonProvider =>
+    _mockGroupSingletonProvider;
+
+final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
+  final session = ref.watch(billSessionProvider);
+  return RemoteGroupRepository(
+    ref.watch(apiClientProvider),
+    cacheStore: ref.watch(accountReadCacheProvider),
+    userId: session.userId,
+  );
+});
+
+final groupRepositoryProvider = Provider<GroupRepository>((ref) {
+  final demo = ref.watch(demoModeProvider);
+  final session = ref.watch(billSessionProvider);
+  if (!demo && session.mode == AppMode.authenticated) {
+    final billRepo = ref.watch(billRepositoryProvider);
+    if (billRepo is RemoteBillRepository) {
+      return ref.watch(remoteGroupRepositoryProvider);
+    }
+  }
+  if (!demo && session.mode != AppMode.authenticated) {
+    return MockGroupRepository(
+      initialGroups: const [],
+      currentUserId: session.userId ?? 'guest_0001',
+      currentDisplayName: session.displayName ?? 'Khách',
+    );
+  }
+  final mock = ref.watch(_mockGroupSingletonProvider);
+  if (session.userId != null) {
+    mock.currentUserId = session.userId!;
+  }
+  if (session.displayName != null && session.displayName!.isNotEmpty) {
+    mock.currentDisplayName = session.displayName!;
+  }
+  return mock;
+});
+
+final groupsListProvider =
+    FutureProvider<DataEnvelope<List<GroupDetailDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode != AppMode.authenticated) {
+    return DataEnvelope(
+      data: const <GroupDetailDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  return ref.watch(groupRepositoryProvider).listGroups();
+});
+
+final incomingInvitationsProvider = FutureProvider.autoDispose<
+    DataEnvelope<List<GroupInvitationDto>>>((ref) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode != AppMode.authenticated) {
+    return DataEnvelope(
+      data: const <GroupInvitationDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  return ref.watch(groupRepositoryProvider).listIncomingInvitations();
+});
+
+final groupDetailProvider = FutureProvider.autoDispose
+    .family<DataEnvelope<GroupDetailDto>, String>((ref, groupId) async {
+  return ref.watch(groupRepositoryProvider).getGroup(groupId);
+});
+
+final billClaimsContextProvider = FutureProvider.autoDispose
+    .family<BillClaimsViewData, String>((ref, billId) async {
+  final billEnv = await ref.watch(billRepositoryProvider).getBillDetail(billId);
+  final bill = billEnv.data;
+  GroupDetailDto? group;
+  if (bill.groupId != null && bill.groupId!.isNotEmpty) {
+    try {
+      final gEnv =
+          await ref.watch(groupRepositoryProvider).getGroup(bill.groupId!);
+      group = gEnv.data;
+    } catch (_) {
+      // Fallback to bill participantSummaries if group lookup fails offline.
+    }
+  }
+  ClaimRequestDto? claimRequest;
+  if (!billEnv.isFromStaleCache) {
+    claimRequest =
+        await ref.watch(groupRepositoryProvider).getBillClaims(billId);
+  }
+  return BillClaimsViewData(
+    bill: bill,
+    group: group,
+    claimRequest: claimRequest,
+    isFromStaleCache: billEnv.isFromStaleCache,
+  );
+});
+
+/// Resolves `/claims/:requestId` (deep-linked from `CLAIM_REQUEST` notifications)
+/// by scanning accessible `GROUP` bills for the matching [ClaimRequestDto].
+final memberClaimRequestContextProvider = FutureProvider.autoDispose
+    .family<MemberClaimViewData, String>((ref, requestId) async {
+  final billRepo = ref.watch(billRepositoryProvider);
+  final groupRepo = ref.watch(groupRepositoryProvider);
+
+  final listEnv = await billRepo.listBills(
+    const BillFilterQuery(view: 'VAULT', scope: 'GROUP', limit: 100),
+  );
+  if (listEnv.isFromStaleCache) {
+    throw const ApiError(
+      code: 'OFFLINE',
+      message:
+          'Đang ngoại tuyến — cần kết nối mạng để tải và gửi phần chọn món.',
+    );
+  }
+
+  // Prioritize DRAFT bills currently collecting claims, then any other GROUP bills.
+  final candidates = [
+    ...listEnv.data.where(
+      (b) => b.status == BillStatus.draft && b.claimStatus == 'COLLECTING',
+    ),
+    ...listEnv.data.where(
+      (b) => !(b.status == BillStatus.draft && b.claimStatus == 'COLLECTING'),
+    ),
+  ];
+
+  Object? transientError;
+  for (final candidate in candidates) {
+    try {
+      final cr = await groupRepo.getBillClaims(candidate.id);
+      if (cr != null && cr.id == requestId) {
+        final detail = await billRepo.getBillDetail(candidate.id);
+        GroupDetailDto? group;
+        if (detail.data.groupId != null) {
+          try {
+            group = (await groupRepo.getGroup(detail.data.groupId!)).data;
+          } catch (_) {}
+        }
+        return MemberClaimViewData(
+          bill: detail.data,
+          group: group,
+          claimRequest: cr,
+        );
+      }
+    } on ApiError catch (e) {
+      if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+        throw const ApiError(
+          code: 'OFFLINE',
+          message:
+              'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+        );
+      }
+      if (e.statusCode == 403 || e.statusCode == 404) {
+        continue;
+      }
+      transientError ??= e;
+    } on SocketException {
+      throw const ApiError(
+        code: 'OFFLINE',
+        message:
+            'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+      );
+    } on NetworkUncertainException {
+      rethrow;
+    } catch (e) {
+      transientError ??= e;
+    }
+  }
+
+  if (transientError != null) {
+    if (transientError is ApiError) throw transientError;
+    throw const ApiError(
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Không thể tải yêu cầu chọn món lúc này. Vui lòng thử lại.',
+    );
+  }
+
+  throw const ApiError(
+    statusCode: 404,
+    code: 'NOT_FOUND',
+    message: 'Không tìm thấy yêu cầu chọn món hoặc bạn không còn quyền truy cập.',
+  );
+});

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_cancel_controller.dart';
 import '../application/bill_providers.dart';
 import 'bill_widgets.dart';
@@ -24,6 +26,14 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
     super.dispose();
   }
 
+  void _returnToBillDetail() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/bills/${widget.billId}');
+    }
+  }
+
   Future<void> _submit(BillCancelController c) async {
     final ok = await c.submitCancel(_reasonController.text);
     if (!mounted) return;
@@ -42,8 +52,11 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
 
   void _afterCancelled() {
     ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(billDetailProvider(widget.billId));
-    context.go('/bills/${widget.billId}');
+    ref.invalidate(myPersonalDebtsProvider);
+    ref.invalidate(debtsSummaryProvider);
+    _returnToBillDetail();
   }
 
   @override
@@ -96,8 +109,9 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
       final b = c.blocked!;
       return BillPage(
         title: 'Không thể hủy hóa đơn',
+        fallbackRoute: '/bills/${widget.billId}',
         bottom: OutlinedButton(
-          onPressed: () => context.go('/bills/${widget.billId}'),
+          onPressed: _returnToBillDetail,
           child: const Text('Quay lại hóa đơn'),
         ),
         children: [
@@ -117,11 +131,6 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(b.description),
-                const SizedBox(height: 8),
-                Text(
-                  'Mã chặn: ${b.code}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
                 if (b.blockingBatchId != null) ...[
                   const SizedBox(height: 16),
                   FilledButton.tonal(
@@ -151,8 +160,9 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
     if (preview == null) {
       return BillPage(
         title: 'Hủy hóa đơn',
+        fallbackRoute: '/bills/${widget.billId}',
         bottom: OutlinedButton(
-          onPressed: () => context.go('/bills/${widget.billId}'),
+          onPressed: _returnToBillDetail,
           child: const Text('Quay lại hóa đơn'),
         ),
         children: [
@@ -177,11 +187,11 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
       canPop: !c.busy,
       child: BillPage(
         title: 'Hủy hóa đơn',
+        fallbackRoute: '/bills/${widget.billId}',
         bottom: Row(
           children: [
             TextButton(
-              onPressed:
-                  c.busy ? null : () => context.go('/bills/${widget.billId}'),
+              onPressed: c.busy ? null : _returnToBillDetail,
               child: const Text('Giữ nguyên'),
             ),
             const SizedBox(width: 12),
@@ -210,7 +220,9 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 4),
-                  Text('${c.bill!.purchaseDate} • Bản gốc được lưu lại để đối chiếu'),
+                  Text(
+                    '${formatDateVi(c.bill!.purchaseDate)} • Bản gốc được lưu lại để đối chiếu',
+                  ),
                   amountRow('Tổng hóa đơn giữ nguyên', c.bill!.totalAmountVnd),
                 ],
               ),
@@ -240,7 +252,10 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Row(
                         children: [
-                          Expanded(child: Text('${o.displayName} (vô hiệu hóa)')),
+                          Expanded(
+                            child: Text('${o.displayName} (vô hiệu hóa)'),
+                          ),
+                          const SizedBox(width: 12),
                           Text(
                             '${formatVnd(o.beforeVnd)} → ${formatVnd(o.afterVnd)}',
                             style: const TextStyle(fontWeight: FontWeight.w700),
@@ -251,9 +266,9 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          billCard(
-            Column(
+          const SizedBox(height: 6),
+          ExmaFieldCard(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
@@ -261,14 +276,17 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                   controller: _reasonController,
                   enabled: !c.busy,
                   maxLines: 3,
-                  decoration: const InputDecoration(
+                  decoration: exmaEmbeddedDecoration(
                     labelText: 'Lý do hủy hóa đơn (bắt buộc)',
                     hintText: 'Ví dụ: Hóa đơn nhập trùng',
                   ),
                 ),
                 if (c.error != null) ...[
                   const SizedBox(height: 10),
-                  Text(c.error!, style: const TextStyle(color: Colors.red)),
+                  Text(
+                    c.error!,
+                    style: const TextStyle(color: ExmaColors.dangerInk),
+                  ),
                 ],
               ],
             ),
