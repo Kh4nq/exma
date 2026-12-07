@@ -6,6 +6,7 @@ import '../../../core/session/session_state.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../notifications/application/notification_controller.dart';
+import '../data/mock_auth_repository.dart';
 import '../data/remote_auth_repository.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_repository.dart';
@@ -50,9 +51,12 @@ class AuthState {
       );
 }
 
-final authRepositoryProvider = Provider<AuthRepository>(
-  (ref) => RemoteAuthRepository(ref.watch(apiClientProvider)),
-);
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  if (ref.watch(demoModeProvider)) {
+    return MockAuthRepository();
+  }
+  return RemoteAuthRepository(ref.watch(apiClientProvider));
+});
 
 final authControllerProvider =
     StateNotifierProvider<AuthController, AuthState>((ref) => AuthController(ref));

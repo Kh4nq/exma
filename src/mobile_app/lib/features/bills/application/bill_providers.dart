@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/session/session_state.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../groups/application/group_providers.dart';
 import '../../guest/data/guest_bill_repository.dart';
+import '../data/mock_bill_repository.dart';
 import '../data/remote_bill_repository.dart';
 import '../domain/bill_repository.dart';
 import '../../smart_ai/domain/suggestions.dart';
@@ -61,6 +63,11 @@ final remoteBillRepositoryProvider = Provider<RemoteBillRepository>((ref) {
 final guestBillRepositoryProvider = Provider<GuestBillRepository>(
     (ref) => GuestBillRepository(ref.watch(exmaLocalDbProvider)));
 
+/// In-memory guest vault used on Web (where SQLite FFI is unavailable).
+final webGuestBillRepositoryProvider = Provider<MockBillRepository>(
+  (ref) => MockBillRepository(fixtures: const [], ownerId: 'guest_0001'),
+);
+
 final billRepositoryProvider = Provider<BillRepository>((ref) {
   final demo = ref.watch(demoModeProvider);
   final session = ref.watch(billSessionProvider);
@@ -68,7 +75,9 @@ final billRepositoryProvider = Provider<BillRepository>((ref) {
     return ref.watch(remoteBillRepositoryProvider);
   }
   if (!demo && session.mode == AppMode.guestOffline) {
-    return ref.watch(guestBillRepositoryProvider);
+    return kIsWeb
+        ? ref.watch(webGuestBillRepositoryProvider)
+        : ref.watch(guestBillRepositoryProvider);
   }
   throw StateError(
       'Inject account or guest BillRepository for demo, guest or unauthenticated mode');

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme.dart';
+import '../../bills/presentation/bill_widgets.dart';
 import '../application/notification_controller.dart';
 import '../domain/notification_models.dart';
 
-/// Notifications list screen with unread filter, mark-all-read, and
-/// permission-checked deep linking (UC-19, FR-040, FR-041).
+/// Notifications list screen matching Figma `UI-40` with unread filter,
+/// mark-all-read, and permission-checked deep linking (UC-19, FR-040, FR-041).
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -40,161 +42,305 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  IconData _iconForItem(NotificationItemDto item) {
+    final res = item.resourceType.toUpperCase();
+    final evt = item.eventType.toUpperCase();
+    if (res == 'CLAIM_REQUEST' || evt.contains('CLAIM')) {
+      return Icons.fact_check_outlined;
+    }
+    if (res == 'TRANSFER' ||
+        res == 'SETTLEMENT_BATCH' ||
+        evt.contains('TRANSFER')) {
+      return Icons.swap_horiz_rounded;
+    }
+    if (res == 'INVITATION' || res == 'GROUP' || evt.contains('GROUP')) {
+      return Icons.group_add_outlined;
+    }
+    return Icons.receipt_long_outlined;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(notificationControllerProvider);
     final controller = ref.read(notificationControllerProvider.notifier);
-    final scheme = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Thông báo'),
-        actions: [
-          IconButton(
-            key: const Key('notif-search'),
-            tooltip: 'Tìm kiếm',
-            icon: const Icon(Icons.search),
-            onPressed: () => context.push('/search'),
-          ),
-          if (state.unreadCount > 0)
-            TextButton(
-              key: const Key('notif-mark-all'),
-              onPressed: controller.markAllAsRead,
-              child: const Text('Đọc tất cả'),
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                FilterChip(
-                  key: const Key('notif-filter-all'),
-                  label: const Text('Tất cả'),
-                  selected: !state.unreadOnly,
-                  onSelected: (_) =>
-                      controller.loadNotifications(unreadOnly: false),
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  key: const Key('notif-filter-unread'),
-                  label: const Text('Chưa đọc'),
-                  selected: state.unreadOnly,
-                  onSelected: (_) =>
-                      controller.loadNotifications(unreadOnly: true),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _buildBody(state, controller, scheme),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBody(
-    NotificationsState state,
-    NotificationController controller,
-    ColorScheme scheme,
-  ) {
-    if (state.isLoading && state.items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (state.errorMessage != null && state.items.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(state.errorMessage!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: controller.loadNotifications,
-                child: const Text('Thử lại'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    if (state.items.isEmpty) {
-      return const Center(child: Text('Không có thông báo nào.'));
-    }
 
     final actionNeeded = state.items.where((i) => !i.isRead).toList();
     final updates = state.items.where((i) => i.isRead).toList();
 
-    return RefreshIndicator(
+    return BillPage(
+      title: 'Thông báo',
       onRefresh: controller.loadNotifications,
-      child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        children: [
+      actions: [
+        IconButton(
+          key: const Key('notif-search'),
+          tooltip: 'Tìm kiếm',
+          icon: const Icon(Icons.search_rounded),
+          onPressed: () => context.push('/search'),
+        ),
+      ],
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Hộp thông báo',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: ExmaColors.pastelInk,
+                ),
+              ),
+            ),
+            if (state.unreadCount > 0)
+              Material(
+                color: Colors.white,
+                shape: const StadiumBorder(
+                  side: BorderSide(color: ExmaColors.border),
+                ),
+                child: InkWell(
+                  key: const Key('notif-mark-all'),
+                  customBorder: const StadiumBorder(),
+                  onTap: controller.markAllAsRead,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Text(
+                      'Đánh dấu đã đọc',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: ExmaColors.olive,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            _FilterPill(
+              pillKey: const Key('notif-filter-all'),
+              label: 'Tất cả',
+              selected: !state.unreadOnly,
+              onTap: () => controller.loadNotifications(unreadOnly: false),
+            ),
+            const SizedBox(width: 8),
+            _FilterPill(
+              pillKey: const Key('notif-filter-unread'),
+              label: 'Chưa đọc',
+              selected: state.unreadOnly,
+              onTap: () => controller.loadNotifications(unreadOnly: true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (state.isLoading && state.items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 48),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (state.errorMessage != null && state.items.isEmpty)
+          ExmaCalloutCard(
+            backgroundColor: ExmaColors.dangerBg,
+            borderColor: ExmaColors.dangerInk.withValues(alpha: 0.25),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  state.errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: ExmaColors.dangerInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: controller.loadNotifications,
+                  child: const Text('Thử lại'),
+                ),
+              ],
+            ),
+          )
+        else if (state.items.isEmpty)
+          ExmaCalloutCard(
+            child: Row(
+              children: const [
+                ExmaBadgeIcon(Icons.notifications_none_rounded),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Không có thông báo nào.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: ExmaColors.pastelInk,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
           if (actionNeeded.isNotEmpty) ...[
-            _sectionHeader(context, 'CẦN XỬ LÝ'),
-            for (final item in actionNeeded) _buildCard(item, scheme),
+            const ExmaSectionLabel('CẦN XỬ LÝ'),
+            for (var i = 0; i < actionNeeded.length; i++) ...[
+              _buildNotificationCard(
+                actionNeeded[i],
+                highlighted: i == 0,
+              ),
+              const SizedBox(height: 8),
+            ],
           ],
           if (updates.isNotEmpty) ...[
-            _sectionHeader(context, 'CẬP NHẬT'),
-            for (final item in updates) _buildCard(item, scheme),
+            const ExmaSectionLabel('CẬP NHẬT'),
+            for (final item in updates) ...[
+              _buildNotificationCard(item, highlighted: false),
+              const SizedBox(height: 8),
+            ],
           ],
         ],
-      ),
+      ],
     );
   }
 
-  Widget _sectionHeader(BuildContext context, String label) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF4A582C),
-              ),
-        ),
-      );
+  Widget _buildNotificationCard(
+    NotificationItemDto item, {
+    required bool highlighted,
+  }) {
+    final unread = !item.isRead;
+    final cardBg = highlighted ? ExmaColors.pastel : Colors.white;
+    final cardBorder =
+        highlighted ? ExmaColors.calloutBorder : ExmaColors.border;
 
-  Widget _buildCard(NotificationItemDto item, ColorScheme scheme) => Card(
-        clipBehavior: Clip.antiAlias,
-        child: Container(
-          decoration: item.isRead
-              ? null
-              : const BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: Color(0xFF4A582C), width: 4),
+    return Material(
+      color: cardBg,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: cardBorder),
+      ),
+      child: InkWell(
+        key: Key('notif-item-${item.id}'),
+        onTap: () => _onTapItem(item),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (unread)
+                Container(width: 4, color: ExmaColors.olive),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    unread ? 12 : 14,
+                    13,
+                    14,
+                    13,
+                  ),
+                  child: Row(
+                    children: [
+                      ExmaBadgeIcon(
+                        _iconForItem(item),
+                        backgroundColor: highlighted
+                            ? Colors.white.withValues(alpha: 0.85)
+                            : ExmaColors.pastel,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              item.title,
+                              style: TextStyle(
+                                fontWeight: unread
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                fontSize: 15,
+                                color: ExmaColors.pastelInk,
+                              ),
+                            ),
+                            if (item.body.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                item.body,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: ExmaColors.mutedInk,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (unread) ...[
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: ExmaColors.olive,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: ExmaColors.mutedInk,
+                      ),
+                    ],
                   ),
                 ),
-          child: ListTile(
-            key: Key('notif-item-${item.id}'),
-            leading: Icon(
-              item.isRead
-                  ? Icons.notifications_none
-                  : Icons.notifications_active,
-              color: item.isRead ? scheme.onSurfaceVariant : scheme.primary,
-            ),
-            title: Text(
-              item.title,
-              style: TextStyle(
-                fontWeight: item.isRead ? FontWeight.normal : FontWeight.w700,
               ),
-            ),
-            subtitle: Text(item.body),
-            trailing: item.isRead
-                ? null
-                : Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-            onTap: () => _onTapItem(item),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  final Key pillKey;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterPill({
+    required this.pillKey,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? ExmaColors.olive : Colors.white,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected ? ExmaColors.olive : ExmaColors.border,
+        ),
+      ),
+      child: InkWell(
+        key: pillKey,
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : ExmaColors.pastelInk,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

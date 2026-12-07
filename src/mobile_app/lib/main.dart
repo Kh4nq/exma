@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/bills_app.dart';
 import 'core/config/env.dart';
+import 'core/session/session_state.dart';
 import 'features/bills/application/bill_providers.dart';
 import 'features/bills/data/bill_fixtures.dart';
 import 'features/bills/data/mock_bill_repository.dart';
@@ -26,13 +27,26 @@ List<Override> buildDemoMockOverrides({
   final repo = repository ?? MockBillRepository();
   return [
     if (classifier != null) ...aiManualEntryOverrides(classifier: classifier),
-    billRepositoryProvider.overrideWithValue(repo),
+    tokenStoreProvider.overrideWith((ref) => InMemoryTokenStore()),
+    sessionProvider.overrideWith(
+      (ref) => SessionNotifier(
+        ref.watch(tokenStoreProvider),
+        initialState: const SessionState(
+          mode: AppMode.authenticated,
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+        ),
+      ),
+    ),
+    billRepositoryProvider.overrideWith((ref) {
+      final session = ref.watch(billSessionProvider);
+      if (session.isGuest) {
+        return ref.watch(webGuestBillRepositoryProvider);
+      }
+      return repo;
+    }),
     demoModeProvider.overrideWithValue(true),
-    billSessionProvider.overrideWithValue(const SessionState(
-      mode: AppMode.authenticated,
-      userId: BillFixtures.an,
-      displayName: 'An',
-    )),
   ];
 }
 

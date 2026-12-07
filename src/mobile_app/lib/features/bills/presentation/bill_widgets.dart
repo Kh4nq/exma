@@ -820,11 +820,13 @@ class ExmaCalloutCard extends StatelessWidget {
 class ExmaFieldCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final Color? backgroundColor;
 
   const ExmaFieldCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    this.backgroundColor,
   });
 
   @override
@@ -833,7 +835,7 @@ class ExmaFieldCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 5),
       padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: backgroundColor ?? Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: ExmaColors.border),
       ),

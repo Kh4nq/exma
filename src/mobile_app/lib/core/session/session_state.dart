@@ -72,8 +72,8 @@ class InMemoryTokenStore implements TokenStore {
 class SessionNotifier extends StateNotifier<SessionState> {
   final TokenStore _tokenStore;
 
-  SessionNotifier(this._tokenStore)
-      : super(const SessionState(mode: AppMode.unauthenticated));
+  SessionNotifier(this._tokenStore, {SessionState? initialState})
+      : super(initialState ?? const SessionState(mode: AppMode.unauthenticated));
 
   void enterGuestMode() {
     state = SessionState(
