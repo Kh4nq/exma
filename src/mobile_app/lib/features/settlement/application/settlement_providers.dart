@@ -9,6 +9,7 @@ import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../groups/application/group_providers.dart';
+import '../../notifications/application/notification_controller.dart';
 import '../data/mock_settlement_repository.dart';
 import '../data/remote_settlement_repository.dart';
 import '../domain/settlement_models.dart';
@@ -154,6 +155,10 @@ final Provider<MockSettlementRepository> _mockSettlementSingletonProvider =
       repo.registerUserDisplayName(next.userId!, next.displayName!);
     }
   });
+  if (ref.read(demoModeProvider)) {
+    repo.onNotification =
+        ref.read(mockNotificationSingletonProvider).pushNotification;
+  }
   return repo;
 });
 

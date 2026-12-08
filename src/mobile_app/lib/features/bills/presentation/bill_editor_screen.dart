@@ -16,6 +16,8 @@ class BillEditorScreen extends ConsumerStatefulWidget {
   final String draftId;
   final String? initialScope;
   final String? initialGroupId;
+  final String? initialParticipantId;
+  final String? initialParticipantName;
   final bool autoStartOcr;
 
   const BillEditorScreen({
@@ -23,6 +25,8 @@ class BillEditorScreen extends ConsumerStatefulWidget {
     this.draftId = 'new',
     this.initialScope,
     this.initialGroupId,
+    this.initialParticipantId,
+    this.initialParticipantName,
     this.autoStartOcr = false,
   });
 
@@ -168,11 +172,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     final c = ref.watch(billEditorProvider(widget.draftId));
     if (widget.draftId == 'new' &&
         !_seededInitialQuery &&
-        (widget.initialScope != null || widget.initialGroupId != null)) {
+        (widget.initialScope != null ||
+            widget.initialGroupId != null ||
+            widget.initialParticipantId != null)) {
       _seededInitialQuery = true;
       c.applyInitialQuery(
         initialScope: widget.initialScope,
         initialGroupId: widget.initialGroupId,
+        initialParticipantId: widget.initialParticipantId,
+        initialParticipantName: widget.initialParticipantName,
       );
     }
     _syncControllers(c);
@@ -437,7 +445,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           key: const Key('bill-date'),
                           controller: _dateCtrl,
                           decoration: exmaEmbeddedDecoration(
-                            labelText: 'Ngày mua (YYYY-MM-DD)',
+                            labelText: 'Ngày mua',
+                            hintText: '2026-11-07',
                             helperText: dateHelper,
                             suffixIcon: IconButton(
                               key: const Key('pick-bill-date'),
@@ -519,14 +528,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         ),
                       ),
                       const ExmaSectionLabel('PHẠM VI CHIA HÓA ĐƠN'),
-                      const Text(
-                        'Phạm vi',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 2),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
@@ -904,7 +906,11 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(
-                        'Phần dư 1 đ được gán theo ID chữ thường tăng dần, không phụ thuộc người ứng.',
+                        'Trường hợp phép chia lẻ 1 đ, hệ thống tự động phân bổ cố định để tổng phần chia luôn khớp đúng tổng hóa đơn.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: ExmaColors.mutedInk,
+                        ),
                       ),
                     ),
                   ],

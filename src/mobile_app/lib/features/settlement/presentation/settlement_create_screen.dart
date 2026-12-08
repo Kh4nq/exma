@@ -551,12 +551,6 @@ class _SettlementCreateScreenState
             ),
             if (nameByUser.isNotEmpty) ...[
               const ExmaSectionLabel('BẢNG ỨNG / DÙNG THEO THÀNH VIÊN'),
-              Text(
-                'Bảng Ứng / Dùng theo thành viên',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
               for (final uid in nameByUser.keys)
                 Builder(builder: (context) {
                   final adv = advByUser[uid] ?? 0;

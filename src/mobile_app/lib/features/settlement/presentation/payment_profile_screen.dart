@@ -357,6 +357,35 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                   ),
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final bank in const [
+                      'Vietcombank',
+                      'Techcombank',
+                      'MB Bank',
+                      'ACB',
+                      'BIDV',
+                      'VietinBank',
+                      'TPBank',
+                      'VPBank',
+                    ])
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(bank),
+                        onPressed: (!isStale && !_busy)
+                            ? () => setState(() {
+                                  _bankCtrl.text = bank;
+                                  _pendingSaveKey = null;
+                                })
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
               ExmaFieldCard(
                 child: TextField(
                   key: const Key('payment-account-holder'),

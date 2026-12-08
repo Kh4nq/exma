@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../groups/application/group_providers.dart';
+import '../../ocr/data/receipt_image_memory_store.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
@@ -37,6 +38,11 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     String scopeNamespace,
     String billId,
   ) {
+    final memoryPath =
+        ReceiptImageMemoryStore.getBillImagePath(scopeNamespace, billId);
+    if (memoryPath != null && memoryPath.isNotEmpty) {
+      return Future.value(memoryPath);
+    }
     if (kIsWeb) return Future.value(null);
     final key = '$scopeNamespace|$billId';
     if (_localImageCacheKey != key || _localImageFuture == null) {
@@ -759,7 +765,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                             ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Bản gốc được giữ nguyên; các nghĩa vụ đã chuyển sang VOIDED và không tính vào thống kê chi tiêu.',
+                            'Bản gốc được giữ nguyên; các nghĩa vụ liên quan đã được vô hiệu hóa và không tính vào thống kê chi tiêu.',
                           ),
                         ],
                       ),
@@ -842,7 +848,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         for (final o in b.obligations)
                           amountRow(
                             o.status == ObligationStatus.voided
-                                ? '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (VOIDED)'
+                                ? '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (Đã vô hiệu)'
                                 : '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
                             o.status == ObligationStatus.voided
                                 ? 0

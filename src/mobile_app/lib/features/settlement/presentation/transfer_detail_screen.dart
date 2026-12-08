@@ -590,6 +590,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                             fontSize: 30,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.5,
+                            fontFeatures: exmaTabularFigures,
                           ),
                         ),
                       ),

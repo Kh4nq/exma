@@ -176,7 +176,7 @@ void main() {
 
     await t.tap(find.byKey(const Key('cancel-bill-button')));
     await t.pumpAndSettle();
-    expect(find.text('Tác động khi hủy (UC-21)'), findsOneWidget);
+    expect(find.text('Tác động khi hủy hóa đơn'), findsOneWidget);
     await t.enterText(
       find.byKey(const Key('cancel-reason-field')),
       'Nhập trùng hóa đơn khách',

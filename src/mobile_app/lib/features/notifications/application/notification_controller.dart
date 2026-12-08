@@ -50,9 +50,27 @@ final pushMessagingGatewayProvider = Provider<PushMessagingGateway>(
   (ref) => const NoopPushMessagingGateway(),
 );
 
+final _mockNotificationSingletonProvider =
+    Provider<MockNotificationRepository>((ref) {
+  final repo = MockNotificationRepository();
+  final initialUserId = ref.read(billSessionProvider).userId;
+  if (initialUserId != null && initialUserId.isNotEmpty) {
+    repo.currentUserId = initialUserId;
+  }
+  ref.listen<SessionState>(billSessionProvider, (_, next) {
+    if (next.userId != null && next.userId!.isNotEmpty) {
+      repo.currentUserId = next.userId!;
+    }
+  });
+  return repo;
+});
+
+final Provider<MockNotificationRepository> mockNotificationSingletonProvider =
+    _mockNotificationSingletonProvider;
+
 final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
   if (ref.watch(demoModeProvider)) {
-    return MockNotificationRepository();
+    return ref.watch(_mockNotificationSingletonProvider);
   }
   return RemoteNotificationRepository(ref.watch(apiClientProvider));
 });

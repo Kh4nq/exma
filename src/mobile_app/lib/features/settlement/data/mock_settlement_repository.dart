@@ -80,7 +80,18 @@ class MockSettlementRepository
     String? activeBatchId,
     String? pendingTransferId,
   })? onBillLedgerSynced;
+  void Function({
+    required String userId,
+    required String eventType,
+    required String resourceType,
+    required String resourceId,
+    required String title,
+    required String body,
+  })? onNotification;
   int _seq = 1;
+
+  static String _vnd(int amount) =>
+      '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.')} đ';
 
   MockSettlementRepository({
     this.currentUserId = BillFixtures.an,
@@ -665,6 +676,18 @@ class MockSettlementRepository
       _idempotentReplays[replayKey] = batch;
     }
     _notifyAffectedBills(rows.map((r) => r.billId));
+    for (final tr in transferItems) {
+      if (tr.fromUserId != currentUserId) {
+        onNotification?.call(
+          userId: tr.fromUserId,
+          eventType: 'SETTLEMENT_ISSUED',
+          resourceType: 'TRANSFER',
+          resourceId: tr.id,
+          title: 'Bạn có khoản cần chuyển cho ${tr.toDisplayName}',
+          body: 'Số tiền ${_vnd(tr.amountVnd)}',
+        );
+      }
+    }
     return batch;
   }
 
@@ -822,6 +845,16 @@ class MockSettlementRepository
       _idempotentReplays['report:$transferId:$idempotencyKey'] = nextBatch;
     }
     _notifyAffectedBills(_billIdsForTransfer(t.id));
+    if (t.toUserId != currentUserId) {
+      onNotification?.call(
+        userId: t.toUserId,
+        eventType: 'TRANSFER_REPORTED',
+        resourceType: 'TRANSFER',
+        resourceId: t.id,
+        title: '${t.fromDisplayName} đã báo chuyển khoản',
+        body: 'Vui lòng kiểm tra và xác nhận ${_vnd(t.amountVnd)}',
+      );
+    }
     return nextBatch;
   }
 
@@ -895,6 +928,16 @@ class MockSettlementRepository
       _idempotentReplays['dispute:$transferId:$idempotencyKey'] = nextBatch;
     }
     _notifyAffectedBills(_billIdsForTransfer(t.id));
+    if (t.fromUserId != currentUserId) {
+      onNotification?.call(
+        userId: t.fromUserId,
+        eventType: 'TRANSFER_DISPUTED',
+        resourceType: 'TRANSFER',
+        resourceId: t.id,
+        title: '${t.toDisplayName} cần đối soát lại khoản chuyển',
+        body: 'Khoản ${_vnd(t.amountVnd)} đang được khiếu nại',
+      );
+    }
     return nextBatch;
   }
 
@@ -1018,6 +1061,16 @@ class MockSettlementRepository
       _idempotentReplays['confirm:$transferId:$idempotencyKey'] = nextBatch;
     }
     _notifyAffectedBills(affectedBillIds);
+    if (t.fromUserId != currentUserId) {
+      onNotification?.call(
+        userId: t.fromUserId,
+        eventType: 'TRANSFER_CONFIRMED',
+        resourceType: 'TRANSFER',
+        resourceId: t.id,
+        title: '${t.toDisplayName} đã xác nhận nhận tiền',
+        body: 'Khoản ${_vnd(t.amountVnd)} đã hoàn tất',
+      );
+    }
     return nextBatch;
   }
 

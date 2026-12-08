@@ -25,6 +25,9 @@ class ExmaColors {
   const ExmaColors._();
 }
 
+/// Tabular lining figures so VND columns align cleanly without horizontal jitter.
+const List<FontFeature> exmaTabularFigures = [FontFeature.tabularFigures()];
+
 ButtonStyle exmaSecondaryPillStyle() => FilledButton.styleFrom(
       backgroundColor: ExmaColors.pastel,
       foregroundColor: ExmaColors.pastelInk,
@@ -116,10 +119,12 @@ ThemeData exmaTheme() {
   const cream = ExmaColors.cream;
   const pastel = ExmaColors.pastel;
   const border = ExmaColors.border;
+  const fontFallback = ['Be Vietnam Pro', 'Segoe UI', 'Roboto', 'sans-serif'];
 
   return ThemeData(
     useMaterial3: true,
     scaffoldBackgroundColor: cream,
+    fontFamilyFallback: fontFallback,
     colorScheme: ColorScheme.fromSeed(
       seedColor: olive,
       primary: olive,

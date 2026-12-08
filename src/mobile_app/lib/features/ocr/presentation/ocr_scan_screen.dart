@@ -5,14 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../../smart_ai/image/correcting_receipt_image_picker.dart';
+import '../../smart_ai/receipt/vietnamese_receipt_parser.dart';
 import '../application/ocr_providers.dart';
 import '../application/ocr_review_controller.dart';
-import '../data/mock_ocr_service.dart';
 import '../data/receipt_image_picker.dart';
 import '../domain/ocr_contracts.dart';
 import 'ocr_review_screen.dart';
+import 'receipt_image_screen.dart';
 
 class OcrScanScreen extends ConsumerStatefulWidget {
   const OcrScanScreen({super.key});
@@ -21,8 +23,11 @@ class OcrScanScreen extends ConsumerStatefulWidget {
 }
 
 class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
+  final _pasteCtrl = TextEditingController();
   bool busy = false;
+  bool _showPasteBox = false;
   String? error;
+  String? _lastPickedPath;
   OcrReviewController? review;
   CorrectingReceiptImagePicker? _selectionPicker;
   ReceiptImageSelection? _selection;
@@ -51,6 +56,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
 
   @override
   void dispose() {
+    _pasteCtrl.dispose();
     unawaited(_releaseSelection());
     review?.dispose();
     super.dispose();
@@ -94,10 +100,19 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         _selection = picker.lastSelection;
       }
       if (!mounted || path == null) return;
+      if (source != null) {
+        _lastPickedPath = _selection?.originalPath ?? path;
+      }
       final raw = await engine.recognizeImage(path);
       if (!mounted) return;
       if (!raw.success) {
-        setState(() => error = message(raw.errorCode));
+        setState(() {
+          error = message(raw.errorCode);
+          if (raw.errorCode == OcrErrorCode.engineUnavailable &&
+              _lastPickedPath != null) {
+            _showPasteBox = true;
+          }
+        });
         return;
       }
       final result = parser.parse(raw);
@@ -139,6 +154,42 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     }
   }
 
+  void _parsePastedText() {
+    final text = _pasteCtrl.text.trim();
+    if (text.isEmpty) {
+      setState(
+        () => error = 'Hãy dán nội dung hóa đơn trước khi tách dòng tự động.',
+      );
+      return;
+    }
+    final rawLines = [
+      for (final line in text.split('\n'))
+        if (line.trim().isNotEmpty) line.trim(),
+    ];
+    final raw = OcrRawResult(
+      success: true,
+      fullText: text,
+      lines: rawLines,
+      elapsedMs: 1,
+    );
+    final parser = LayoutReceiptParser(
+      classifier: ref.read(categoryClassifierProvider),
+    );
+    final result = parser.parse(raw);
+    if (result.status == OcrParseStatus.failedNoItems || result.items.isEmpty) {
+      setState(
+        () => error =
+            'Chưa nhận diện được dòng món nào từ văn bản này. Bạn có thể ghi theo dạng "Tên món 2 x 30000 60000" hoặc chuyển sang nhập tay.',
+      );
+      return;
+    }
+    setState(() {
+      error = null;
+      review?.dispose();
+      review = OcrReviewController(result, imagePath: _lastPickedPath);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (review != null) {
@@ -172,57 +223,50 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Chụp rõ toàn bộ dòng hàng và tổng tiền. Bạn sẽ kiểm tra kết quả trước khi đưa vào nháp.',
+                'Chụp thẳng mặt hóa đơn, rõ tên món và cột thành tiền. Bạn luôn được kiểm tra lại từng dòng trước khi đưa vào nháp.',
                 textAlign: TextAlign.center,
               ),
+              if (mock) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: busy ? null : () => scan(),
+                    icon: const Icon(Icons.auto_fix_high_outlined, size: 17),
+                    label: const Text('Dùng ảnh mẫu'),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
-        if (mock) ...[
+        if (_lastPickedPath != null && _lastPickedPath!.trim().isNotEmpty) ...[
           const SizedBox(height: 4),
           ExmaCalloutCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            accentBar: true,
+            child: Row(
               children: [
-                const Text(
-                  'Bản thử OCR dùng dữ liệu mẫu HD05; chưa nhận dạng ảnh thật.',
+                const ExmaBadgeIcon(
+                  Icons.image_outlined,
+                  backgroundColor: Colors.white,
+                  size: 36,
                 ),
-                const SizedBox(height: 8),
-                ExmaFieldCard(
-                  child: DropdownButtonFormField<MockOcrScenario>(
-                    initialValue: ref.read(mockOcrScenarioProvider),
-                    isExpanded: true,
-                    decoration:
-                        exmaEmbeddedDecoration(labelText: 'Kịch bản mẫu'),
-                    items: [
-                      for (final s in MockOcrScenario.values)
-                        DropdownMenuItem(
-                          value: s,
-                          child: Text(
-                            const [
-                              'Ảnh chuẩn 360.000 đ',
-                              'Lệch tổng 30.000 đ',
-                              'Thiếu giá / số lượng',
-                              'Không có văn bản',
-                              'Lỗi quyền camera',
-                              'Ảnh hỏng',
-                            ][s.index],
-                          ),
-                        ),
-                    ],
-                    onChanged: busy
-                        ? null
-                        : (s) =>
-                            ref.read(mockOcrScenarioProvider.notifier).state =
-                                s!,
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Đã giữ ảnh hóa đơn vừa chọn để đối chiếu.',
+                    style: TextStyle(
+                      color: ExmaColors.pastelInk,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: busy ? null : () => scan(),
-                    child: const Text('Dùng ảnh mẫu'),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => ReceiptImageScreen(path: _lastPickedPath!),
+                    ),
                   ),
+                  child: const Text('Xem ảnh'),
                 ),
               ],
             ),
@@ -257,6 +301,42 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           icon: const Icon(Icons.photo_library_outlined),
           child: const Text('Chọn từ thư viện'),
         ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          key: const Key('ocr-toggle-paste-text'),
+          onPressed: busy
+              ? null
+              : () => setState(() => _showPasteBox = !_showPasteBox),
+          icon: const Icon(Icons.article_outlined, size: 18),
+          label: Text(
+            _showPasteBox
+                ? 'Ẩn khung dán nội dung hóa đơn'
+                : 'Dán nội dung từ hóa đơn điện tử / tin nhắn',
+          ),
+        ),
+        if (_showPasteBox) ...[
+          const SizedBox(height: 8),
+          ExmaFieldCard(
+            child: TextField(
+              key: const Key('ocr-paste-text-field'),
+              controller: _pasteCtrl,
+              maxLines: 5,
+              minLines: 4,
+              decoration: exmaEmbeddedDecoration(
+                labelText: 'Nội dung hóa đơn',
+                hintText:
+                    'Ví dụ:\nCà phê sữa 2 x 29000 58000\nBánh mì 1 x 25000 25000\nTổng cộng 83000',
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          FilledButton.icon(
+            key: const Key('ocr-parse-text-submit'),
+            onPressed: busy ? null : _parsePastedText,
+            icon: const Icon(Icons.playlist_add_check_rounded),
+            label: const Text('Tách dòng tự động'),
+          ),
+        ],
       ],
       bottom: TextButton(
         onPressed: cancel,

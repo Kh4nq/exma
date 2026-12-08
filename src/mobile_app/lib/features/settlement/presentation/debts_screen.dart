@@ -192,6 +192,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                                   style: const TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.w800,
+                                    fontFeatures: exmaTabularFigures,
                                   ),
                                 ),
                               ),
@@ -232,6 +233,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                                   style: const TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.w800,
+                                    fontFeatures: exmaTabularFigures,
                                   ),
                                 ),
                               ),
@@ -275,13 +277,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                   ),
                 ),
               if (summary.activeBatches.isNotEmpty) ...[
-                const ExmaSectionLabel('ĐỢT THANH TOÁN ĐANG THỰC HIỆN'),
-                Text(
-                  'Đợt thanh toán đang thực hiện',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
+                const ExmaSectionLabel('ĐỢT THANH TOÁN ĐANG MỞ'),
                 for (var i = 0; i < summary.activeBatches.length; i++)
                   Builder(builder: (context) {
                     final ab = summary.activeBatches[i];
@@ -310,13 +306,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                   }),
               ],
               if (summary.memberBalances.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Số dư ròng theo thành viên',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
+                const ExmaSectionLabel('SỐ DƯ RÒNG THEO THÀNH VIÊN'),
                 for (final mb in summary.memberBalances)
                   Builder(builder: (context) {
                     final isSelf = mb.userId == session.userId;
@@ -378,13 +368,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     );
                   }),
               ],
-              const SizedBox(height: 10),
-              Text(
-                'Khoản nghĩa vụ nguồn đang mở',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
+              const ExmaSectionLabel('KHOẢN NỢ TỪ HÓA ĐƠN ĐANG MỞ'),
               if (summary.openSources.isEmpty)
                 if (summary.activeBatches.isNotEmpty)
                   Card(

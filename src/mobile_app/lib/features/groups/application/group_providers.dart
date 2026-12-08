@@ -6,6 +6,7 @@ import '../../bills/application/bill_providers.dart';
 import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
+import '../../notifications/application/notification_controller.dart';
 import '../data/mock_group_repository.dart';
 import '../data/remote_group_repository.dart';
 import '../domain/group_models.dart';
@@ -97,6 +98,10 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
       }
     }
   });
+  if (ref.read(demoModeProvider)) {
+    repo.onNotification =
+        ref.read(mockNotificationSingletonProvider).pushNotification;
+  }
   return repo;
 });
 

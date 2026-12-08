@@ -387,7 +387,7 @@ void main() {
       );
 
       await _tap(t, find.byKey(const Key('cancel-bill-button')));
-      expect(find.text('Tác động khi hủy (UC-21)'), findsOneWidget);
+      expect(find.text('Tác động khi hủy hóa đơn'), findsOneWidget);
       expect(find.text('90.000 đ'), findsOneWidget);
       expect(find.text('180.000 đ → 0 đ'), findsOneWidget);
       expect(find.text('90.000 đ → 0 đ'), findsOneWidget);
@@ -409,13 +409,13 @@ void main() {
       expect(find.text('360.000 đ'), findsOneWidget);
       expect(find.text('Lý do: Hóa đơn nhập trùng'), findsOneWidget);
       await t.scrollUntilVisible(
-        find.text('Bình trả An (VOIDED)'),
+        find.text('Bình trả An (Đã vô hiệu)'),
         200,
         scrollable: find.byType(Scrollable),
       );
       await t.pumpAndSettle();
-      expect(find.text('Bình trả An (VOIDED)'), findsOneWidget);
-      expect(find.text('Chi trả An (VOIDED)'), findsOneWidget);
+      expect(find.text('Bình trả An (Đã vô hiệu)'), findsOneWidget);
+      expect(find.text('Chi trả An (Đã vô hiệu)'), findsOneWidget);
     },
   );
 

@@ -795,6 +795,7 @@ Widget amountRow(String label, int amount) => Padding(
             style: const TextStyle(
               fontWeight: FontWeight.w700,
               color: ExmaColors.pastelInk,
+              fontFeatures: exmaTabularFigures,
             ),
           ),
         ],
@@ -1049,7 +1050,7 @@ class ExmaSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 6),
+      padding: const EdgeInsets.only(top: 14, bottom: 6),
       child: Text(
         text,
         style: const TextStyle(

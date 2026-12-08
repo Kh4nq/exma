@@ -150,7 +150,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                   SizedBox(width: 10),
                                   Expanded(
                                     child: Text(
-                                      'Lưu ý (GT-04): Dữ liệu dùng thử ở chế độ Khách được giữ riêng trên thiết bị và không tự động gộp vào tài khoản mới.',
+                                      'Lưu ý: Dữ liệu ở chế độ Khách được lưu riêng trên thiết bị này và không tự động gộp vào tài khoản mới.',
                                       style: TextStyle(
                                         fontSize: 13,
                                         height: 1.38,

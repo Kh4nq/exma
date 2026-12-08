@@ -337,7 +337,7 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.byKey(const Key('register-gt04-card')), findsOneWidget);
-    expect(find.textContaining('GT-04'), findsOneWidget);
+    expect(find.textContaining('lưu riêng trên thiết bị'), findsOneWidget);
 
     await t.enterText(find.byKey(const Key('register-name')), 'Minh');
     await t.enterText(

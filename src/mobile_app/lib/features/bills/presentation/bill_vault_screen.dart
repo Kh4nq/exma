@@ -122,16 +122,6 @@ class BillVaultScreen extends ConsumerWidget {
               ? 'Đang ngoại tuyến — dữ liệu lưu có thể đã cũ'
               : 'Đang ngoại tuyến — hiển thị dữ liệu cục bộ',
         ),
-        if (ref.watch(demoModeProvider))
-          const ExmaCalloutCard(
-            child: Text(
-              'Dữ liệu demo • chưa kết nối tài khoản',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: ExmaColors.olive,
-              ),
-            ),
-          ),
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Wrap(
@@ -413,7 +403,7 @@ class BillVaultScreen extends ConsumerWidget {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${_resolvePayerName(b, participants, session)} ứng • ${scopeLabel(b.scope.jsonValue)}\n${b.status == BillStatus.confirmed ? '${statusLabel(b.status)} · ${paymentStatusLabel(b.paymentStatus)}' : statusLabel(b.status)}',
+                                      '${_resolvePayerName(b, participants, session)} ứng · ${scopeLabel(b.scope.jsonValue)}\n${b.status == BillStatus.confirmed ? '${statusLabel(b.status)} · ${paymentStatusLabel(b.paymentStatus)}' : statusLabel(b.status)}',
                                       style: const TextStyle(
                                         fontSize: 13,
                                         color: ExmaColors.mutedInk,
@@ -437,6 +427,7 @@ class BillVaultScreen extends ConsumerWidget {
                                         ? ExmaColors.dangerInk
                                         : ExmaColors.olive,
                                     fontWeight: FontWeight.w800,
+                                    fontFeatures: exmaTabularFigures,
                                   ),
                                 ),
                               ),
@@ -511,7 +502,22 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
 
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: const Text('Bộ lọc hóa đơn'),
+      titlePadding: const EdgeInsets.fromLTRB(22, 18, 14, 4),
+      title: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Bộ lọc hóa đơn',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Đóng',
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -522,7 +528,12 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                 child: TextField(
                   controller: from,
                   decoration: exmaEmbeddedDecoration(
-                    labelText: 'Từ ngày (YYYY-MM-DD)',
+                    labelText: 'Từ ngày',
+                    hintText: '2026-11-01',
+                    helperText: RegExp(r'^\d{4}-\d{2}-\d{2}$')
+                            .hasMatch(from.text.trim())
+                        ? formatDateVi(from.text.trim())
+                        : null,
                     suffixIcon: IconButton(
                       key: const Key('pick-filter-from-date'),
                       tooltip: 'Chọn từ ngày',
@@ -539,7 +550,12 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                 child: TextField(
                   controller: to,
                   decoration: exmaEmbeddedDecoration(
-                    labelText: 'Đến ngày (YYYY-MM-DD)',
+                    labelText: 'Đến ngày',
+                    hintText: '2026-11-30',
+                    helperText:
+                        RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(to.text.trim())
+                            ? formatDateVi(to.text.trim())
+                            : null,
                     suffixIcon: IconButton(
                       key: const Key('pick-filter-to-date'),
                       tooltip: 'Chọn đến ngày',

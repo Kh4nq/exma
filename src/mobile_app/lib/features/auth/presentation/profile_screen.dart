@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/data/bill_fixtures.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../../search_stats/application/search_stats_providers.dart';
@@ -27,6 +28,35 @@ class ProfileScreen extends ConsumerWidget {
   }
 
   void _openSettingsSheet(BuildContext context, WidgetRef ref, bool busy) {
+    final isDemo = ref.read(demoModeProvider);
+    final currentUserId = ref.read(billSessionProvider).userId;
+    const demoUsers = [
+      (
+        key: 'an',
+        id: BillFixtures.an,
+        name: 'An',
+        email: 'an@example.com',
+      ),
+      (
+        key: 'binh',
+        id: BillFixtures.binh,
+        name: 'Bình',
+        email: 'binh@example.com',
+      ),
+      (
+        key: 'chi',
+        id: BillFixtures.chi,
+        name: 'Chi',
+        email: 'chi@example.com',
+      ),
+      (
+        key: 'mai',
+        id: '01930000-0000-7000-8000-000000000004',
+        name: 'Mai',
+        email: 'mai@example.com',
+      ),
+    ];
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: ExmaColors.cream,
@@ -38,7 +68,54 @@ class ProfileScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (isDemo) ...[
+                Text(
+                  'Chuyển nhanh góc nhìn thành viên',
+                  style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                        color: ExmaColors.olive,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final u in demoUsers)
+                      ChoiceChip(
+                        key: Key('demo-switch-${u.key}'),
+                        label: Text(u.name),
+                        selected: currentUserId == u.id,
+                        onSelected: busy
+                            ? null
+                            : (_) async {
+                                Navigator.pop(ctx);
+                                await ref
+                                    .read(authControllerProvider.notifier)
+                                    .switchDemoUser(
+                                      userId: u.id,
+                                      displayName: u.name,
+                                      email: u.email,
+                                    );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Đang xem dưới góc nhìn của ${u.name}',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: ExmaColors.divider),
+                const SizedBox(height: 8),
+              ],
               ListTile(
                 key: const Key('settings-payment-profile'),
                 leading: const Icon(
@@ -248,6 +325,7 @@ class ProfileScreen extends ConsumerWidget {
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
+                        fontFeatures: exmaTabularFigures,
                       ),
                     ),
                   ),
@@ -400,6 +478,7 @@ class ProfileScreen extends ConsumerWidget {
                               style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w800,
+                                fontFeatures: exmaTabularFigures,
                               ),
                             ),
                           ),
@@ -458,6 +537,7 @@ class ProfileScreen extends ConsumerWidget {
                               style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w800,
+                                fontFeatures: exmaTabularFigures,
                               ),
                             ),
                           ),

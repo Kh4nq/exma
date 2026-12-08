@@ -335,7 +335,22 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
 
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(widget.index == null ? 'Thêm món' : 'Sửa món'),
+      titlePadding: const EdgeInsets.fromLTRB(22, 18, 14, 4),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              widget.index == null ? 'Thêm món' : 'Sửa món',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Đóng',
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -376,7 +391,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   keyboardType:
                       const TextInputType.numberWithOptions(signed: true),
                   decoration: exmaEmbeddedDecoration(
-                    labelText: 'Đơn giá (VND nguyên)',
+                    labelText: 'Đơn giá (đ)',
                     helperText: parsedPrice != null
                         ? 'Hiển thị: ${formatVnd(parsedPrice)}'
                         : null,
@@ -412,6 +427,28 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                     ),
                   ),
                 ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final u in const [
+                      'phần',
+                      'ly',
+                      'suất',
+                      'chai',
+                      'gói',
+                      'kg',
+                    ])
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(u),
+                        onPressed: () => setState(() => unit.text = u),
+                      ),
+                  ],
+                ),
               ),
               ExmaFieldCard(
                 child: DropdownButtonFormField<ItemCategory>(
@@ -469,6 +506,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
               for (final p in allowed)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
+                  secondary: ExmaAvatar(p.name, size: 28),
                   title: Text(p.name),
                   subtitle: shares.containsKey(p.id)
                       ? Text(formatVnd(shares[p.id]!))
@@ -498,7 +536,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   ids.isNotEmpty &&
                   item.lineTotalVnd % ids.length != 0)
                 const Text(
-                  'Đồng dư 1 đ được gán theo ID tăng dần, độc lập người ứng.',
+                  'Đồng dư 1 đ được phân bổ cố định để tổng phần chia khớp tuyệt đối.',
                 ),
               if (widget.editor.scope != 'PERSONAL')
                 OutlinedButton(

@@ -341,11 +341,7 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
               if (invEnv.data.isEmpty) return const [];
               return [
                 const ExmaSectionLabel('LỜI MỜI VÀO NHÓM'),
-                const Text(
-                  'Lời mời vào nhóm',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 2),
                 for (final inv in invEnv.data)
                   Card(
                     key: Key('incoming-invitation-${inv.id}'),

@@ -5,6 +5,7 @@ import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_models.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../settlement/application/settlement_providers.dart';
 
 /// Authenticated home screen matching Figma `UI-04` (`node-id=102-5942`).
 class HomeScreen extends ConsumerWidget {
@@ -21,12 +22,25 @@ class HomeScreen extends ConsumerWidget {
     final vaultBills =
         ref.watch(unfilteredBillListProvider).valueOrNull?.data ??
             const <BillSummaryDto>[];
+    final debts = ref.watch(myPersonalDebtsProvider).valueOrNull?.data;
 
     final billCountByGroup = <String, int>{};
+    final sharedCountByUser = <String, int>{};
     for (final bill in vaultBills) {
       final gid = bill.groupId;
       if (gid != null && gid.isNotEmpty) {
         billCountByGroup.update(gid, (v) => v + 1, ifAbsent: () => 1);
+      }
+      final involved = <String>{
+        bill.payerId,
+        for (final p in bill.participantSummaries) p.userId,
+        for (final item in bill.items)
+          for (final a in item.allocations) a.beneficiaryId,
+      };
+      for (final uid in involved) {
+        if (uid != session.userId) {
+          sharedCountByUser.update(uid, (v) => v + 1, ifAbsent: () => 1);
+        }
       }
     }
 
@@ -39,9 +53,11 @@ class HomeScreen extends ConsumerWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
-                child: ListView(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-                  children: [
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                     // Pill search entry matching Figma UI-04 top search bar
                     Material(
                       color: Colors.white,
@@ -172,7 +188,88 @@ class HomeScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 22),
+                    if (debts != null &&
+                        (debts.myToPayVnd > 0 || debts.myToReceiveVnd > 0)) ...[
+                      const SizedBox(height: 12),
+                      Material(
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: const BorderSide(color: ExmaColors.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('home-debts-strip'),
+                          onTap: () => context.push('/debts'),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Row(
+                              children: [
+                                const ExmaBadgeIcon(
+                                  Icons.account_balance_wallet_outlined,
+                                  size: 38,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Tổng hợp công nợ',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14.5,
+                                          color: ExmaColors.pastelInk,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Wrap(
+                                        spacing: 10,
+                                        runSpacing: 2,
+                                        children: [
+                                          if (debts.myToReceiveVnd > 0)
+                                            Text(
+                                              'Nhận ${formatVnd(debts.myToReceiveVnd)}',
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: ExmaColors.olive,
+                                                fontFeatures:
+                                                    exmaTabularFigures,
+                                              ),
+                                            ),
+                                          if (debts.myToPayVnd > 0)
+                                            Text(
+                                              'Trả ${formatVnd(debts.myToPayVnd)}',
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: ExmaColors.dangerInk,
+                                                fontFeatures:
+                                                    exmaTabularFigures,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: ExmaColors.olive,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
                     // Nhóm section header + pastel action pills
                     Row(
                       children: [
@@ -263,7 +360,7 @@ class HomeScreen extends ConsumerWidget {
                         _SectionPillAction(
                           key: const Key('home-add-person'),
                           label: '+ Người',
-                          onTap: () => context.push('/bills/new'),
+                          onTap: () => context.push('/bills/new?scope=DIRECT'),
                         ),
                       ],
                     ),
@@ -325,7 +422,18 @@ class HomeScreen extends ConsumerWidget {
                                 ),
                               _HomePersonRow(
                                 participant: participants[i],
-                                onTap: () => context.push('/bills/new'),
+                                sharedBillCount:
+                                    sharedCountByUser[participants[i].id] ?? 0,
+                                onTap: () => context.push(
+                                  Uri(
+                                    path: '/bills/new',
+                                    queryParameters: {
+                                      'scope': 'DIRECT',
+                                      'participantId': participants[i].id,
+                                      'participantName': participants[i].name,
+                                    },
+                                  ).toString(),
+                                ),
                               ),
                             ],
                           ],
@@ -333,6 +441,7 @@ class HomeScreen extends ConsumerWidget {
                       ),
                   ],
                 ),
+              ),
               ),
             ),
           ),
@@ -466,15 +575,20 @@ class _HomeGroupCard extends StatelessWidget {
 
 class _HomePersonRow extends StatelessWidget {
   final BillParticipant participant;
+  final int sharedBillCount;
   final VoidCallback onTap;
 
   const _HomePersonRow({
     required this.participant,
+    required this.sharedBillCount,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final subtitle = sharedBillCount > 0
+        ? '$sharedBillCount hóa đơn chung'
+        : 'Chia hóa đơn trực tiếp';
     return InkWell(
       key: Key('home-person-${participant.id}'),
       onTap: onTap,
@@ -498,11 +612,11 @@ class _HomePersonRow extends StatelessWidget {
                       color: ExmaColors.pastelInk,
                     ),
                   ),
-                  const Text(
-                    'Chạm để chia nhanh hóa đơn trực tiếp',
+                  Text(
+                    subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 12.5,
                       color: ExmaColors.mutedInk,
                     ),

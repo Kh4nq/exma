@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../../core/domain/vi_text_normalizer.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
@@ -217,7 +218,24 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
             ),
           ],
           data: (env) {
-            if (env.data.isEmpty) {
+            final normalizedQ =
+                hasKeyword ? normalizeVietnameseText(query.q!) : '';
+            final matchingBills = (hasKeyword &&
+                    !query.hasActiveFilters &&
+                    normalizedQ.isNotEmpty)
+                ? (vaultBills ?? const <BillSummaryDto>[])
+                    .where((b) =>
+                        b.status != BillStatus.trashed &&
+                        (normalizeVietnameseText(b.title)
+                                .contains(normalizedQ) ||
+                            (b.merchantName != null &&
+                                normalizeVietnameseText(b.merchantName!)
+                                    .contains(normalizedQ))))
+                    .take(5)
+                    .toList()
+                : const <BillSummaryDto>[];
+
+            if (env.data.isEmpty && matchingBills.isEmpty) {
               final hasConfirmedInVault = vaultBills == null
                   ? (hasKeyword || query.hasActiveFilters)
                   : vaultBills.any((b) => b.status == BillStatus.confirmed);
@@ -330,93 +348,153 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
             }
 
             return [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  !hasKeyword && !query.hasActiveFilters
-                      ? 'Món đã mua gần đây (${env.data.length})'
-                      : 'Kết quả phù hợp (${env.data.length})',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: ExmaColors.olive,
-                  ),
-                ),
-              ),
-              for (final hit in env.data)
-                Card(
-                  key: Key('search-hit-${hit.billItemId}'),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () {
-                      final uri = Uri(
-                        path: '/search/history',
-                        queryParameters: {
-                          'name': hit.normalizedName,
-                          'display': hit.name,
-                        },
-                      );
-                      context.push(uri.toString());
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
-                      child: Row(
-                        children: [
-                          const ExmaBadgeIcon(
-                            Icons.restaurant_menu_rounded,
-                            size: 38,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  hit.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${hit.merchantName?.isNotEmpty == true ? hit.merchantName : hit.billTitle} · ${formatDateVi(hit.purchaseDate)}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ],
+              if (matchingBills.isNotEmpty) ...[
+                const ExmaSectionLabel('HÓA ĐƠN KHỚP TỪ KHÓA'),
+                for (final b in matchingBills)
+                  Card(
+                    key: Key('search-bill-hit-${b.id}'),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => context.push('/bills/${b.id}'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            const ExmaBadgeIcon(
+                              Icons.receipt_long_outlined,
+                              size: 38,
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 104),
-                            child: Text(
-                              '${formatVnd(hit.unitPriceVnd)}${hit.unit?.isNotEmpty == true ? '/${hit.unit}' : ''} ›',
-                              textAlign: TextAlign.end,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    b.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${formatDateVi(b.purchaseDate)} · ${scopeLabel(b.scope.jsonValue)}${b.merchantName?.isNotEmpty == true ? ' · ${b.merchantName}' : ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${formatVnd(b.totalAmountVnd)} ›',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: ExmaColors.olive,
+                                fontFeatures: exmaTabularFigures,
                               ),
                             ),
-                          ),
-                          IconButton(
-                            key: Key('search-hit-open-bill-${hit.billItemId}'),
-                            tooltip: 'Mở hóa đơn nguồn',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () =>
-                                context.push('/bills/${hit.billId}'),
-                            icon: const Icon(
-                              Icons.receipt_long_outlined,
-                              size: 20,
-                              color: ExmaColors.olive,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
+              ],
+              if (env.data.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 6),
+                  child: Text(
+                    !hasKeyword && !query.hasActiveFilters
+                        ? 'Món đã mua gần đây (${env.data.length})'
+                        : 'Mặt hàng phù hợp (${env.data.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: ExmaColors.olive,
+                    ),
+                  ),
                 ),
+                for (final hit in env.data)
+                  Card(
+                    key: Key('search-hit-${hit.billItemId}'),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        final uri = Uri(
+                          path: '/search/history',
+                          queryParameters: {
+                            'name': hit.normalizedName,
+                            'display': hit.name,
+                          },
+                        );
+                        context.push(uri.toString());
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+                        child: Row(
+                          children: [
+                            const ExmaBadgeIcon(
+                              Icons.restaurant_menu_rounded,
+                              size: 38,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    hit.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${hit.merchantName?.isNotEmpty == true ? hit.merchantName : hit.billTitle} · ${formatDateVi(hit.purchaseDate)}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 104),
+                              child: Text(
+                                '${formatVnd(hit.unitPriceVnd)}${hit.unit?.isNotEmpty == true ? '/${hit.unit}' : ''} ›',
+                                textAlign: TextAlign.end,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: ExmaColors.olive,
+                                  fontFeatures: exmaTabularFigures,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: Key(
+                                  'search-hit-open-bill-${hit.billItemId}'),
+                              tooltip: 'Mở hóa đơn nguồn',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  context.push('/bills/${hit.billId}'),
+                              icon: const Icon(
+                                Icons.receipt_long_outlined,
+                                size: 20,
+                                color: ExmaColors.olive,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ];
           },
         ),

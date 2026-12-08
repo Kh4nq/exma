@@ -9,6 +9,7 @@ import '../../../core/storage/storage_providers.dart';
 import '../../groups/application/group_providers.dart';
 import '../../groups/domain/group_models.dart';
 import '../../ocr/application/ocr_review_controller.dart';
+import '../../ocr/data/receipt_image_memory_store.dart';
 import '../domain/bill_repository.dart';
 import '../presentation/bill_widgets.dart';
 import 'bill_providers.dart';
@@ -91,11 +92,13 @@ class BillEditorController extends ChangeNotifier {
       uncertain != null ||
       (saved != null && saved!.status != BillStatus.draft);
 
-  /// Applies optional query parameters (`/bills/new?scope=GROUP&groupId=...`)
+  /// Applies optional query parameters (`/bills/new?scope=...&groupId=...&participantId=...`)
   /// once when creating a new bill without firing synchronous build notifications.
   void applyInitialQuery({
     String? initialScope,
     String? initialGroupId,
+    String? initialParticipantId,
+    String? initialParticipantName,
     bool notify = false,
   }) {
     if (saved != null || loading) return;
@@ -114,6 +117,15 @@ class BillEditorController extends ChangeNotifier {
     } else if (normalizedScope == 'DIRECT' || normalizedScope == 'PERSONAL') {
       scope = normalizedScope!;
       groupId = null;
+      final pid = initialParticipantId?.trim();
+      if (normalizedScope == 'DIRECT' && pid != null && pid.isNotEmpty) {
+        final pname = initialParticipantName?.trim();
+        final resolvedName =
+            (pname != null && pname.isNotEmpty) ? pname : 'Bạn bè';
+        if (!participants.any((p) => p.id == pid)) {
+          participants = [...participants, BillParticipant(pid, resolvedName)];
+        }
+      }
       if (notify) notifyListeners();
     }
   }
@@ -411,16 +423,30 @@ class BillEditorController extends ChangeNotifier {
   Future<void> _persistPendingImage() async {
     final billId = saved?.id;
     final path = pendingImagePath;
-    if (billId == null ||
-        path == null ||
-        path.isEmpty ||
-        imageStore == null ||
-        kIsWeb) return;
+    if (billId == null || path == null || path.isEmpty) return;
+    final hasMemoryBytes = ReceiptImageMemoryStore.getBytes(path) != null;
+    if (kIsWeb || (imageStore == null && hasMemoryBytes)) {
+      ReceiptImageMemoryStore.attachToBill(
+        session.scopeNamespace,
+        billId,
+        path,
+      );
+      attachedImagePath = path;
+      pendingImagePath = null;
+      imageError = null;
+      return;
+    }
+    if (imageStore == null) return;
     try {
       await imageStore!.attachImage(
         scopeNamespace: session.scopeNamespace,
         billId: billId,
         localFilePath: path,
+      );
+      ReceiptImageMemoryStore.attachToBill(
+        session.scopeNamespace,
+        billId,
+        path,
       );
       attachedImagePath = path;
       pendingImagePath = null;
@@ -429,6 +455,9 @@ class BillEditorController extends ChangeNotifier {
       if (!_isUnsupportedPlatformStorageError(e)) {
         imageError =
             'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
+      } else {
+        attachedImagePath = path;
+        pendingImagePath = null;
       }
     }
   }
@@ -483,10 +512,20 @@ class BillEditorController extends ChangeNotifier {
       groupId = b.groupId;
       _preferredGroupId = b.groupId;
       _stashedSharedBeneficiaries = null;
-      if (!kIsWeb && imageStore != null) {
+      if (kIsWeb) {
+        attachedImagePath = ReceiptImageMemoryStore.getBillImagePath(
+          session.scopeNamespace,
+          b.id,
+        );
+        imageError = null;
+      } else if (imageStore != null) {
         try {
           attachedImagePath = await imageStore!.getImagePath(
-              scopeNamespace: session.scopeNamespace, billId: b.id);
+                  scopeNamespace: session.scopeNamespace, billId: b.id) ??
+              ReceiptImageMemoryStore.getBillImagePath(
+                session.scopeNamespace,
+                b.id,
+              );
           imageError = null;
         } catch (e) {
           if (!_isUnsupportedPlatformStorageError(e)) {

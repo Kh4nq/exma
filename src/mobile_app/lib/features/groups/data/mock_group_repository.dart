@@ -25,6 +25,14 @@ class MockGroupRepository implements GroupRepository {
   FutureOr<BillDetail?> Function(String billId)? readBillDetail;
   void Function(BillDetail updatedBill)? onBillSynced;
   void Function(GroupDetailDto group)? onGroupChanged;
+  void Function({
+    required String userId,
+    required String eventType,
+    required String resourceType,
+    required String resourceId,
+    required String title,
+    required String body,
+  })? onNotification;
 
   MockGroupRepository({
     this.currentUserId = BillFixtures.an,
@@ -291,6 +299,14 @@ class MockGroupRepository implements GroupRepository {
       createdAt: DateTime.now().toUtc().toIso8601String(),
     );
     _invitations[inv.id] = inv;
+    onNotification?.call(
+      userId: inv.inviteeUserId,
+      eventType: 'GROUP_INVITE',
+      resourceType: 'INVITATION',
+      resourceId: inv.id,
+      title: '$currentDisplayName đã mời bạn vào nhóm',
+      body: g.name,
+    );
     return inv;
   }
 
@@ -592,6 +608,24 @@ class MockGroupRepository implements GroupRepository {
       claimStatus: 'COLLECTING',
       nextVersion: created.billVersion,
     );
+    final bill = await readBillDetail?.call(billId);
+    if (bill != null && onNotification != null) {
+      final targetIds = <String>{
+        ...bill.participantSummaries.map((p) => p.userId),
+        if (bill.groupId != null)
+          ...?_groups[bill.groupId]?.members.map((m) => m.userId),
+      }..remove(currentUserId);
+      for (final uid in targetIds) {
+        onNotification!(
+          userId: uid,
+          eventType: 'CLAIM_OPEN',
+          resourceType: 'BILL',
+          resourceId: billId,
+          title: '$currentDisplayName đã mở chốt món',
+          body: '${bill.title} · Chọn món của bạn ngay',
+        );
+      }
+    }
     return created;
   }
 
@@ -716,6 +750,17 @@ class MockGroupRepository implements GroupRepository {
       submissions: updatedSubs,
     );
     _claimsByBillId[entry.key] = updatedCr;
+    final bill = await readBillDetail?.call(cr.billId);
+    if (bill != null && bill.ownerId != currentUserId) {
+      onNotification?.call(
+        userId: bill.ownerId,
+        eventType: 'CLAIM_SUBMITTED',
+        resourceType: 'BILL',
+        resourceId: cr.billId,
+        title: '$currentDisplayName đã gửi lựa chọn món',
+        body: '${bill.title} · Nhấn để duyệt và chia bill',
+      );
+    }
     return updatedCr;
   }
 

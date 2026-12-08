@@ -245,7 +245,7 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Tác động khi hủy (UC-21)',
+                  'Tác động khi hủy hóa đơn',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),

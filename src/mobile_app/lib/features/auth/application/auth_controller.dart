@@ -310,6 +310,26 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// Switches the active demo member (`An`, `Bình`, `Chi`, `Mai`) in
+  /// `EXMA_DEMO_MOCK=true` mode while invalidating cached account projections.
+  Future<void> switchDemoUser({
+    required String userId,
+    required String displayName,
+    required String email,
+  }) async {
+    if (!_ref.read(demoModeProvider)) return;
+    _ref.read(addedParticipantsProvider.notifier).clear();
+    _invalidateAccountState();
+    await _session.setAuthenticated(
+      userId: userId,
+      displayName: displayName,
+      email: email,
+      accessToken: 'demo-token-$userId',
+    );
+    state = const AuthState();
+    await _ref.read(notificationControllerProvider.notifier).loadNotifications();
+  }
+
   /// Enters offline Guest mode (`guest:local`) without touching server state.
   void continueAsGuest() {
     state = const AuthState();
