@@ -226,7 +226,7 @@ def get_group(db: Session, *, group_id: str, current_user_id: str) -> dict:
         select(Group)
         .where(Group.id == group_id)
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if group is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
@@ -257,7 +257,7 @@ def invite_member(
         select(Group)
         .where(Group.id == group_id)
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if group is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
@@ -344,7 +344,7 @@ def accept_invitation(db: Session, *, invitation_id: str, current_user_id: str) 
         select(GroupInvitation)
         .where(GroupInvitation.id == invitation_id)
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if inv is None:
         raise AppError(
@@ -404,7 +404,7 @@ def decline_invitation(db: Session, *, invitation_id: str, current_user_id: str)
         select(GroupInvitation)
         .where(GroupInvitation.id == invitation_id)
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if inv is None:
         raise AppError(
@@ -511,7 +511,10 @@ def open_claim_request(
         (serialized_claim_request, bill_title, recipient_member_ids_to_notify)
     """
     bill = db.scalar(
-        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+        select(Bill)
+        .where(Bill.id == bill_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
@@ -655,7 +658,10 @@ def submit_claim(
         (serialized_claim_request, submission_id, bill_owner_id, bill_title)
     """
     bill = db.scalar(
-        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+        select(Bill)
+        .where(Bill.id == bill_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
@@ -799,7 +805,10 @@ def _validate_review_preconditions(
     expected_content_version: int | None,
 ) -> tuple[Bill, ClaimSubmission]:
     bill = db.scalar(
-        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+        select(Bill)
+        .where(Bill.id == bill_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
@@ -847,7 +856,7 @@ def _validate_review_preconditions(
             ClaimSubmission.bill_id == bill_id,
         )
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if sub is None:
         raise AppError(
@@ -1011,7 +1020,10 @@ def close_claim_request(
     expected_version: int | None = None,
 ) -> dict:
     bill = db.scalar(
-        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+        select(Bill)
+        .where(Bill.id == bill_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
@@ -1044,7 +1056,7 @@ def close_claim_request(
         select(ClaimRequest)
         .where(ClaimRequest.bill_id == bill_id, ClaimRequest.status == "OPEN")
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if cr is None:
         raise AppError(

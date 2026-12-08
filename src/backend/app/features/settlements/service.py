@@ -153,9 +153,11 @@ def _select_candidate_obligations(
         stmt = stmt.where(ObligationLedger.id.in_(obligation_ids))
 
     if lock:
-        stmt = stmt.with_for_update(of=ObligationLedger)
+        stmt = stmt.with_for_update(of=ObligationLedger).execution_options(
+            populate_existing=True
+        )
 
-    return list(db.scalars(stmt).populate_existing().all()), can_issue_role
+    return list(db.scalars(stmt).all()), can_issue_role
 
 
 def _serialize_transfer_item(t: TransferItem, users_map: dict[str, User]) -> TransferItemOut:
@@ -968,13 +970,13 @@ def _lock_batch_then_transfer(
         select(SettlementBatch)
         .where(SettlementBatch.id == batch_id)
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     transfer = db.scalar(
         select(TransferItem)
         .where(TransferItem.id == transfer_id)
         .with_for_update()
-        .populate_existing()
+        .execution_options(populate_existing=True)
     )
     if transfer is None or batch is None:
         raise AppError(
