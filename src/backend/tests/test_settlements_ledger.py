@@ -492,7 +492,7 @@ def test_concurrent_cancel_vs_issue_settlement_only_one_wins(
 def test_empty_bill_ids_rejected_and_dispute_requires_reason_and_auth_before_version(
     client: TestClient, db_session: Session
 ) -> None:
-    an, an_tok = create_verified_user(db_session, email="an.eb@example.com", display_name="An")
+    _an, an_tok = create_verified_user(db_session, email="an.eb@example.com", display_name="An")
     binh, binh_tok = create_verified_user(db_session, email="binh.eb@example.com", display_name="Bình")
     _stranger, stranger_tok = create_verified_user(
         db_session, email="stranger.eb@example.com", display_name="Stranger"
