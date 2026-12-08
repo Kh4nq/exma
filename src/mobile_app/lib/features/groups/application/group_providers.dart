@@ -6,6 +6,7 @@ import '../../bills/application/bill_providers.dart';
 import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
+import '../../notifications/application/notification_controller.dart';
 import '../data/mock_group_repository.dart';
 import '../data/remote_group_repository.dart';
 import '../domain/group_models.dart';
@@ -53,6 +54,15 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
 
   if (maybeBillRepo is MockBillRepository) {
     final billRepo = maybeBillRepo;
+    if (ref.read(demoModeProvider) &&
+        session.userId != null &&
+        session.userId!.isNotEmpty) {
+      billRepo.ownerId = session.userId!;
+      if (session.displayName != null &&
+          session.displayName!.trim().isNotEmpty) {
+        billRepo.knownUserNames[session.userId!] = session.displayName!.trim();
+      }
+    }
     for (final g in repo.currentGroups) {
       billRepo.knownGroupNames[g.id] = g.name;
       for (final m in g.members) {
@@ -62,6 +72,7 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
       }
     }
     billRepo.resolveGroupMemberIds ??= repo.peekGroupMemberIds;
+    billRepo.hasPendingClaimSubmissions ??= repo.hasPendingSubmissionsForBill;
     repo.onGroupChanged = (g) {
       billRepo.knownGroupNames[g.id] = g.name;
       for (final m in g.members) {
@@ -83,19 +94,35 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
   }
 
   ref.listen<SessionState>(billSessionProvider, (_, next) {
-    if (next.userId != null) {
+    BillRepository? currentBillRepo;
+    try {
+      currentBillRepo = ref.read(billRepositoryProvider);
+    } catch (_) {
+      currentBillRepo = null;
+    }
+    final activeMockBillRepo = currentBillRepo is MockBillRepository
+        ? currentBillRepo
+        : (maybeBillRepo is MockBillRepository ? maybeBillRepo : null);
+    if (next.userId != null && next.userId!.isNotEmpty) {
       repo.currentUserId = next.userId!;
-      if (ref.read(demoModeProvider) && maybeBillRepo is MockBillRepository) {
-        maybeBillRepo.ownerId = next.userId!;
+      if (ref.read(demoModeProvider) && activeMockBillRepo != null) {
+        activeMockBillRepo.ownerId = next.userId!;
       }
     }
-    if (next.displayName != null && next.displayName!.isNotEmpty) {
-      repo.currentDisplayName = next.displayName!;
-      if (next.userId != null && maybeBillRepo is MockBillRepository) {
-        maybeBillRepo.knownUserNames[next.userId!] = next.displayName!;
+    if (next.displayName != null && next.displayName!.trim().isNotEmpty) {
+      repo.currentDisplayName = next.displayName!.trim();
+      if (next.userId != null &&
+          next.userId!.isNotEmpty &&
+          activeMockBillRepo != null) {
+        activeMockBillRepo.knownUserNames[next.userId!] =
+            next.displayName!.trim();
       }
     }
   });
+  if (ref.read(demoModeProvider)) {
+    repo.onNotification =
+        ref.read(mockNotificationSingletonProvider).pushNotification;
+  }
   return repo;
 });
 
@@ -203,6 +230,53 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
   final billRepo = ref.watch(billRepositoryProvider);
   final groupRepo = ref.watch(groupRepositoryProvider);
 
+  Future<MemberClaimViewData?> tryDirectLookup() async {
+    try {
+      final directCr = await groupRepo.getClaimRequestById(requestId);
+      if (directCr == null) return null;
+      final detail = await billRepo.getBillDetail(directCr.billId);
+      if (detail.isFromStaleCache) {
+        throw const ApiError(
+          code: 'OFFLINE',
+          message:
+              'Đang ngoại tuyến — cần kết nối mạng để tải và gửi phần chọn món.',
+        );
+      }
+      GroupDetailDto? group;
+      if (detail.data.groupId != null) {
+        try {
+          group = (await groupRepo.getGroup(detail.data.groupId!)).data;
+        } catch (_) {}
+      }
+      return MemberClaimViewData(
+        bill: detail.data,
+        group: group,
+        claimRequest: directCr,
+      );
+    } on ApiError catch (e) {
+      if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+        throw const ApiError(
+          code: 'OFFLINE',
+          message:
+              'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+        );
+      }
+      if (e.statusCode == 404 || e.code == 'NOT_FOUND') {
+        return null;
+      }
+      rethrow;
+    } on SocketException {
+      throw const ApiError(
+        code: 'OFFLINE',
+        message:
+            'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+      );
+    }
+  }
+
+  final directHit = await tryDirectLookup();
+  if (directHit != null) return directHit;
+
   final listEnv = await billRepo.listBills(
     const BillFilterQuery(view: 'VAULT', scope: 'GROUP', limit: 100),
   );
@@ -217,10 +291,13 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
   // Prioritize DRAFT bills currently collecting claims, then any other GROUP bills.
   final candidates = [
     ...listEnv.data.where(
-      (b) => b.status == BillStatus.draft && b.claimStatus == 'COLLECTING',
+      (b) =>
+          b.status == BillStatus.draft &&
+          b.claimStatus == BillClaimStatus.collecting,
     ),
     ...listEnv.data.where(
-      (b) => !(b.status == BillStatus.draft && b.claimStatus == 'COLLECTING'),
+      (b) => !(b.status == BillStatus.draft &&
+          b.claimStatus == BillClaimStatus.collecting),
     ),
   ];
 

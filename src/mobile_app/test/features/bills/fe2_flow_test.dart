@@ -292,9 +292,9 @@ void main() {
     expect(find.text('Bữa tối nhà mình'), findsOneWidget);
     await tap(t, find.byTooltip('Bộ lọc'));
     await t.enterText(
-        find.widgetWithText(TextField, 'Từ ngày (YYYY-MM-DD)'), '2026-11-07');
+        find.widgetWithText(TextField, 'Từ ngày'), '2026-11-07');
     await t.enterText(
-        find.widgetWithText(TextField, 'Đến ngày (YYYY-MM-DD)'), '2026-11-07');
+        find.widgetWithText(TextField, 'Đến ngày'), '2026-11-07');
     await tap(t, find.text('Nhóm').last);
     await tap(t, find.text('Nhà chung').last);
     await tap(t, find.text('Người hưởng'));
@@ -358,9 +358,9 @@ void main() {
     final c = await start(t, location: '/bills');
     await tap(t, find.byTooltip('Bộ lọc'));
     await t.enterText(
-        find.widgetWithText(TextField, 'Từ ngày (YYYY-MM-DD)'), '2026-12-01');
+        find.widgetWithText(TextField, 'Từ ngày'), '2026-12-01');
     await t.enterText(
-        find.widgetWithText(TextField, 'Đến ngày (YYYY-MM-DD)'), '2026-11-01');
+        find.widgetWithText(TextField, 'Đến ngày'), '2026-11-01');
     await tap(t, find.text('Áp dụng'));
     expect(find.text('Kiểm tra khoảng ngày'), findsOneWidget);
     expect(c.read(billFilterProvider).fromDate, isNull);

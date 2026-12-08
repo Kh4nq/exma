@@ -44,15 +44,15 @@ class TransferReportPaidRequest(BaseModel):
 
 class TransferDisputeRequest(BaseModel):
     expected_version: int = Field(..., ge=1)
-    reason: str | None = Field(default=None, max_length=500)
+    reason: str = Field(..., min_length=1, max_length=500)
 
     @field_validator("reason")
     @classmethod
-    def strip_reason(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
+    def strip_reason(cls, v: str) -> str:
         s = v.strip()
-        return s if s else None
+        if not s:
+            raise ValueError("Lý do cần đối chiếu không được để trống.")
+        return s
 
 
 class TransferConfirmRequest(BaseModel):

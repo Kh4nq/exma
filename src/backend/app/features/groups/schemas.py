@@ -89,6 +89,8 @@ class InvitationOut(BaseModel):
     inviter_id: str
     inviter_name: str
     invitee_user_id: str
+    invitee_email: str | None = None
+    invitee_display_name: str | None = None
     status: str
     created_at: str
     responded_at: str | None

@@ -95,6 +95,40 @@ class RemoteBillRepository implements BillRepository {
         fetchedAt: response.serverTime,
         isFromStaleCache: false,
       );
+    } on ApiError catch (e) {
+      if (_canUseCache && (e.statusCode == 403 || e.statusCode == 404)) {
+        try {
+          await _cacheStore!.delete(
+            userId: _userId!,
+            entityType: 'BILL_LIST',
+            entityId: cacheKey,
+          );
+        } catch (_) {}
+      }
+      if (_canUseCache && _isOfflineError(e)) {
+        try {
+          final cached = await _cacheStore!.get(
+            userId: _userId!,
+            entityType: 'BILL_LIST',
+            entityId: cacheKey,
+          );
+          if (cached != null) {
+            final payload = cached['payload'] as Map<String, dynamic>;
+            final rawItems = payload['items'] as List;
+            return DataEnvelope(
+              data: rawItems
+                  .map((i) =>
+                      BillSummaryDto.fromJson(i as Map<String, dynamic>))
+                  .toList(),
+              fetchedAt: cached['fetched_at'] as DateTime?,
+              isFromStaleCache: true,
+            );
+          }
+        } catch (_) {
+          // Fall through and rethrow original network error.
+        }
+      }
+      rethrow;
     } catch (e) {
       if (_canUseCache && _isOfflineError(e)) {
         try {
@@ -134,6 +168,34 @@ class RemoteBillRepository implements BillRepository {
         fetchedAt: response.serverTime,
         isFromStaleCache: false,
       );
+    } on ApiError catch (e) {
+      if (_canUseCache && (e.statusCode == 403 || e.statusCode == 404)) {
+        try {
+          await _cacheStore!.delete(
+            userId: _userId!,
+            entityType: 'BILL',
+            entityId: billId,
+          );
+        } catch (_) {}
+      }
+      if (_canUseCache && _isOfflineError(e)) {
+        try {
+          final cached = await _cacheStore!.get(
+            userId: _userId!,
+            entityType: 'BILL',
+            entityId: billId,
+          );
+          if (cached != null) {
+            final payload = cached['payload'] as Map<String, dynamic>;
+            return DataEnvelope(
+              data: BillDetailDto.fromJson(payload),
+              fetchedAt: cached['fetched_at'] as DateTime?,
+              isFromStaleCache: true,
+            );
+          }
+        } catch (_) {}
+      }
+      rethrow;
     } catch (e) {
       if (_canUseCache && _isOfflineError(e)) {
         try {

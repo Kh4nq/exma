@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, Depends, Header, Query, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.envelope import ok_response
+from app.core.envelope import AppError, ok_response
 from app.core.idempotency import check_idempotency, save_idempotency_record
 from app.database import get_db
 from app.features.auth.deps import get_current_user
@@ -23,9 +24,21 @@ from app.features.notifications.service import (
     dispatch_fcm_post_commit,
     persist_notifications,
 )
-from app.models import User
+from app.models import Bill, User
 
 bills_router = APIRouter(prefix="/bills", tags=["Bills"])
+
+
+def _authorize_bill_owner(db: Session, bill_id: str, user_id: str) -> None:
+    owner_id = db.scalar(select(Bill.owner_id).where(Bill.id == bill_id))
+    if owner_id is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
+    if owner_id != user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ chủ hóa đơn mới có quyền thực hiện thao tác này.",
+        )
 
 
 @bills_router.get("")
@@ -128,6 +141,7 @@ def update_draft(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -167,6 +181,7 @@ def confirm_bill(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -221,6 +236,7 @@ def trash_draft(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -260,6 +276,7 @@ def restore_draft(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -314,6 +331,7 @@ def cancel_bill(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached

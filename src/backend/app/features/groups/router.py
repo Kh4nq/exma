@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Depends, Header, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError, ok_response
@@ -26,13 +27,107 @@ from app.features.notifications.service import (
     dispatch_fcm_post_commit,
     persist_notifications,
 )
-from app.models import User
+from app.models import (
+    Bill,
+    ClaimRequest,
+    ClaimSubmission,
+    Group,
+    GroupInvitation,
+    GroupMember,
+    User,
+)
 
 groups_router = APIRouter(prefix="/groups", tags=["Groups"])
 invitations_router = APIRouter(prefix="/invitations", tags=["Invitations"])
 claims_router = APIRouter(prefix="/bills", tags=["Claims"])
 claim_requests_router = APIRouter(prefix="/claim-requests", tags=["Claims"])
 claim_proposals_router = APIRouter(prefix="/claim-proposals", tags=["Claims"])
+
+
+def _authorize_group_owner(db: Session, group_id: str, user_id: str) -> None:
+    owner_id = db.scalar(select(Group.owner_id).where(Group.id == group_id))
+    if owner_id is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
+    if owner_id != user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ chủ nhóm mới có quyền thực hiện thao tác này.",
+        )
+
+
+def _authorize_invitee(db: Session, invitation_id: str, user_id: str) -> None:
+    invitee_id = db.scalar(
+        select(GroupInvitation.invitee_user_id).where(
+            GroupInvitation.id == invitation_id
+        )
+    )
+    if invitee_id is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy lời mời.")
+    if invitee_id != user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không phải người nhận lời mời này.",
+        )
+
+
+def _authorize_bill_owner(db: Session, bill_id: str, user_id: str) -> None:
+    owner_id = db.scalar(select(Bill.owner_id).where(Bill.id == bill_id))
+    if owner_id is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
+    if owner_id != user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ chủ hóa đơn mới có quyền thực hiện thao tác này.",
+        )
+
+
+def _authorize_group_member_for_bill(db: Session, bill_id: str, user_id: str) -> None:
+    group_id = db.scalar(select(Bill.group_id).where(Bill.id == bill_id))
+    if group_id is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
+    is_member = db.scalar(
+        select(GroupMember.id).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == user_id,
+        )
+    )
+    if is_member is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ thành viên của nhóm mới có thể gửi đề nghị khai phần.",
+        )
+
+
+def _authorize_claim_request_member(
+    db: Session, claim_request_id: str, user_id: str
+) -> None:
+    bill_id = db.scalar(
+        select(ClaimRequest.bill_id).where(ClaimRequest.id == claim_request_id)
+    )
+    if bill_id is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy yêu cầu khai phần.",
+        )
+    _authorize_group_member_for_bill(db, bill_id, user_id)
+
+
+def _authorize_proposal_owner(db: Session, proposal_id: str, user_id: str) -> None:
+    bill_id = db.scalar(
+        select(ClaimSubmission.bill_id).where(ClaimSubmission.id == proposal_id)
+    )
+    if bill_id is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy đề nghị khai phần.",
+        )
+    _authorize_bill_owner(db, bill_id, user_id)
 
 
 @groups_router.post("", status_code=201)
@@ -105,6 +200,7 @@ def update_group(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_group_owner(db, group_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -144,6 +240,7 @@ def invite_member(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_group_owner(db, group_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -208,6 +305,7 @@ def respond_invitation(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_invitee(db, invitation_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -245,6 +343,7 @@ def accept_invitation(
         request=request,
         idempotency_key=idempotency_key,
         payload=None,
+        authorize=lambda: _authorize_invitee(db, invitation_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -279,6 +378,7 @@ def decline_invitation(
         request=request,
         idempotency_key=idempotency_key,
         payload=None,
+        authorize=lambda: _authorize_invitee(db, invitation_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -321,6 +421,7 @@ def open_claim_request(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -385,6 +486,7 @@ def submit_claim(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_group_member_for_bill(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -443,6 +545,7 @@ def approve_submission(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -503,6 +606,7 @@ def reject_submission(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -567,6 +671,7 @@ def close_claim_request(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
     )
     if cached is not None:
         return cached
@@ -590,6 +695,21 @@ def close_claim_request(
     return resp
 
 
+@claim_requests_router.get("/{claim_request_id}")
+def get_claim_request(
+    claim_request_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = service.get_claim_request_detail(
+        db,
+        claim_request_id=claim_request_id,
+        current_user_id=current_user.id,
+    )
+    return ok_response(data, request)
+
+
 @claim_requests_router.post("/{claim_request_id}/proposals", status_code=201)
 def submit_claim_by_request_id(
     claim_request_id: str,
@@ -606,6 +726,9 @@ def submit_claim_by_request_id(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_claim_request_member(
+            db, claim_request_id, current_user.id
+        ),
     )
     if cached is not None:
         return cached
@@ -665,6 +788,7 @@ def review_proposal(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_proposal_owner(db, proposal_id, current_user.id),
     )
     if cached is not None:
         return cached

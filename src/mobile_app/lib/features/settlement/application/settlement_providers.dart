@@ -9,6 +9,7 @@ import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../groups/application/group_providers.dart';
+import '../../notifications/application/notification_controller.dart';
 import '../data/mock_settlement_repository.dart';
 import '../data/remote_settlement_repository.dart';
 import '../domain/settlement_models.dart';
@@ -78,6 +79,8 @@ final qrImagePickerProvider = Provider<QrImagePicker>(
   (ref) => const GalleryQrImagePicker(),
 );
 
+final _mockSettlementLedgerRevisionProvider = StateProvider<int>((ref) => 0);
+
 final Provider<MockSettlementRepository> _mockSettlementSingletonProvider =
     Provider<MockSettlementRepository>((ref) {
   final session = ref.read(billSessionProvider);
@@ -117,12 +120,10 @@ final Provider<MockSettlementRepository> _mockSettlementSingletonProvider =
     void billListener(BillDetail bill) {
       if (bill.status == BillStatus.confirmed) {
         repo.syncConfirmedBill(bill);
-        ref.invalidate(myPersonalDebtsProvider);
-        ref.invalidate(debtsSummaryProvider);
+        ref.read(_mockSettlementLedgerRevisionProvider.notifier).state++;
       } else if (bill.status == BillStatus.cancelled) {
         repo.syncCancelledBill(bill.id);
-        ref.invalidate(myPersonalDebtsProvider);
-        ref.invalidate(debtsSummaryProvider);
+        ref.read(_mockSettlementLedgerRevisionProvider.notifier).state++;
       }
     }
 
@@ -154,6 +155,10 @@ final Provider<MockSettlementRepository> _mockSettlementSingletonProvider =
       repo.registerUserDisplayName(next.userId!, next.displayName!);
     }
   });
+  if (ref.read(demoModeProvider)) {
+    repo.onNotification =
+        ref.read(mockNotificationSingletonProvider).pushNotification;
+  }
   return repo;
 });
 
@@ -218,6 +223,7 @@ typedef DebtsQueryArgs = ({
 
 final debtsSummaryProvider = FutureProvider.autoDispose
     .family<DataEnvelope<DebtsSummaryDto>, DebtsQueryArgs>((ref, args) async {
+  ref.watch(_mockSettlementLedgerRevisionProvider);
   return ref.watch(settlementRepositoryProvider).getDebtsSummary(
         scope: args.scope,
         groupId: args.groupId,
@@ -227,6 +233,7 @@ final debtsSummaryProvider = FutureProvider.autoDispose
 
 final myPersonalDebtsProvider =
     FutureProvider.autoDispose<DataEnvelope<DebtsSummaryDto>>((ref) async {
+  ref.watch(_mockSettlementLedgerRevisionProvider);
   final session = ref.watch(billSessionProvider);
   final demo = ref.watch(demoModeProvider);
   if (!demo && session.mode != AppMode.authenticated) {

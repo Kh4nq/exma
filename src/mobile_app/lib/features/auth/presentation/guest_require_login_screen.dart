@@ -31,20 +31,41 @@ class GuestRequireLoginScreen extends StatelessWidget {
                           child: InkWell(
                             borderRadius: BorderRadius.circular(999),
                             onTap: () => popOrGo(context, '/guest-home'),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: ExmaColors.pastel,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: ExmaColors.calloutBorder,
-                                ),
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                right: 6,
+                                top: 2,
+                                bottom: 2,
                               ),
-                              child: const Icon(
-                                Icons.arrow_back_rounded,
-                                size: 20,
-                                color: ExmaColors.olive,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: ExmaColors.pastel,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: ExmaColors.calloutBorder,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.arrow_back_rounded,
+                                      size: 20,
+                                      color: ExmaColors.olive,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Text(
+                                    'Quay lại',
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: ExmaColors.olive,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -68,11 +89,13 @@ class GuestRequireLoginScreen extends StatelessWidget {
                               child: const Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  ExmaBadgeIcon(
-                                    Icons.lock_person_outlined,
-                                    size: 52,
+                                  Center(
+                                    child: ExmaGhostMascot(
+                                      key: Key('guest-require-login-mascot'),
+                                      size: 80,
+                                    ),
                                   ),
-                                  SizedBox(height: 16),
+                                  SizedBox(height: 12),
                                   Text(
                                     'Tính năng này cần tài khoản',
                                     style: TextStyle(

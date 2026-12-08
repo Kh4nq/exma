@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/env.dart';
 import '../session/session_state.dart';
+import '../storage/storage_providers.dart';
 import 'api_client.dart';
 import 'dio_api_client.dart';
 
@@ -28,6 +29,16 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     dio: dio,
     tokenStore: tokenStore,
     config: config,
-    onUnauthorized: () => ref.read(sessionProvider.notifier).logout(),
+    onUnauthorized: () async {
+      final prevUserId = ref.read(sessionProvider).userId;
+      await ref.read(sessionProvider.notifier).expireSession();
+      if (prevUserId != null && prevUserId.isNotEmpty) {
+        try {
+          await ref.read(accountReadCacheProvider).clearForUser(prevUserId);
+        } catch (_) {
+          // Non-fatal if SQLite cache is unavailable in tests.
+        }
+      }
+    },
   );
 });

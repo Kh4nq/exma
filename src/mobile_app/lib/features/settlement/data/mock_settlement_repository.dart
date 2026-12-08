@@ -80,7 +80,18 @@ class MockSettlementRepository
     String? activeBatchId,
     String? pendingTransferId,
   })? onBillLedgerSynced;
+  void Function({
+    required String userId,
+    required String eventType,
+    required String resourceType,
+    required String resourceId,
+    required String title,
+    required String body,
+  })? onNotification;
   int _seq = 1;
+
+  static String _vnd(int amount) =>
+      '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.')} đ';
 
   MockSettlementRepository({
     this.currentUserId = BillFixtures.an,
@@ -202,7 +213,9 @@ class MockSettlementRepository
     for (final batch in _batches.values) {
       if (batch.status != 'ISSUED') continue;
       for (final tr in batch.transfers) {
-        if (tr.status != 'PENDING_CONFIRMATION') continue;
+        if (tr.status != 'PENDING_CONFIRMATION' && tr.status != 'DISPUTED') {
+          continue;
+        }
         final alloc = _transferAllocations[tr.id] ?? const {};
         if (alloc.keys.any(billObligationIds.contains)) {
           return tr.id;
@@ -545,6 +558,13 @@ class MockSettlementRepository
         message: 'Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.',
       );
     }
+    if (billIds != null && billIds.isEmpty) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'INVALID_STATE_TRANSITION',
+        message: 'Không có khoản nợ mở nào để phát hành đợt tất toán.',
+      );
+    }
     final snapIds = sourceSnapshots?.map((s) => s.obligationId).toList();
     final rows = _selectCandidates(
       scope: scope,
@@ -559,6 +579,22 @@ class MockSettlementRepository
         code: 'SOURCE_ALREADY_RESERVED',
         message: 'Nguồn nghĩa vụ không còn mở hoặc đã được giữ chỗ.',
       );
+    }
+    if (sourceSnapshots != null && sourceSnapshots.isNotEmpty) {
+      final snapVersions = {
+        for (final s in sourceSnapshots) s.obligationId: s.version,
+      };
+      for (final r in rows) {
+        final expectedV = snapVersions[r.id];
+        if (expectedV != null && r.version != expectedV) {
+          throw ApiError(
+            statusCode: 409,
+            code: 'VERSION_CONFLICT',
+            message: 'Phiên bản nguồn nợ đã thay đổi. Vui lòng xem trước lại.',
+            details: {'obligation_id': r.id, 'current_version': r.version},
+          );
+        }
+      }
     }
 
     final (proposed, allocs, netted, _) = _computePlan(rows);
@@ -640,6 +676,18 @@ class MockSettlementRepository
       _idempotentReplays[replayKey] = batch;
     }
     _notifyAffectedBills(rows.map((r) => r.billId));
+    for (final tr in transferItems) {
+      if (tr.fromUserId != currentUserId) {
+        onNotification?.call(
+          userId: tr.fromUserId,
+          eventType: 'SETTLEMENT_ISSUED',
+          resourceType: 'TRANSFER',
+          resourceId: tr.id,
+          title: 'Bạn có khoản cần chuyển cho ${tr.toDisplayName}',
+          body: 'Số tiền ${_vnd(tr.amountVnd)}',
+        );
+      }
+    }
     return batch;
   }
 
@@ -797,6 +845,16 @@ class MockSettlementRepository
       _idempotentReplays['report:$transferId:$idempotencyKey'] = nextBatch;
     }
     _notifyAffectedBills(_billIdsForTransfer(t.id));
+    if (t.toUserId != currentUserId) {
+      onNotification?.call(
+        userId: t.toUserId,
+        eventType: 'TRANSFER_REPORTED',
+        resourceType: 'TRANSFER',
+        resourceId: t.id,
+        title: '${t.fromDisplayName} đã báo chuyển khoản',
+        body: 'Vui lòng kiểm tra và xác nhận ${_vnd(t.amountVnd)}',
+      );
+    }
     return nextBatch;
   }
 
@@ -870,6 +928,16 @@ class MockSettlementRepository
       _idempotentReplays['dispute:$transferId:$idempotencyKey'] = nextBatch;
     }
     _notifyAffectedBills(_billIdsForTransfer(t.id));
+    if (t.fromUserId != currentUserId) {
+      onNotification?.call(
+        userId: t.fromUserId,
+        eventType: 'TRANSFER_DISPUTED',
+        resourceType: 'TRANSFER',
+        resourceId: t.id,
+        title: '${t.toDisplayName} cần đối soát lại khoản chuyển',
+        body: 'Khoản ${_vnd(t.amountVnd)} đang được khiếu nại',
+      );
+    }
     return nextBatch;
   }
 
@@ -993,6 +1061,16 @@ class MockSettlementRepository
       _idempotentReplays['confirm:$transferId:$idempotencyKey'] = nextBatch;
     }
     _notifyAffectedBills(affectedBillIds);
+    if (t.fromUserId != currentUserId) {
+      onNotification?.call(
+        userId: t.fromUserId,
+        eventType: 'TRANSFER_CONFIRMED',
+        resourceType: 'TRANSFER',
+        resourceId: t.id,
+        title: '${t.toDisplayName} đã xác nhận nhận tiền',
+        body: 'Khoản ${_vnd(t.amountVnd)} đã hoàn tất',
+      );
+    }
     return nextBatch;
   }
 
@@ -1050,7 +1128,10 @@ class MockSettlementRepository
   }
 
   @override
-  Future<PaymentProfileDto> uploadMyQrImage({required String filePath}) async {
+  Future<PaymentProfileDto> uploadMyQrImage({
+    required String filePath,
+    String? idempotencyKey,
+  }) async {
     _qrBytesByUser[currentUserId] = kSampleQrPngBytes;
     final prev = _profiles[currentUserId];
     final next = PaymentProfileDto(
@@ -1070,7 +1151,7 @@ class MockSettlementRepository
   }
 
   @override
-  Future<PaymentProfileDto> deleteMyQrImage() async {
+  Future<PaymentProfileDto> deleteMyQrImage({String? idempotencyKey}) async {
     _qrBytesByUser.remove(currentUserId);
     final prev = _profiles[currentUserId];
     final next = PaymentProfileDto(

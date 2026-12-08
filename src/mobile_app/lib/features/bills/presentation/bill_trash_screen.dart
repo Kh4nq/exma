@@ -150,8 +150,16 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
         _recoverVersionConflict(billId);
         return;
       }
+      final retryable = e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+          e.code == 'NETWORK_ERROR' ||
+          e.code == 'OFFLINE' ||
+          (e.statusCode != null && e.statusCode! >= 500);
+      if (!retryable) {
+        _clearPending();
+      }
       setState(() {
         _busyBillId = null;
+        if (!retryable) _uncertain = null;
         _error = friendlyBillApiError(e);
       });
     } catch (_) {
@@ -200,6 +208,13 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     _pendingVersion = null;
   }
 
+  void _dismissUncertain() {
+    setState(() {
+      _uncertain = null;
+      _error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = ref.watch(billTrashListProvider);
@@ -210,12 +225,24 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
         canPop: false,
         child: BillPage(
           title: 'Chưa rõ kết quả khôi phục',
-          bottom: FilledButton(
-            key: const Key('trash-check-status'),
-            onPressed: _busyBillId != null ? null : _reconcileRestore,
-            child: Text(
-              _busyBillId != null ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái',
-            ),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                key: const Key('trash-check-status'),
+                onPressed: _busyBillId != null ? null : _reconcileRestore,
+                child: Text(
+                  _busyBillId != null ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái',
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('trash-dismiss-uncertain'),
+                onPressed: _busyBillId != null ? null : _dismissUncertain,
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
           children: [
             ExmaCalloutCard(
@@ -306,9 +333,11 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
               if (bills.isEmpty) {
                 return const [
                   Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text(
-                      'Thùng rác trống. Các bản nháp đã bỏ sẽ hiển thị tại đây.',
+                    padding: EdgeInsets.only(top: 16),
+                    child: ExmaEmptyState(
+                      mascotSize: 68,
+                      title:
+                          'Thùng rác trống. Các bản nháp đã bỏ sẽ hiển thị tại đây.',
                     ),
                   ),
                 ];

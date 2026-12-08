@@ -6,7 +6,10 @@ import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
 import '../../../core/storage/local_bill_image_store.dart';
 import '../../../core/storage/storage_providers.dart';
+import '../../groups/application/group_providers.dart';
+import '../../groups/domain/group_models.dart';
 import '../../ocr/application/ocr_review_controller.dart';
+import '../../ocr/data/receipt_image_memory_store.dart';
 import '../domain/bill_repository.dart';
 import '../presentation/bill_widgets.dart';
 import 'bill_providers.dart';
@@ -19,6 +22,7 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
     ref.read(billParticipantsProvider),
     ref.read(billGroupsProvider),
     imageStore: ref.watch(localBillImageStoreProvider),
+    loadClaims: (billId) => ref.read(groupRepositoryProvider).getBillClaims(billId),
   );
   ref.listen<List<BillParticipant>>(
     billParticipantsProvider,
@@ -40,6 +44,7 @@ class BillEditorController extends ChangeNotifier {
   final BillRepository repository;
   final SessionState session;
   final LocalBillImageStore? imageStore;
+  final Future<ClaimRequestDto?> Function(String billId)? loadClaims;
   List<BillParticipant> participants;
   List<BillGroup> groups;
 
@@ -49,6 +54,7 @@ class BillEditorController extends ChangeNotifier {
     List<BillParticipant> initialParticipants,
     List<BillGroup> initialGroups, {
     this.imageStore,
+    this.loadClaims,
   })  : participants = List.of(initialParticipants),
         groups = List.of(initialGroups);
 
@@ -67,6 +73,8 @@ class BillEditorController extends ChangeNotifier {
   BillDetail? saved, confirmed;
   int step = 0;
   bool busy = false, loading = false, disposed = false, loadFailed = false;
+  bool hasVersionConflict = false;
+  bool _hasPendingClaimSubmissions = false;
   String? error;
   NetworkUncertainException? uncertain;
   String? saveKey, confirmKey;
@@ -84,11 +92,13 @@ class BillEditorController extends ChangeNotifier {
       uncertain != null ||
       (saved != null && saved!.status != BillStatus.draft);
 
-  /// Applies optional query parameters (`/bills/new?scope=GROUP&groupId=...`)
+  /// Applies optional query parameters (`/bills/new?scope=...&groupId=...&participantId=...`)
   /// once when creating a new bill without firing synchronous build notifications.
   void applyInitialQuery({
     String? initialScope,
     String? initialGroupId,
+    String? initialParticipantId,
+    String? initialParticipantName,
     bool notify = false,
   }) {
     if (saved != null || loading) return;
@@ -107,6 +117,15 @@ class BillEditorController extends ChangeNotifier {
     } else if (normalizedScope == 'DIRECT' || normalizedScope == 'PERSONAL') {
       scope = normalizedScope!;
       groupId = null;
+      final pid = initialParticipantId?.trim();
+      if (normalizedScope == 'DIRECT' && pid != null && pid.isNotEmpty) {
+        final pname = initialParticipantName?.trim();
+        final resolvedName =
+            (pname != null && pname.isNotEmpty) ? pname : 'Bạn bè';
+        if (!participants.any((p) => p.id == pid)) {
+          participants = [...participants, BillParticipant(pid, resolvedName)];
+        }
+      }
       if (notify) notifyListeners();
     }
   }
@@ -130,6 +149,7 @@ class BillEditorController extends ChangeNotifier {
   }
 
   void updateGroups(List<BillGroup> next) {
+    final previousGroupId = groupId;
     groups = List.of(next);
     if (scope == 'GROUP' && next.isNotEmpty) {
       if (_preferredGroupId != null &&
@@ -138,6 +158,18 @@ class BillEditorController extends ChangeNotifier {
       } else if (groupId == null ||
           (saved == null && !next.any((g) => g.id == groupId))) {
         groupId = next.first.id;
+      }
+    }
+    if (scope == 'GROUP' && previousGroupId != groupId) {
+      final allowed = allowedParticipants.map((p) => p.id).toSet();
+      if (allowed.isNotEmpty) {
+        items = [
+          for (final item in items)
+            _withIds(
+              item,
+              item.beneficiaryIds.where(allowed.contains).toList(),
+            ),
+        ];
       }
     }
     notifyListeners();
@@ -211,12 +243,41 @@ class BillEditorController extends ChangeNotifier {
     return false;
   }
 
-  /// True when an existing GROUP draft still has `claimStatus == collecting`
-  /// and item content has not changed (so `confirmBill` would reject with `409`).
-  bool get hasBlockingOpenClaims =>
+  bool get _allocationsChangedFromSaved {
+    final old = saved;
+    if (old == null || old.items.length != items.length) return true;
+    for (var k = 0; k < items.length; k++) {
+      final prevIds =
+          old.items[k].allocations.map((a) => a.beneficiaryId).toSet();
+      final curIds = items[k].beneficiaryIds.toSet();
+      if (prevIds.length != curIds.length || !prevIds.containsAll(curIds)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool get hasUnsavedChanges =>
+      saved == null ||
+      title.trim() != saved!.title.trim() ||
+      merchantName.trim() != (saved!.merchantName?.trim() ?? '') ||
+      purchaseDate != saved!.purchaseDate ||
+      _contentChangedFromSaved ||
+      _allocationsChangedFromSaved;
+
+  bool get hasPendingClaimSubmissions =>
       saved != null &&
-      saved!.claimStatus == BillClaimStatus.collecting &&
+      _hasPendingClaimSubmissions &&
       !_contentChangedFromSaved;
+
+  /// True when an existing GROUP draft still has `claimStatus == collecting`
+  /// or pending member claim proposals, and item content has not changed
+  /// (so `confirmBill` would reject with `409`).
+  bool get hasBlockingOpenClaims =>
+      (saved != null &&
+          saved!.claimStatus == BillClaimStatus.collecting &&
+          !_contentChangedFromSaved) ||
+      hasPendingClaimSubmissions;
 
   bool get canConfirm {
     try {
@@ -362,16 +423,30 @@ class BillEditorController extends ChangeNotifier {
   Future<void> _persistPendingImage() async {
     final billId = saved?.id;
     final path = pendingImagePath;
-    if (billId == null ||
-        path == null ||
-        path.isEmpty ||
-        imageStore == null ||
-        kIsWeb) return;
+    if (billId == null || path == null || path.isEmpty) return;
+    final hasMemoryBytes = ReceiptImageMemoryStore.getBytes(path) != null;
+    if (kIsWeb || (imageStore == null && hasMemoryBytes)) {
+      ReceiptImageMemoryStore.attachToBill(
+        session.scopeNamespace,
+        billId,
+        path,
+      );
+      attachedImagePath = path;
+      pendingImagePath = null;
+      imageError = null;
+      return;
+    }
+    if (imageStore == null) return;
     try {
       await imageStore!.attachImage(
         scopeNamespace: session.scopeNamespace,
         billId: billId,
         localFilePath: path,
+      );
+      ReceiptImageMemoryStore.attachToBill(
+        session.scopeNamespace,
+        billId,
+        path,
       );
       attachedImagePath = path;
       pendingImagePath = null;
@@ -380,6 +455,9 @@ class BillEditorController extends ChangeNotifier {
       if (!_isUnsupportedPlatformStorageError(e)) {
         imageError =
             'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
+      } else {
+        attachedImagePath = path;
+        pendingImagePath = null;
       }
     }
   }
@@ -392,9 +470,29 @@ class BillEditorController extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshClaimState() async {
+    final bill = saved;
+    if (bill == null ||
+        bill.scope != BillScopeType.group ||
+        bill.status != BillStatus.draft ||
+        loadClaims == null) {
+      _hasPendingClaimSubmissions = false;
+      return;
+    }
+    try {
+      final cr = await loadClaims!(bill.id);
+      _hasPendingClaimSubmissions =
+          cr != null && cr.submissions.any((s) => s.status == 'PENDING');
+    } catch (_) {
+      // Keep prior/false state if claims endpoint is temporarily unreachable.
+    }
+  }
+
   Future<void> load(String id) async {
     loading = true;
     loadFailed = false;
+    hasVersionConflict = false;
+    _hasPendingClaimSubmissions = false;
     notifyListeners();
     try {
       final result = await repository.getBillDetail(id);
@@ -414,10 +512,20 @@ class BillEditorController extends ChangeNotifier {
       groupId = b.groupId;
       _preferredGroupId = b.groupId;
       _stashedSharedBeneficiaries = null;
-      if (!kIsWeb && imageStore != null) {
+      if (kIsWeb) {
+        attachedImagePath = ReceiptImageMemoryStore.getBillImagePath(
+          session.scopeNamespace,
+          b.id,
+        );
+        imageError = null;
+      } else if (imageStore != null) {
         try {
           attachedImagePath = await imageStore!.getImagePath(
-              scopeNamespace: session.scopeNamespace, billId: b.id);
+                  scopeNamespace: session.scopeNamespace, billId: b.id) ??
+              ReceiptImageMemoryStore.getBillImagePath(
+                session.scopeNamespace,
+                b.id,
+              );
           imageError = null;
         } catch (e) {
           if (!_isUnsupportedPlatformStorageError(e)) {
@@ -444,6 +552,7 @@ class BillEditorController extends ChangeNotifier {
               beneficiaryIds:
                   i.allocations.map((a) => a.beneficiaryId).toList()))
           .toList();
+      await refreshClaimState();
     } catch (e) {
       loadFailed = true;
       error = 'Không mở được bản nháp. Kiểm tra kết nối hoặc quyền chỉnh sửa.';
@@ -499,19 +608,38 @@ class BillEditorController extends ChangeNotifier {
       return;
     }
     if (confirm && hasBlockingOpenClaims) {
-      error =
-          'Đợt khai phần nhóm đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
+      error = hasPendingClaimSubmissions &&
+              saved?.claimStatus != BillClaimStatus.collecting
+          ? 'Vẫn còn đề nghị khai phần đang chờ duyệt. Vui lòng duyệt hoặc từ chối trước khi chốt hóa đơn.'
+          : 'Đợt khai phần nhóm đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
       notifyListeners();
       return;
     }
     _confirmRequested = confirm;
+    hasVersionConflict = false;
     try {
-      input.validate(ownerId: ownerId, forConfirmation: confirm);
+      input.validate(
+        ownerId: ownerId,
+        forConfirmation: confirm,
+        groupMemberIds: scope == 'GROUP'
+            ? allowedParticipants.map((p) => p.id).toSet()
+            : null,
+      );
       if (confirm && !canConfirm) {
         throw StateError('Kiểm tra dòng hàng và phần chia');
       }
     } catch (_) {
-      error = 'Cần có món hợp lệ và gán đủ người hưởng trước khi chốt';
+      if (title.trim().isEmpty) {
+        error = 'Cần nhập tiêu đề hóa đơn';
+      } else if (!_isValidIsoDate(purchaseDate.trim())) {
+        error = 'Ngày mua phải theo dạng YYYY-MM-DD';
+      } else if (scope == 'GROUP' && (groupId == null || groupId!.isEmpty)) {
+        error = 'Cần chọn nhóm cho hóa đơn nhóm';
+      } else if (confirm && items.isEmpty) {
+        error = 'Hóa đơn phải có ít nhất một món trước khi chốt';
+      } else {
+        error = 'Cần có món hợp lệ và gán đủ người hưởng trước khi chốt';
+      }
       notifyListeners();
       return;
     }
@@ -538,7 +666,8 @@ class BillEditorController extends ChangeNotifier {
       }
     } on NetworkUncertainException catch (e) {
       uncertain = e;
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('BillEditorController.submit failed: $e\n$st');
       if (e is ApiError && e.code == 'IDEMPOTENCY_IN_PROGRESS') {
         uncertain = NetworkUncertainException(
             idempotencyKey: confirmKey ?? saveKey!,
@@ -549,12 +678,31 @@ class BillEditorController extends ChangeNotifier {
                     : '/bills/${saved!.id}',
             message: e.message);
       } else {
+        if (e is ApiError && e.code == 'VERSION_CONFLICT') {
+          hasVersionConflict = true;
+        }
         error = _message(e);
       }
     } finally {
       busy = false;
       notifyListeners();
     }
+  }
+
+  void dismissUncertain() {
+    uncertain = null;
+    error = null;
+    notifyListeners();
+  }
+
+  bool _isRetryableUncertainError(ApiError e) {
+    if (e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+        e.code == 'NETWORK_ERROR' ||
+        e.code == 'OFFLINE') {
+      return true;
+    }
+    final code = e.statusCode;
+    return code != null && code >= 500;
   }
 
   /// GET is authoritative only when online. Retry retains original key/payload/version.
@@ -567,7 +715,10 @@ class BillEditorController extends ChangeNotifier {
       if (confirmKey != null) {
         final fetched = await repository.getBillDetail(saved!.id);
         if (fetched.isFromStaleCache) {
-          throw StateError('Đang ngoại tuyến, chưa thể kiểm tra kết quả');
+          throw const ApiError(
+            code: 'OFFLINE',
+            message: 'Đang ngoại tuyến, chưa thể kiểm tra kết quả',
+          );
         }
         if (fetched.data.status == BillStatus.confirmed) {
           confirmed = fetched.data;
@@ -596,9 +747,11 @@ class BillEditorController extends ChangeNotifier {
         }
       }
       uncertain = null;
+      hasVersionConflict = false;
     } on NetworkUncertainException catch (e) {
       uncertain = e;
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('BillEditorController.checkStatus failed: $e\n$st');
       if (e is ApiError && e.code == 'IDEMPOTENCY_IN_PROGRESS') {
         uncertain = NetworkUncertainException(
             idempotencyKey: confirmKey ?? saveKey!,
@@ -608,8 +761,17 @@ class BillEditorController extends ChangeNotifier {
                     ? '/bills'
                     : '/bills/${saved!.id}',
             message: e.message);
-      } else {
+      } else if (e is ApiError && _isRetryableUncertainError(e)) {
         error = _message(e);
+      } else {
+        uncertain = null;
+        saveKey = null;
+        confirmKey = null;
+        _saveSnapshot = null;
+        if (e is ApiError && e.code == 'VERSION_CONFLICT') {
+          hasVersionConflict = true;
+        }
+        error = e is StateError ? e.message : _message(e);
       }
     } finally {
       busy = false;

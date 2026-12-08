@@ -246,6 +246,13 @@ class BillCancelController extends ChangeNotifier {
         uncertain = null;
         _clearPendingMutation();
       } else {
+        final retryable = e.code == 'NETWORK_ERROR' ||
+            e.code == 'OFFLINE' ||
+            (e.statusCode != null && e.statusCode! >= 500);
+        if (!retryable) {
+          uncertain = null;
+          _clearPendingMutation();
+        }
         error = friendlyBillApiError(
           e,
           fallback: 'Chưa kiểm tra được trạng thái. Vui lòng thử lại.',
@@ -286,6 +293,12 @@ class BillCancelController extends ChangeNotifier {
     _pendingKey = null;
     _pendingVersion = null;
     _pendingReason = null;
+  }
+
+  void dismissUncertain() {
+    uncertain = null;
+    error = null;
+    notifyListeners();
   }
 
   @override

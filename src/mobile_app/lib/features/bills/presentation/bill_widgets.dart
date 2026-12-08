@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../shared/vnd_format.dart';
+import '../../../shared/widgets/exma_illustrations.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 export '../../../shared/vnd_format.dart';
+export '../../../shared/widgets/exma_illustrations.dart';
 
 String scopeLabel(String scope) =>
     {
@@ -83,8 +85,14 @@ String friendlyBillApiError(ApiError error, {String? fallback}) {
     case 'VERSION_CONFLICT':
       return 'Dữ liệu đã được cập nhật từ thiết bị khác. Vui lòng tải lại trước khi thao tác.';
     case 'INVALID_STATE_TRANSITION':
-      if (error.message.toLowerCase().contains('claim')) {
-        return 'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
+      final lower = error.message.toLowerCase();
+      if (lower.contains('claim') ||
+          lower.contains('khai phần') ||
+          lower.contains('đề nghị')) {
+        return error.message.trim().isNotEmpty &&
+                (lower.contains('khai phần') || lower.contains('đề nghị'))
+            ? error.message
+            : 'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
       }
       return 'Trạng thái hóa đơn đã thay đổi, không thể thực hiện thao tác này.';
     case 'FORBIDDEN':
@@ -271,17 +279,26 @@ String? resolveLogicalParentRoute(String path, {required bool isGuest}) {
   }
 }
 
-/// Organic sage/cream wave background painter matching the canonical Figma theme.
+/// Visual backdrop variants matching Figma's layered topographic sage hills
+/// and concentric contour rings (`UI-04`, `UI-40`, `UI-48`, `UI-64`).
+enum ExmaWaveVariant { hills, topRightRings, bottomRings }
+
+/// Organic sage/cream topographic wave background painter matching Figma.
 class ExmaWaveBackground extends StatelessWidget {
-  const ExmaWaveBackground({super.key});
+  final ExmaWaveVariant variant;
+
+  const ExmaWaveBackground({
+    super.key,
+    this.variant = ExmaWaveVariant.hills,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return const RepaintBoundary(
+    return RepaintBoundary(
       child: IgnorePointer(
         child: CustomPaint(
-          painter: _ExmaWavePainter(),
-          child: SizedBox.expand(),
+          painter: _ExmaWavePainter(variant: variant),
+          child: const SizedBox.expand(),
         ),
       ),
     );
@@ -289,7 +306,9 @@ class ExmaWaveBackground extends StatelessWidget {
 }
 
 class _ExmaWavePainter extends CustomPainter {
-  const _ExmaWavePainter();
+  final ExmaWaveVariant variant;
+
+  const _ExmaWavePainter({required this.variant});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -301,57 +320,181 @@ class _ExmaWavePainter extends CustomPainter {
       Paint()..color = ExmaColors.cream,
     );
 
-    final topSagePaint = Paint()
-      ..color = ExmaColors.waveSage.withValues(alpha: 0.72)
-      ..style = PaintingStyle.fill;
-    final topSagePath = Path()
-      ..moveTo(0, 0)
-      ..lineTo(w, 0)
-      ..lineTo(w, 128)
-      ..cubicTo(w * 0.72, 162, w * 0.34, 92, 0, 148)
-      ..close();
-    canvas.drawPath(topSagePath, topSagePaint);
-
-    final topLimePaint = Paint()
-      ..color = ExmaColors.waveLime.withValues(alpha: 0.85)
-      ..style = PaintingStyle.fill;
-    final topLimePath = Path()
-      ..moveTo(0, 0)
-      ..lineTo(w, 0)
-      ..lineTo(w, 72)
-      ..cubicTo(w * 0.65, 118, w * 0.30, 58, 0, 96)
-      ..close();
-    canvas.drawPath(topLimePath, topLimePaint);
-
     final contourPaint = Paint()
-      ..color = const Color(0xFFFAFBF5)
+      ..color = Colors.white.withValues(alpha: 0.78)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
+      ..strokeWidth = 1.35;
 
-    final topContour = Path()
-      ..moveTo(0, 122)
-      ..cubicTo(w * 0.32, 74, w * 0.68, 134, w, 92);
-    canvas.drawPath(topContour, contourPaint);
+    final softContourPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.52)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15;
 
-    final bottomSagePaint = Paint()
-      ..color = ExmaColors.waveLime.withValues(alpha: 0.82)
-      ..style = PaintingStyle.fill;
-    final bottomSagePath = Path()
-      ..moveTo(0, h)
-      ..lineTo(w, h)
-      ..lineTo(w, h - 118)
-      ..cubicTo(w * 0.68, h - 156, w * 0.30, h - 78, 0, h - 126)
-      ..close();
-    canvas.drawPath(bottomSagePath, bottomSagePaint);
+    switch (variant) {
+      case ExmaWaveVariant.hills:
+        // Top-right layered sage/lime hills + parallel white contour lines
+        final topMidHill = Path()
+          ..moveTo(w * 0.14, 0)
+          ..lineTo(w, 0)
+          ..lineTo(w, 128)
+          ..cubicTo(w * 0.78, 148, w * 0.42, 62, w * 0.14, 0)
+          ..close();
+        canvas.drawPath(
+          topMidHill,
+          Paint()..color = ExmaColors.waveLime.withValues(alpha: 0.85),
+        );
 
-    final bottomContour = Path()
-      ..moveTo(0, h - 92)
-      ..cubicTo(w * 0.34, h - 54, w * 0.70, h - 122, w, h - 84);
-    canvas.drawPath(bottomContour, contourPaint);
+        final topRightSage = Path()
+          ..moveTo(w * 0.48, 0)
+          ..lineTo(w, 0)
+          ..lineTo(w, 108)
+          ..cubicTo(w * 0.82, 118, w * 0.62, 54, w * 0.48, 0)
+          ..close();
+        canvas.drawPath(
+          topRightSage,
+          Paint()..color = ExmaColors.waveSage.withValues(alpha: 0.68),
+        );
+
+        final topLeftTint = Path()
+          ..moveTo(0, 0)
+          ..lineTo(w * 0.46, 0)
+          ..cubicTo(w * 0.34, 48, w * 0.16, 76, 0, 96)
+          ..close();
+        canvas.drawPath(
+          topLeftTint,
+          Paint()..color = ExmaColors.waveMid.withValues(alpha: 0.55),
+        );
+
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, 86)
+            ..cubicTo(w * 0.28, 34, w * 0.68, 124, w, 82),
+          contourPaint,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(w * 0.08, 0)
+            ..cubicTo(w * 0.34, 62, w * 0.72, 140, w, 102),
+          softContourPaint,
+        );
+
+        // Bottom layered organic sage hills + crisp contour lines (`UI-04`, `UI-48`)
+        final bottomLime = Path()
+          ..moveTo(0, h)
+          ..lineTo(w, h)
+          ..lineTo(w, h - 108)
+          ..cubicTo(w * 0.70, h - 166, w * 0.28, h - 76, 0, h - 122)
+          ..close();
+        canvas.drawPath(
+          bottomLime,
+          Paint()..color = ExmaColors.waveMid.withValues(alpha: 0.82),
+        );
+
+        final bottomSage = Path()
+          ..moveTo(0, h)
+          ..lineTo(w, h)
+          ..lineTo(w, h - 156)
+          ..cubicTo(w * 0.76, h - 190, w * 0.48, h - 98, 0, h - 86)
+          ..close();
+        canvas.drawPath(
+          bottomSage,
+          Paint()..color = ExmaColors.waveSage.withValues(alpha: 0.72),
+        );
+
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, h - 104)
+            ..cubicTo(w * 0.36, h - 72, w * 0.68, h - 154, w, h - 120),
+          contourPaint,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, h - 74)
+            ..cubicTo(w * 0.38, h - 42, w * 0.72, h - 128, w, h - 92),
+          contourPaint,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(w * 0.14, h)
+            ..cubicTo(w * 0.45, h - 48, w * 0.76, h - 98, w, h - 66),
+          softContourPaint,
+        );
+
+      case ExmaWaveVariant.topRightRings:
+        // Soft concentric sage rings at top right (`UI-40` Notifications)
+        final ringCenter = Offset(w * 0.86, 62);
+        canvas.drawCircle(
+          ringCenter,
+          w * 0.44,
+          Paint()..color = ExmaColors.waveLime.withValues(alpha: 0.78),
+        );
+        canvas.drawCircle(
+          ringCenter,
+          w * 0.34,
+          Paint()..color = ExmaColors.waveSage.withValues(alpha: 0.48),
+        );
+        for (final r in [w * 0.23, w * 0.33, w * 0.43]) {
+          canvas.drawCircle(ringCenter, r, contourPaint);
+        }
+
+        // Gentle bottom hills
+        final bottomHill = Path()
+          ..moveTo(0, h)
+          ..lineTo(w, h)
+          ..lineTo(w, h - 110)
+          ..cubicTo(w * 0.68, h - 148, w * 0.30, h - 74, 0, h - 108)
+          ..close();
+        canvas.drawPath(
+          bottomHill,
+          Paint()..color = ExmaColors.waveMid.withValues(alpha: 0.72),
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, h - 88)
+            ..cubicTo(w * 0.32, h - 54, w * 0.68, h - 122, w, h - 84),
+          contourPaint,
+        );
+
+      case ExmaWaveVariant.bottomRings:
+        // Subtle top hill
+        final topBand = Path()
+          ..moveTo(0, 0)
+          ..lineTo(w, 0)
+          ..lineTo(w, 78)
+          ..cubicTo(w * 0.65, 112, w * 0.32, 54, 0, 88)
+          ..close();
+        canvas.drawPath(
+          topBand,
+          Paint()..color = ExmaColors.waveLime.withValues(alpha: 0.76),
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, 74)
+            ..cubicTo(w * 0.34, 46, w * 0.68, 98, w, 66),
+          softContourPaint,
+        );
+
+        // Large centered concentric sage dome at bottom (`UI-64` Profile)
+        final domeCenter = Offset(w * 0.62, h + 24);
+        canvas.drawCircle(
+          domeCenter,
+          w * 0.56,
+          Paint()..color = ExmaColors.waveLime.withValues(alpha: 0.84),
+        );
+        canvas.drawCircle(
+          domeCenter,
+          w * 0.44,
+          Paint()..color = ExmaColors.waveSage.withValues(alpha: 0.55),
+        );
+        for (final r in [w * 0.30, w * 0.41, w * 0.52]) {
+          canvas.drawCircle(domeCenter, r, contourPaint);
+        }
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _ExmaWavePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _ExmaWavePainter oldDelegate) =>
+      oldDelegate.variant != variant;
 }
 
 class BillPage extends StatelessWidget {
@@ -363,6 +506,8 @@ class BillPage extends StatelessWidget {
   final Future<void> Function()? onRefresh;
   final String? fallbackRoute;
   final Key? fallbackBackKey;
+  final bool showBackLabel;
+  final ExmaWaveVariant waveVariant;
 
   const BillPage({
     super.key,
@@ -374,6 +519,8 @@ class BillPage extends StatelessWidget {
     this.onRefresh,
     this.fallbackRoute,
     this.fallbackBackKey,
+    this.showBackLabel = true,
+    this.waveVariant = ExmaWaveVariant.hills,
   });
 
   Widget _buildHeaderActions(BuildContext context) {
@@ -387,6 +534,7 @@ class BillPage extends StatelessWidget {
           backgroundColor: Colors.white,
           foregroundColor: ExmaColors.pastelInk,
           fixedSize: const Size(40, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           padding: EdgeInsets.zero,
           shape: const CircleBorder(
             side: BorderSide(color: ExmaColors.border),
@@ -456,20 +604,43 @@ class BillPage extends StatelessWidget {
                 }
                 router!.go(effectiveFallback!);
               },
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: ExmaColors.pastel,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: ExmaColors.calloutBorder,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.arrow_back_rounded,
-                  size: 20,
-                  color: ExmaColors.olive,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: ExmaColors.pastel,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: ExmaColors.calloutBorder,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back_rounded,
+                        size: 20,
+                        color: ExmaColors.olive,
+                      ),
+                    ),
+                    if (showBackLabel) ...[
+                      const SizedBox(width: 8),
+                      const Flexible(
+                        child: Text(
+                          'Quay lại',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: ExmaColors.olive,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -484,21 +655,28 @@ class BillPage extends StatelessWidget {
           children: [
             Row(
               children: [
-                backButton!,
-                const Spacer(),
-                _buildHeaderActions(context),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: backButton!,
+                  ),
+                ),
+                if (actions != null && actions!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  _buildHeaderActions(context),
+                ],
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(
               title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 25,
+                fontSize: 26.5,
                 fontWeight: FontWeight.w800,
                 height: 1.15,
-                letterSpacing: -0.4,
+                letterSpacing: -0.45,
                 color: ExmaColors.pastelInk,
               ),
             ),
@@ -517,7 +695,7 @@ class BillPage extends StatelessWidget {
       );
     } else {
       header = Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -529,9 +707,9 @@ class BillPage extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 29,
+                      fontSize: 29.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
+                      letterSpacing: -0.55,
                       color: ExmaColors.pastelInk,
                     ),
                   ),
@@ -571,7 +749,7 @@ class BillPage extends StatelessWidget {
       backgroundColor: ExmaColors.cream,
       body: Stack(
         children: [
-          const Positioned.fill(child: ExmaWaveBackground()),
+          Positioned.fill(child: ExmaWaveBackground(variant: waveVariant)),
           SafeArea(
             child: Align(
               alignment: Alignment.topCenter,
@@ -617,6 +795,7 @@ Widget amountRow(String label, int amount) => Padding(
             style: const TextStyle(
               fontWeight: FontWeight.w700,
               color: ExmaColors.pastelInk,
+              fontFeatures: exmaTabularFigures,
             ),
           ),
         ],
@@ -657,12 +836,18 @@ class ExmaBadgeIcon extends StatelessWidget {
   }
 }
 
-/// Person/group circular avatar with deterministic soft tint matching Figma cards.
+/// Person/group circular avatar matching Figma illustrated character badges (`UI-48`, `UI-64`).
 class ExmaAvatar extends StatelessWidget {
   final String name;
   final double size;
+  final bool illustrated;
 
-  const ExmaAvatar(this.name, {super.key, this.size = 38});
+  const ExmaAvatar(
+    this.name, {
+    super.key,
+    this.size = 38,
+    this.illustrated = true,
+  });
 
   static const _palettes = [
     (Color(0xFFECF2C4), Color(0xFF3F4B25)),
@@ -675,10 +860,23 @@ class ExmaAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trimmed = name.trim();
+    if (illustrated) {
+      return Semantics(
+        label: trimmed.isEmpty ? 'Ảnh đại diện' : trimmed,
+        child: RepaintBoundary(
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: CustomPaint(
+              painter: ExmaCharacterAvatarPainter(seedText: trimmed),
+            ),
+          ),
+        ),
+      );
+    }
     final letter = trimmed.isEmpty ? '?' : trimmed.substring(0, 1).toUpperCase();
-    final idx = trimmed.isEmpty
-        ? 0
-        : trimmed.codeUnitAt(0).abs() % _palettes.length;
+    final idx =
+        trimmed.isEmpty ? 0 : trimmed.codeUnitAt(0).abs() % _palettes.length;
     final (bg, fg) = _palettes[idx];
     return Container(
       width: size,
@@ -852,7 +1050,7 @@ class ExmaSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 6),
+      padding: const EdgeInsets.only(top: 14, bottom: 6),
       child: Text(
         text,
         style: const TextStyle(
@@ -964,8 +1162,17 @@ class VaultSegmentedToggle extends StatelessWidget {
             duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
             decoration: BoxDecoration(
-              color: active ? ExmaColors.pastel : Colors.transparent,
-              borderRadius: BorderRadius.circular(999),
+              color: active ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: ExmaColors.olive.withValues(alpha: 0.06),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
             ),
             alignment: Alignment.center,
             child: Text(
@@ -973,8 +1180,8 @@ class VaultSegmentedToggle extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                color: ExmaColors.pastelInk,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                color: active ? ExmaColors.pastelInk : ExmaColors.mutedInk,
               ),
             ),
           ),
@@ -985,9 +1192,8 @@ class VaultSegmentedToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: ExmaColors.border),
+        color: ExmaColors.mutedBg,
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [

@@ -71,20 +71,41 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: InkWell(
                             borderRadius: BorderRadius.circular(999),
                             onTap: () => popOrGo(context, '/guest-home'),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: ExmaColors.pastel,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: ExmaColors.calloutBorder,
-                                ),
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                right: 6,
+                                top: 2,
+                                bottom: 2,
                               ),
-                              child: const Icon(
-                                Icons.arrow_back_rounded,
-                                size: 20,
-                                color: ExmaColors.olive,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: ExmaColors.pastel,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: ExmaColors.calloutBorder,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.arrow_back_rounded,
+                                      size: 20,
+                                      color: ExmaColors.olive,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Text(
+                                    'Quay lại',
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: ExmaColors.olive,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -96,7 +117,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     Container(
                       padding: const EdgeInsets.fromLTRB(22, 20, 18, 20),
                       decoration: BoxDecoration(
-                        color: ExmaColors.olive,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [ExmaColors.oliveDark, ExmaColors.olive],
+                        ),
                         borderRadius: BorderRadius.circular(24),
                         boxShadow: [
                           BoxShadow(
@@ -134,7 +159,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                           SizedBox(width: 12),
-                          _LoginHeroMark(),
+                          ExmaReceiptHeroIllustration(
+                            key: Key('login-hero-illustration'),
+                            size: 78,
+                          ),
                         ],
                       ),
                     ),
@@ -337,57 +365,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ],
                 ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LoginHeroMark extends StatelessWidget {
-  const _LoginHeroMark();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 72,
-      height: 68,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Transform.rotate(
-            angle: 0.14,
-            child: Container(
-              width: 50,
-              height: 54,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-              ),
-              child: const Icon(
-                Icons.receipt_long_rounded,
-                color: ExmaColors.pastel,
-                size: 24,
-              ),
-            ),
-          ),
-          Positioned(
-            left: 2,
-            bottom: 4,
-            child: Container(
-              width: 26,
-              height: 26,
-              decoration: const BoxDecoration(
-                color: ExmaColors.pastel,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_rounded,
-                size: 16,
-                color: ExmaColors.olive,
               ),
             ),
           ),

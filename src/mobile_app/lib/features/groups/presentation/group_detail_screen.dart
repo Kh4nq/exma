@@ -29,12 +29,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   bool _sendingInvite = false;
   bool _savingInfo = false;
   bool _showEditForm = false;
+  String? _pendingInviteKey;
+  String? _pendingSaveInfoKey;
   final _editNameCtrl = TextEditingController();
   final _editDescCtrl = TextEditingController();
   String? _statusMessage;
   bool _isError = false;
 
   bool get _anyBusy => _sendingInvite || _savingInfo;
+
+  bool _shouldRetainIdempotencyKey(ApiError e) =>
+      e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+      e.code == 'NETWORK_ERROR' ||
+      e.code == 'OFFLINE';
 
   @override
   void dispose() {
@@ -62,8 +69,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       });
       return;
     }
+    final key = _pendingInviteKey ?? const Uuid().v4();
     setState(() {
       _sendingInvite = true;
+      _pendingInviteKey = key;
       _statusMessage = null;
       _isError = false;
     });
@@ -71,8 +80,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       final createdInv = await ref.read(groupRepositoryProvider).inviteMember(
             group.id,
             email: email,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingInviteKey = null;
       if (!mounted) return;
       final normalized = email.toLowerCase();
       _invitedEmailsByInvId[createdInv.id] = normalized;
@@ -85,7 +95,17 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             'Đã gửi lời mời tới $email. Người nhận cần chấp nhận để trở thành thành viên.';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingInvite = false;
+        _statusMessage = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) {
+        _pendingInviteKey = null;
+      }
       if (!mounted) return;
       setState(() {
         _sendingInvite = false;
@@ -97,6 +117,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingInviteKey = null;
       if (!mounted) return;
       setState(() {
         _sendingInvite = false;
@@ -116,8 +137,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       });
       return;
     }
+    final key = _pendingSaveInfoKey ?? const Uuid().v4();
     setState(() {
       _savingInfo = true;
+      _pendingSaveInfoKey = key;
       _statusMessage = null;
       _isError = false;
     });
@@ -127,8 +150,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             expectedVersion: group.version,
             name: name,
             description: _editDescCtrl.text,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingSaveInfoKey = null;
       if (!mounted) return;
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(groupsListProvider);
@@ -138,7 +162,17 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _statusMessage = 'Đã cập nhật thông tin nhóm.';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _savingInfo = false;
+        _statusMessage = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) {
+        _pendingSaveInfoKey = null;
+      }
       if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT') {
         ref.invalidate(groupDetailProvider(widget.groupId));
@@ -153,6 +187,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingSaveInfoKey = null;
       if (!mounted) return;
       setState(() {
         _savingInfo = false;
@@ -225,6 +260,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 child: TextField(
                   key: const Key('edit-group-name'),
                   controller: _editNameCtrl,
+                  onChanged: (_) => _pendingSaveInfoKey = null,
                   decoration: exmaEmbeddedDecoration(labelText: 'Tên nhóm'),
                 ),
               ),
@@ -232,6 +268,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 child: TextField(
                   key: const Key('edit-group-description'),
                   controller: _editDescCtrl,
+                  onChanged: (_) => _pendingSaveInfoKey = null,
                   decoration: exmaEmbeddedDecoration(labelText: 'Mô tả'),
                 ),
               ),
@@ -276,6 +313,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 controller: _inviteEmailCtrl,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.send,
+                onChanged: (_) => _pendingInviteKey = null,
                 onSubmitted: _anyBusy ? null : (_) => _sendInvitation(group),
                 decoration: exmaEmbeddedDecoration(
                   labelText: 'Email người được mời',

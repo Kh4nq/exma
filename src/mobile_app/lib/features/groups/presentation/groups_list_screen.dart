@@ -341,11 +341,7 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
               if (invEnv.data.isEmpty) return const [];
               return [
                 const ExmaSectionLabel('LỜI MỜI VÀO NHÓM'),
-                const Text(
-                  'Lời mời vào nhóm',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 2),
                 for (final inv in invEnv.data)
                   Card(
                     key: Key('incoming-invitation-${inv.id}'),
@@ -435,20 +431,13 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             ],
             data: (env) {
               if (env.data.isEmpty) {
-                return [
+                return const [
                   Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: billCard(
-                      const Column(
-                        children: [
-                          ExmaBadgeIcon(Icons.groups_2_outlined, size: 48),
-                          SizedBox(height: 12),
-                          Text(
-                            'Bạn chưa tham gia nhóm nào. Hãy tạo nhóm đầu tiên để chia hóa đơn cùng mọi người.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
+                    padding: EdgeInsets.only(top: 12),
+                    child: ExmaEmptyState(
+                      mascotSize: 68,
+                      title:
+                          'Bạn chưa tham gia nhóm nào. Hãy tạo nhóm đầu tiên để chia hóa đơn cùng mọi người.',
                     ),
                   ),
                 ];

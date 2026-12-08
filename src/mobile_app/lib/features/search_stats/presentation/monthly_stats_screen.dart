@@ -265,12 +265,6 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
             ),
             if (stats.byCategory.isNotEmpty) ...[
               const ExmaSectionLabel('THEO PHÂN LOẠI'),
-              Text(
-                'Theo phân loại',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
               for (final cat in stats.byCategory)
                 Card(
                   key: Key('stats-category-${cat.categoryCode}'),
@@ -361,13 +355,7 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
                   ),
                 ),
             ],
-            const SizedBox(height: 10),
-            Text(
-              'Hóa đơn nguồn trong tháng',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
+            const ExmaSectionLabel('HÓA ĐƠN TRONG THÁNG'),
             if (activeCategory != null) ...[
               const SizedBox(height: 6),
               Align(

@@ -16,12 +16,18 @@ class BillEditorScreen extends ConsumerStatefulWidget {
   final String draftId;
   final String? initialScope;
   final String? initialGroupId;
+  final String? initialParticipantId;
+  final String? initialParticipantName;
+  final bool autoStartOcr;
 
   const BillEditorScreen({
     super.key,
     this.draftId = 'new',
     this.initialScope,
     this.initialGroupId,
+    this.initialParticipantId,
+    this.initialParticipantName,
+    this.autoStartOcr = false,
   });
 
   @override
@@ -35,6 +41,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   final _dateCtrl = TextEditingController();
   bool _guestParticipantsLoaded = false;
   bool _seededInitialQuery = false;
+  bool _didAutoStartOcr = false;
 
   @override
   void dispose() {
@@ -165,11 +172,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     final c = ref.watch(billEditorProvider(widget.draftId));
     if (widget.draftId == 'new' &&
         !_seededInitialQuery &&
-        (widget.initialScope != null || widget.initialGroupId != null)) {
+        (widget.initialScope != null ||
+            widget.initialGroupId != null ||
+            widget.initialParticipantId != null)) {
       _seededInitialQuery = true;
       c.applyInitialQuery(
         initialScope: widget.initialScope,
         initialGroupId: widget.initialGroupId,
+        initialParticipantId: widget.initialParticipantId,
+        initialParticipantName: widget.initialParticipantName,
       );
     }
     _syncControllers(c);
@@ -179,6 +190,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
 
     if (c.loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (widget.draftId == 'new' &&
+        widget.autoStartOcr &&
+        !_didAutoStartOcr &&
+        !c.loadFailed) {
+      _didAutoStartOcr = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openOcrScanner(c, autoTitleIfEmpty: true);
+        }
+      });
     }
     if (c.loadFailed) {
       return BillPage(
@@ -216,19 +238,33 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
               ),
             ),
           ],
-          bottom: FilledButton(
-            onPressed: c.busy
-                ? null
-                : () async {
-                    await c.checkStatus();
-                    if (!context.mounted) return;
-                    if (c.confirmed != null) {
-                      ref.invalidate(billListProvider);
-                      ref.invalidate(unfilteredBillListProvider);
-                      _navigateToConfirmedBill(c.confirmed!.id);
-                    }
-                  },
-            child: Text(c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                onPressed: c.busy
+                    ? null
+                    : () async {
+                        await c.checkStatus();
+                        if (!context.mounted) return;
+                        if (c.confirmed != null) {
+                          ref.invalidate(billListProvider);
+                          ref.invalidate(unfilteredBillListProvider);
+                          ref.invalidate(myPersonalDebtsProvider);
+                          ref.invalidate(debtsSummaryProvider);
+                          _navigateToConfirmedBill(c.confirmed!.id);
+                        }
+                      },
+                child: Text(c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('editor-dismiss-uncertain'),
+                onPressed: c.busy ? null : c.dismissUncertain,
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
         ),
       );
@@ -245,6 +281,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       canPop: !c.busy,
       child: BillPage(
         title: widget.draftId == 'new' ? 'Thêm hóa đơn' : 'Sửa bản nháp',
+        showBackLabel: c.step == 0,
         bottom: Row(
           children: [
             if (c.step > 0)
@@ -328,12 +365,31 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
             ExmaCalloutCard(
               backgroundColor: ExmaColors.dangerBg,
               borderColor: const Color(0xFFF3C8C2),
-              child: Text(
-                c.error!,
-                style: const TextStyle(
-                  color: ExmaColors.dangerInk,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    c.error!,
+                    style: const TextStyle(
+                      color: ExmaColors.dangerInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (c.hasVersionConflict &&
+                      (widget.draftId != 'new' || c.saved != null)) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const Key('editor-reload-conflict'),
+                      onPressed: c.busy
+                          ? null
+                          : () => c.load(
+                                c.saved?.id ?? widget.draftId,
+                              ),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Tải lại bản mới nhất'),
+                    ),
+                  ],
+                ],
               ),
             ),
           AbsorbPointer(
@@ -389,7 +445,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           key: const Key('bill-date'),
                           controller: _dateCtrl,
                           decoration: exmaEmbeddedDecoration(
-                            labelText: 'Ngày mua (YYYY-MM-DD)',
+                            labelText: 'Ngày mua',
+                            hintText: '2026-11-07',
                             helperText: dateHelper,
                             suffixIcon: IconButton(
                               key: const Key('pick-bill-date'),
@@ -471,14 +528,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         ),
                       ),
                       const ExmaSectionLabel('PHẠM VI CHIA HÓA ĐƠN'),
-                      const Text(
-                        'Phạm vi',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 2),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
@@ -578,14 +628,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 c.groupId == null
                             ? null
                             : () async {
-                                if (c.saved == null) {
+                                if (c.saved == null || c.hasUnsavedChanges) {
                                   if (c.title.trim().isEmpty) {
                                     setState(() => c.step = 0);
                                     form.currentState?.validate();
                                     return;
                                   }
                                   await submit(c, false);
-                                  if (!context.mounted || c.saved == null) {
+                                  if (!context.mounted ||
+                                      c.error != null ||
+                                      c.uncertain != null ||
+                                      c.saved == null) {
                                     return;
                                   }
                                 }
@@ -794,9 +847,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           key: const Key('editor-open-claims-warning'),
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text(
-                              'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.',
-                              style: TextStyle(
+                            Text(
+                              c.hasPendingClaimSubmissions &&
+                                      c.saved?.claimStatus !=
+                                          BillClaimStatus.collecting
+                                  ? 'Vẫn còn đề nghị khai phần đang chờ duyệt. Vui lòng duyệt hoặc từ chối trước khi chốt hóa đơn.'
+                                  : 'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.',
+                              style: const TextStyle(
                                 color: ExmaColors.dangerInk,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -807,6 +864,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               onPressed: c.locked || c.saved == null
                                   ? null
                                   : () async {
+                                      if (c.hasUnsavedChanges) {
+                                        await submit(c, false);
+                                        if (!context.mounted ||
+                                            c.error != null ||
+                                            c.uncertain != null ||
+                                            c.saved == null) {
+                                          return;
+                                        }
+                                      }
                                       final billId = c.saved!.id;
                                       await context.push(
                                         '/bills/$billId/claims',
@@ -818,8 +884,12 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               icon: const Icon(
                                 Icons.playlist_add_check_outlined,
                               ),
-                              child: const Text(
-                                'Mở trang khai phần để đóng',
+                              child: Text(
+                                c.hasPendingClaimSubmissions &&
+                                        c.saved?.claimStatus !=
+                                            BillClaimStatus.collecting
+                                    ? 'Mở trang khai phần để duyệt'
+                                    : 'Mở trang khai phần để đóng',
                               ),
                             ),
                           ],
@@ -836,7 +906,11 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(
-                        'Phần dư 1 đ được gán theo ID chữ thường tăng dần, không phụ thuộc người ứng.',
+                        'Trường hợp phép chia lẻ 1 đ, hệ thống tự động phân bổ cố định để tổng phần chia luôn khớp đúng tổng hóa đơn.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: ExmaColors.mutedInk,
+                        ),
                       ),
                     ),
                   ],

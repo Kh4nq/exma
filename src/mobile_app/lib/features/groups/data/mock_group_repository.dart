@@ -25,6 +25,14 @@ class MockGroupRepository implements GroupRepository {
   FutureOr<BillDetail?> Function(String billId)? readBillDetail;
   void Function(BillDetail updatedBill)? onBillSynced;
   void Function(GroupDetailDto group)? onGroupChanged;
+  void Function({
+    required String userId,
+    required String eventType,
+    required String resourceType,
+    required String resourceId,
+    required String title,
+    required String body,
+  })? onNotification;
 
   MockGroupRepository({
     this.currentUserId = BillFixtures.an,
@@ -291,6 +299,14 @@ class MockGroupRepository implements GroupRepository {
       createdAt: DateTime.now().toUtc().toIso8601String(),
     );
     _invitations[inv.id] = inv;
+    onNotification?.call(
+      userId: inv.inviteeUserId,
+      eventType: 'GROUP_INVITE',
+      resourceType: 'INVITATION',
+      resourceId: inv.id,
+      title: '$currentDisplayName đã mời bạn vào nhóm',
+      body: g.name,
+    );
     return inv;
   }
 
@@ -490,21 +506,55 @@ class MockGroupRepository implements GroupRepository {
   void syncFromBillMutation(BillDetail bill) {
     final existing = _claimsByBillId[bill.id];
     if (existing == null) return;
-    final shouldClose = bill.status != BillStatus.draft ||
-        bill.claimStatus != BillClaimStatus.collecting ||
-        bill.contentVersion != existing.billContentVersion;
+    final contentChanged = bill.contentVersion != existing.billContentVersion;
+    final invalidated =
+        bill.status == BillStatus.trashed || contentChanged;
+    final shouldClose = invalidated ||
+        bill.status != BillStatus.draft ||
+        bill.claimStatus != BillClaimStatus.collecting;
+    final updatedSubs = invalidated
+        ? [
+            for (final s in existing.submissions)
+              if (s.status == 'PENDING')
+                ClaimSubmissionDto(
+                  id: s.id,
+                  claimRequestId: s.claimRequestId,
+                  billId: s.billId,
+                  memberId: s.memberId,
+                  memberName: s.memberName,
+                  billContentVersion: s.billContentVersion,
+                  selectedItemIds: s.selectedItemIds,
+                  notUsed: s.notUsed,
+                  status: 'SUPERSEDED',
+                  rejectReason: s.rejectReason,
+                  submittedAt: s.submittedAt,
+                  reviewedAt: s.reviewedAt,
+                  reviewedBy: s.reviewedBy,
+                )
+              else
+                s,
+          ]
+        : existing.submissions;
     _claimsByBillId[bill.id] = ClaimRequestDto(
       id: existing.id,
       billId: existing.billId,
       billVersion: bill.version,
-      billContentVersion: bill.contentVersion,
+      billContentVersion: existing.billContentVersion,
       status: shouldClose ? 'CLOSED' : 'OPEN',
       createdAt: existing.createdAt,
       closedAt: shouldClose
           ? (existing.closedAt ?? DateTime.now().toUtc().toIso8601String())
           : existing.closedAt,
-      submissions: existing.submissions,
+      submissions: updatedSubs,
     );
+  }
+
+  /// Returns `true` when [billId] still has any unreviewed `PENDING` submission
+  /// matching the bill's active claim history.
+  bool hasPendingSubmissionsForBill(String billId) {
+    final existing = _claimsByBillId[billId];
+    if (existing == null) return false;
+    return existing.submissions.any((s) => s.status == 'PENDING');
   }
 
   Future<void> _notifyBillSync(
@@ -539,8 +589,10 @@ class MockGroupRepository implements GroupRepository {
             (existing == null || expectedVersion > existing.billVersion)
         ? expectedVersion
         : (existing?.billVersion ?? 1);
+    final useDefaultId = existing == null &&
+        !_claimsByBillId.values.any((c) => c.id == defaultClaimRequestId);
     final created = ClaimRequestDto(
-      id: existing == null
+      id: useDefaultId
           ? defaultClaimRequestId
           : '01930000-0000-7000-8340-${(++_seq).toString().padLeft(12, '0')}',
       billId: billId,
@@ -556,6 +608,24 @@ class MockGroupRepository implements GroupRepository {
       claimStatus: 'COLLECTING',
       nextVersion: created.billVersion,
     );
+    final bill = await readBillDetail?.call(billId);
+    if (bill != null && onNotification != null) {
+      final targetIds = <String>{
+        ...bill.participantSummaries.map((p) => p.userId),
+        if (bill.groupId != null)
+          ...?_groups[bill.groupId]?.members.map((m) => m.userId),
+      }..remove(currentUserId);
+      for (final uid in targetIds) {
+        onNotification!(
+          userId: uid,
+          eventType: 'CLAIM_OPEN',
+          resourceType: 'BILL',
+          resourceId: billId,
+          title: '$currentDisplayName đã mở chốt món',
+          body: '${bill.title} · Chọn món của bạn ngay',
+        );
+      }
+    }
     return created;
   }
 
@@ -599,6 +669,10 @@ class MockGroupRepository implements GroupRepository {
   @override
   Future<ClaimRequestDto?> getBillClaims(String billId) async =>
       _claimsByBillId[billId];
+
+  @override
+  Future<ClaimRequestDto?> getClaimRequestById(String requestId) async =>
+      _claimsByBillId.values.where((cr) => cr.id == requestId).firstOrNull;
 
   @override
   Future<ClaimRequestDto> submitClaimByRequestId(
@@ -676,6 +750,17 @@ class MockGroupRepository implements GroupRepository {
       submissions: updatedSubs,
     );
     _claimsByBillId[entry.key] = updatedCr;
+    final bill = await readBillDetail?.call(cr.billId);
+    if (bill != null && bill.ownerId != currentUserId) {
+      onNotification?.call(
+        userId: bill.ownerId,
+        eventType: 'CLAIM_SUBMITTED',
+        resourceType: 'BILL',
+        resourceId: cr.billId,
+        title: '$currentDisplayName đã gửi lựa chọn món',
+        body: '${bill.title} · Nhấn để duyệt và chia bill',
+      );
+    }
     return updatedCr;
   }
 
@@ -693,6 +778,40 @@ class MockGroupRepository implements GroupRepository {
       final idx = cr.submissions.indexWhere((s) => s.id == proposalId);
       if (idx == -1) continue;
       final target = cr.submissions[idx];
+      final syncedBill = await readBillDetail?.call(cr.billId);
+      if (syncedBill != null && syncedBill.ownerId != currentUserId) {
+        throw const ApiError(
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message:
+              'Chỉ chủ hóa đơn mới có quyền duyệt hoặc từ chối đề nghị khai phần.',
+        );
+      }
+      if (target.status != 'PENDING') {
+        throw const ApiError(
+          statusCode: 409,
+          code: 'INVALID_STATE_TRANSITION',
+          message: 'Chỉ có thể xử lý đề nghị đang ở trạng thái PENDING.',
+        );
+      }
+      if (expectedContentVersion != null &&
+          target.billContentVersion != expectedContentVersion) {
+        throw const ApiError(
+          statusCode: 409,
+          code: 'CONTENT_VERSION_CONFLICT',
+          message: 'Đề nghị này thuộc phiên bản nội dung cũ của hóa đơn.',
+        );
+      }
+      if (syncedBill != null &&
+          expectedVersion != null &&
+          syncedBill.version != expectedVersion) {
+        throw ApiError(
+          statusCode: 409,
+          code: 'VERSION_CONFLICT',
+          message: 'Hóa đơn đã được cập nhật từ thiết bị khác. Vui lòng tải lại.',
+          details: {'current_version': syncedBill.version},
+        );
+      }
       final act = action.toUpperCase();
       if (act == 'REJECT' && (rejectReason == null || rejectReason.trim().isEmpty)) {
         throw const ApiError(

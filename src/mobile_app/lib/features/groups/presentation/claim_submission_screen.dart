@@ -103,6 +103,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
   bool _busy = false;
   String? _message;
   bool _isError = false;
+  String? _pendingSubmitKey;
 
   @override
   void didUpdateWidget(covariant ClaimSubmissionBody oldWidget) {
@@ -113,6 +114,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
       _initialized = false;
       _selectedIds.clear();
       _notUsed = false;
+      _pendingSubmitKey = null;
     }
   }
 
@@ -212,8 +214,10 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
       return;
     }
 
+    final key = _pendingSubmitKey ?? const Uuid().v4();
     setState(() {
       _busy = true;
+      _pendingSubmitKey = key;
       _message = null;
       _isError = false;
     });
@@ -224,8 +228,9 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             expectedContentVersion: widget.bill.contentVersion,
             selectedItemIds: _notUsed ? const [] : _selectedIds.toList(),
             notUsed: _notUsed,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingSubmitKey = null;
       if (!mounted) return;
       widget.onSubmitted();
       setState(() {
@@ -234,7 +239,18 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             'Đã gửi phần của bạn (Chờ duyệt — chưa phát sinh nghĩa vụ nợ cho tới khi chủ hóa đơn xác nhận).';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _message = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      final retain = e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+          e.code == 'NETWORK_ERROR' ||
+          e.code == 'OFFLINE';
+      if (!retain) _pendingSubmitKey = null;
       if (!mounted) return;
       if (e.code == 'CONTENT_VERSION_CONFLICT') {
         widget.onSubmitted();
@@ -249,6 +265,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
         _isError = true;
       });
     } catch (_) {
+      _pendingSubmitKey = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -472,6 +489,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
                     ? null
                     : (checked) {
                         setState(() {
+                          _pendingSubmitKey = null;
                           _notUsed = false;
                           if (checked == true) {
                             _selectedIds.add(item.id);
@@ -510,6 +528,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
                   ? null
                   : (checked) {
                       setState(() {
+                        _pendingSubmitKey = null;
                         _notUsed = checked ?? false;
                         if (_notUsed) _selectedIds.clear();
                       });

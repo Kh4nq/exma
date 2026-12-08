@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
@@ -69,6 +70,14 @@ class GuestBillRepository implements BillRepository {
       where.add('scope = ?');
       args.add(query.scope);
     }
+    if (query.participantId != null && query.participantId!.isNotEmpty) {
+      where.add(
+        'EXISTS (SELECT 1 FROM guest_bill_items gi '
+        'JOIN guest_item_allocations ga ON ga.bill_item_id = gi.id '
+        'WHERE gi.bill_id = guest_bills.id AND ga.beneficiary_id = ?)',
+      );
+      args.add(normalizeBeneficiaryId(query.participantId!));
+    }
 
     final rows = await db.query(
       'guest_bills',
@@ -79,16 +88,9 @@ class GuestBillRepository implements BillRepository {
       offset: query.offset,
     );
     final names = await _loadParticipantNames(db);
-    final bills = <BillDetailDto>[];
-    for (final row in rows) {
-      final detail = await _hydrateBill(db, row, names);
-      if (query.participantId != null &&
-          !detail.participantSummaries
-              .any((p) => p.userId == query.participantId)) {
-        continue;
-      }
-      bills.add(detail);
-    }
+    final bills = <BillDetailDto>[
+      for (final row in rows) await _hydrateBill(db, row, names),
+    ];
     return DataEnvelope(data: bills, fetchedAt: DateTime.now().toUtc());
   }
 
@@ -165,6 +167,35 @@ class GuestBillRepository implements BillRepository {
       final existing = await _requireBill(txn, billId, expectedStatus: 'DRAFT');
       _checkVersion(existing['version'] as int, input.expectedVersion, billId);
 
+      final prevItemsRows = await txn.query(
+        'guest_bill_items',
+        where: 'bill_id = ?',
+        whereArgs: [billId],
+        orderBy: 'sort_order ASC',
+      );
+      final previousPricing = prevItemsRows
+          .map(
+            (r) => {
+              'name': (r['name'] as String).trim(),
+              'unit': (r['unit'] as String).trim(),
+              'unit_price_vnd': r['unit_price_vnd'] as int,
+              'quantity': r['quantity'].toString(),
+            },
+          )
+          .toList();
+      final nextPricing = input.items
+          .map(
+            (i) => {
+              'name': i.name.trim(),
+              'unit': i.unit.trim(),
+              'unit_price_vnd': i.unitPriceVnd,
+              'quantity': i.quantity.toString(),
+            },
+          )
+          .toList();
+      final contentChanged = existing['scope'] != input.scope ||
+          jsonEncode(previousPricing) != jsonEncode(nextPricing);
+
       await txn.update(
         'guest_bills',
         {
@@ -174,7 +205,8 @@ class GuestBillRepository implements BillRepository {
           'purchase_date': input.purchaseDate,
           'total_amount_vnd': totalVnd,
           'version': (existing['version'] as int) + 1,
-          'content_version': (existing['content_version'] as int) + 1,
+          'content_version':
+              (existing['content_version'] as int) + (contentChanged ? 1 : 0),
         },
         where: 'id = ?',
         whereArgs: [billId],
@@ -210,6 +242,22 @@ class GuestBillRepository implements BillRepository {
           statusCode: 422,
           code: 'VALIDATION_ERROR',
           message: 'Hóa đơn phải có ít nhất 1 dòng hàng trước khi xác nhận.',
+        );
+      }
+
+      final unallocatedCount = Sqflite.firstIntValue(await txn.rawQuery(
+            'SELECT COUNT(*) FROM guest_bill_items gi '
+            'WHERE gi.bill_id = ? '
+            'AND NOT EXISTS (SELECT 1 FROM guest_item_allocations ga WHERE ga.bill_item_id = gi.id)',
+            [billId],
+          )) ??
+          0;
+      if (unallocatedCount > 0) {
+        throw const ApiError(
+          statusCode: 422,
+          code: 'VALIDATION_ERROR',
+          message:
+              'Mỗi món trong hóa đơn chia trực tiếp phải có ít nhất 1 người hưởng trước khi xác nhận.',
         );
       }
 
@@ -383,9 +431,9 @@ class GuestBillRepository implements BillRepository {
         'category_code': item.categoryCode.toJson(),
       });
 
-      final beneficiaries = scope == 'PERSONAL'
-          ? [_guestOwnerId]
-          : (item.beneficiaryIds.isEmpty ? [_guestOwnerId] : item.beneficiaryIds);
+      final beneficiaries =
+          scope == 'PERSONAL' ? [_guestOwnerId] : item.beneficiaryIds;
+      if (beneficiaries.isEmpty) continue;
       final shares = splitAmountVnd(
         lineTotalVnd: item.lineTotalVnd,
         beneficiaryIds: beneficiaries,

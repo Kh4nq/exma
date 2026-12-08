@@ -782,7 +782,7 @@ void main() {
         find.byKey(const Key('search-query-field')),
       );
       expect(queryField.controller?.text, 'ca phe');
-      expect(find.textContaining('05/11/2026'), findsOneWidget);
+      expect(find.textContaining('Highlands · 05/11/2026'), findsOneWidget);
 
       await _tap(t, find.byKey(const Key('open-search-filter')));
       expect(t.takeException(), isNull);

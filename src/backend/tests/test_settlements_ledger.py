@@ -487,3 +487,82 @@ def test_concurrent_cancel_vs_issue_settlement_only_one_wins(
     # Exactly one succeeds (200 or 201), the other fails with conflict/not-available (409/422)
     wins = sum(1 for code in outcomes.values() if code in (200, 201))
     assert wins == 1, outcomes
+
+
+def test_empty_bill_ids_rejected_and_dispute_requires_reason_and_auth_before_version(
+    client: TestClient, db_session: Session
+) -> None:
+    _an, an_tok = create_verified_user(db_session, email="an.eb@example.com", display_name="An")
+    binh, binh_tok = create_verified_user(db_session, email="binh.eb@example.com", display_name="Bình")
+    _stranger, stranger_tok = create_verified_user(
+        db_session, email="stranger.eb@example.com", display_name="Stranger"
+    )
+    b1 = _create_confirmed_bill(
+        client,
+        an_tok,
+        title="HĐ 1",
+        scope="DIRECT",
+        group_id=None,
+        amount_vnd=100000,
+        beneficiary_ids=[binh.id],
+    )
+    b2 = _create_confirmed_bill(
+        client,
+        an_tok,
+        title="HĐ 2",
+        scope="DIRECT",
+        group_id=None,
+        amount_vnd=50000,
+        beneficiary_ids=[binh.id],
+    )
+
+    # Empty bill_ids: [] must NOT settle all open obligations in pair
+    empty_issue = client.post(
+        "/api/v1/settlements",
+        headers=auth_headers(an_tok),
+        json={"scope": "PAIR", "counterparty_id": binh.id, "bill_ids": []},
+    )
+    assert_error_envelope(empty_issue, 409, "INVALID_STATE_TRANSITION")
+
+    # Issue only b1
+    batch = assert_ok_envelope(
+        client.post(
+            "/api/v1/settlements",
+            headers=auth_headers(an_tok),
+            json={"scope": "PAIR", "counterparty_id": binh.id, "bill_ids": [b1["id"]]},
+        ),
+        201,
+    )
+    tr = batch["transfers"][0]
+
+    # Issuing [b1 (reserved), b2 (open)] must fail 409 SOURCE_ALREADY_RESERVED instead of dropping b1
+    partial_reserved = client.post(
+        "/api/v1/settlements",
+        headers=auth_headers(an_tok),
+        json={"scope": "PAIR", "counterparty_id": binh.id, "bill_ids": [b1["id"], b2["id"]]},
+    )
+    assert_error_envelope(partial_reserved, 409, "SOURCE_ALREADY_RESERVED")
+
+    # Stranger with wrong expected_version gets 404 (not 409 VERSION_CONFLICT version leak)
+    stranger_confirm = client.post(
+        f"/api/v1/transfers/{tr['id']}/confirm-received",
+        headers=auth_headers(stranger_tok),
+        json={"expected_version": 999},
+    )
+    assert stranger_confirm.status_code == 404
+
+    # Binh reports paid; blank dispute reason must fail 422 VALIDATION_ERROR
+    assert_ok_envelope(
+        client.post(
+            f"/api/v1/transfers/{tr['id']}/report-paid",
+            headers=auth_headers(binh_tok),
+            json={"expected_version": tr["version"]},
+        ),
+        200,
+    )
+    blank_dispute = client.post(
+        f"/api/v1/transfers/{tr['id']}/dispute",
+        headers=auth_headers(an_tok),
+        json={"expected_version": tr["version"] + 1, "reason": "   "},
+    )
+    assert_error_envelope(blank_dispute, 422, "VALIDATION_ERROR")

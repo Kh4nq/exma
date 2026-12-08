@@ -17,6 +17,8 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
+  bool _openingTap = false;
+
   @override
   void initState() {
     super.initState();
@@ -26,19 +28,25 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   Future<void> _onTapItem(NotificationItemDto item) async {
-    final route = await ref
-        .read(notificationControllerProvider.notifier)
-        .resolveAndOpen(item);
-    if (!mounted) return;
-    if (route != null) {
-      context.push(route);
-      return;
-    }
-    final blocked =
-        ref.read(notificationControllerProvider).navigationBlockedMessage;
-    if (blocked != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(blocked)));
+    if (_openingTap) return;
+    _openingTap = true;
+    try {
+      final route = await ref
+          .read(notificationControllerProvider.notifier)
+          .resolveAndOpen(item);
+      if (!mounted) return;
+      if (route != null) {
+        await context.push(route);
+        return;
+      }
+      final blocked =
+          ref.read(notificationControllerProvider).navigationBlockedMessage;
+      if (blocked != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(blocked)));
+      }
+    } finally {
+      _openingTap = false;
     }
   }
 
@@ -69,6 +77,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
     return BillPage(
       title: 'Thông báo',
+      waveVariant: ExmaWaveVariant.topRightRings,
       onRefresh: controller.loadNotifications,
       actions: [
         IconButton(
@@ -164,22 +173,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             ),
           )
         else if (state.items.isEmpty)
-          ExmaCalloutCard(
-            child: Row(
-              children: const [
-                ExmaBadgeIcon(Icons.notifications_none_rounded),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Không có thông báo nào.',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: ExmaColors.pastelInk,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          const ExmaEmptyState(
+            mascotSize: 68,
+            title: 'Không có thông báo nào.',
           )
         else ...[
           if (actionNeeded.isNotEmpty) ...[

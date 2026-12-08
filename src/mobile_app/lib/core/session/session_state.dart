@@ -11,6 +11,7 @@ class SessionState {
   final String? displayName;
   final String? email;
   final bool isNetworkOffline;
+  final bool sessionExpired;
 
   const SessionState({
     required this.mode,
@@ -18,6 +19,7 @@ class SessionState {
     this.displayName,
     this.email,
     this.isNetworkOffline = false,
+    this.sessionExpired = false,
   });
 
   String get scopeNamespace =>
@@ -33,6 +35,7 @@ class SessionState {
     String? displayName,
     String? email,
     bool? isNetworkOffline,
+    bool? sessionExpired,
   }) =>
       SessionState(
         mode: mode ?? this.mode,
@@ -40,6 +43,7 @@ class SessionState {
         displayName: displayName ?? this.displayName,
         email: email ?? this.email,
         isNetworkOffline: isNetworkOffline ?? this.isNetworkOffline,
+        sessionExpired: sessionExpired ?? this.sessionExpired,
       );
 }
 
@@ -110,6 +114,17 @@ class SessionNotifier extends StateNotifier<SessionState> {
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,
+      sessionExpired: false,
+    );
+  }
+
+  /// Marks the active session as expired due to 401 and clears the stored JWT.
+  Future<void> expireSession() async {
+    await _tokenStore.clearAccessToken();
+    state = SessionState(
+      mode: AppMode.unauthenticated,
+      isNetworkOffline: state.isNetworkOffline,
+      sessionExpired: true,
     );
   }
 }

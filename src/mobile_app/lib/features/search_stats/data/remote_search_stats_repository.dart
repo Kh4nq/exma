@@ -79,30 +79,53 @@ class RemoteSearchStatsRepository implements SearchRepository, StatsRepository {
         } catch (_) {}
       }
       return DataEnvelope(data: items, fetchedAt: res.serverTime);
-    } catch (error) {
-      if (_canUseCache && _isOfflineError(error)) {
+    } on ApiError catch (error) {
+      if (_canUseCache && (error.statusCode == 403 || error.statusCode == 404)) {
         try {
-          final cached = await _cacheStore!.get(
+          await _cacheStore!.delete(
             userId: _userId!,
             entityType: 'ITEM_SEARCH',
             entityId: cacheKey,
           );
-          if (cached != null) {
-            final payload = cached['payload'] as Map<String, dynamic>;
-            final items = ((payload['items'] as List?) ?? const [])
-                .map(
-                  (e) => ItemSearchHitDto.fromJson(e as Map<String, dynamic>),
-                )
-                .toList();
-            return DataEnvelope(
-              data: items,
-              isFromStaleCache: true,
-              fetchedAt: cached['fetched_at'] as DateTime?,
-            );
-          }
         } catch (_) {}
       }
+      if (_canUseCache && _isOfflineError(error)) {
+        final cached = await _readCachedSearch(cacheKey);
+        if (cached != null) return cached;
+      }
       rethrow;
+    } catch (error) {
+      if (_canUseCache && _isOfflineError(error)) {
+        final cached = await _readCachedSearch(cacheKey);
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
+  }
+
+  Future<DataEnvelope<List<ItemSearchHitDto>>?> _readCachedSearch(
+    String cacheKey,
+  ) async {
+    try {
+      final cached = await _cacheStore!.get(
+        userId: _userId!,
+        entityType: 'ITEM_SEARCH',
+        entityId: cacheKey,
+      );
+      if (cached == null) return null;
+      final payload = cached['payload'] as Map<String, dynamic>;
+      final items = ((payload['items'] as List?) ?? const [])
+          .map(
+            (e) => ItemSearchHitDto.fromJson(e as Map<String, dynamic>),
+          )
+          .toList();
+      return DataEnvelope(
+        data: items,
+        isFromStaleCache: true,
+        fetchedAt: cached['fetched_at'] as DateTime?,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -134,26 +157,49 @@ class RemoteSearchStatsRepository implements SearchRepository, StatsRepository {
         } catch (_) {}
       }
       return DataEnvelope(data: dto, fetchedAt: res.serverTime);
-    } catch (error) {
-      if (_canUseCache && _isOfflineError(error)) {
+    } on ApiError catch (error) {
+      if (_canUseCache && (error.statusCode == 403 || error.statusCode == 404)) {
         try {
-          final cached = await _cacheStore!.get(
+          await _cacheStore!.delete(
             userId: _userId!,
             entityType: 'PRICE_HISTORY',
             entityId: cacheKey,
           );
-          if (cached != null) {
-            return DataEnvelope(
-              data: PriceHistoryDto.fromJson(
-                cached['payload'] as Map<String, dynamic>,
-              ),
-              isFromStaleCache: true,
-              fetchedAt: cached['fetched_at'] as DateTime?,
-            );
-          }
         } catch (_) {}
       }
+      if (_canUseCache && _isOfflineError(error)) {
+        final cached = await _readCachedPriceHistory(cacheKey);
+        if (cached != null) return cached;
+      }
       rethrow;
+    } catch (error) {
+      if (_canUseCache && _isOfflineError(error)) {
+        final cached = await _readCachedPriceHistory(cacheKey);
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
+  }
+
+  Future<DataEnvelope<PriceHistoryDto>?> _readCachedPriceHistory(
+    String cacheKey,
+  ) async {
+    try {
+      final cached = await _cacheStore!.get(
+        userId: _userId!,
+        entityType: 'PRICE_HISTORY',
+        entityId: cacheKey,
+      );
+      if (cached == null) return null;
+      return DataEnvelope(
+        data: PriceHistoryDto.fromJson(
+          cached['payload'] as Map<String, dynamic>,
+        ),
+        isFromStaleCache: true,
+        fetchedAt: cached['fetched_at'] as DateTime?,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -180,26 +226,49 @@ class RemoteSearchStatsRepository implements SearchRepository, StatsRepository {
         } catch (_) {}
       }
       return DataEnvelope(data: dto, fetchedAt: res.serverTime);
-    } catch (error) {
-      if (_canUseCache && _isOfflineError(error)) {
+    } on ApiError catch (error) {
+      if (_canUseCache && (error.statusCode == 403 || error.statusCode == 404)) {
         try {
-          final cached = await _cacheStore!.get(
+          await _cacheStore!.delete(
             userId: _userId!,
             entityType: 'MONTHLY_STATS',
             entityId: yearMonth,
           );
-          if (cached != null) {
-            return DataEnvelope(
-              data: MonthlyStatsDto.fromJson(
-                cached['payload'] as Map<String, dynamic>,
-              ),
-              isFromStaleCache: true,
-              fetchedAt: cached['fetched_at'] as DateTime?,
-            );
-          }
         } catch (_) {}
       }
+      if (_canUseCache && _isOfflineError(error)) {
+        final cached = await _readCachedMonthlyStats(yearMonth);
+        if (cached != null) return cached;
+      }
       rethrow;
+    } catch (error) {
+      if (_canUseCache && _isOfflineError(error)) {
+        final cached = await _readCachedMonthlyStats(yearMonth);
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
+  }
+
+  Future<DataEnvelope<MonthlyStatsDto>?> _readCachedMonthlyStats(
+    String yearMonth,
+  ) async {
+    try {
+      final cached = await _cacheStore!.get(
+        userId: _userId!,
+        entityType: 'MONTHLY_STATS',
+        entityId: yearMonth,
+      );
+      if (cached == null) return null;
+      return DataEnvelope(
+        data: MonthlyStatsDto.fromJson(
+          cached['payload'] as Map<String, dynamic>,
+        ),
+        isFromStaleCache: true,
+        fetchedAt: cached['fetched_at'] as DateTime?,
+      );
+    } catch (_) {
+      return null;
     }
   }
 }

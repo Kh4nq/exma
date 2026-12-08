@@ -215,6 +215,31 @@ def test_unverified_login_reissues_register_and_logout_removes_fcm(
         == 0
     )
 
+    # Multi-device: empty logout body must NOT wipe another device's FCM token
+    assert_ok_envelope(
+        client.post(
+            "/api/v1/devices/fcm-token",
+            headers=auth_headers(token),
+            json={"fcm_token": "fcm_other_device_token_99999", "platform": "ANDROID"},
+        ),
+        200,
+    )
+    assert_ok_envelope(
+        client.post(
+            "/api/v1/auth/logout",
+            headers=auth_headers(token),
+            json={},
+        ),
+        200,
+    )
+    db_session.expire_all()
+    assert (
+        db_session.query(DeviceToken)
+        .filter(DeviceToken.fcm_token == "fcm_other_device_token_99999")
+        .count()
+        == 1
+    )
+
 
 def test_expired_otp_rejected(client: TestClient, db_session: Session) -> None:
     sender = _CapturingEmailSender()

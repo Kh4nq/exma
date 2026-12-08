@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
+import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
@@ -37,6 +38,7 @@ class _SettlementCreateScreenState
   String? _groupId;
   String? _counterpartyId;
   final Set<String> _selectedBillIds = {};
+  List<String>? _frozenPreviewBillIds;
   bool _initializedBills = false;
 
   int _step = 0; // 0 = UI-23 select sources, 1 = UI-24 preview & issue
@@ -76,6 +78,7 @@ class _SettlementCreateScreenState
       _counterpartyId ??= counterparties.firstOrNull?.userId;
       _step = 0;
       _preview = null;
+      _frozenPreviewBillIds = null;
       _error = null;
       _initializedBills = false;
       _selectedBillIds.clear();
@@ -115,6 +118,7 @@ class _SettlementCreateScreenState
       setState(() {
         _busy = false;
         _preview = preview;
+        _frozenPreviewBillIds = List.unmodifiable(chosen);
         _step = 1;
       });
     } on ApiError catch (e) {
@@ -149,7 +153,7 @@ class _SettlementCreateScreenState
                 groupId: p.groupId,
                 counterpartyId: _scope == 'PAIR' ? _counterpartyId : null,
                 sourceSnapshots: p.sourceSnapshots,
-                billIds: _selectedBillIds.toList(),
+                billIds: _frozenPreviewBillIds ?? _selectedBillIds.toList(),
                 idempotencyKey: key,
               );
       _issueKey = null;
@@ -205,7 +209,7 @@ class _SettlementCreateScreenState
                 groupId: _preview!.groupId,
                 counterpartyId: _scope == 'PAIR' ? _counterpartyId : null,
                 sourceSnapshots: _preview!.sourceSnapshots,
-                billIds: _selectedBillIds.toList(),
+                billIds: _frozenPreviewBillIds ?? _selectedBillIds.toList(),
                 idempotencyKey: _issueKey!,
               );
       _issueKey = null;
@@ -369,6 +373,10 @@ class _SettlementCreateScreenState
 
     final openSources =
         scopeSummaryAsync.valueOrNull?.data.openSources ?? const [];
+    final isStaleOrOffline = session.isOffline ||
+        (personalDebtsAsync.valueOrNull?.isFromStaleCache ?? false) ||
+        (scopeSummaryAsync.valueOrNull?.isFromStaleCache ?? false) ||
+        (billsEnv?.isFromStaleCache ?? false);
     final openBillIds = openSources.map((s) => s.billId).toSet();
     final byBillRemaining = <String, int>{};
     for (final s in openSources) {
@@ -417,7 +425,9 @@ class _SettlementCreateScreenState
             children: [
               FilledButton(
                 key: const Key('issue-settlement-cta'),
-                onPressed: (!_busy && p.canIssue) ? _issueBatch : null,
+                onPressed: (!_busy && !isStaleOrOffline && p.canIssue)
+                    ? _issueBatch
+                    : null,
                 child: Text(
                   _busy ? 'Đang phát hành…' : 'Tạo đợt thanh toán',
                 ),
@@ -431,6 +441,12 @@ class _SettlementCreateScreenState
             ],
           ),
           children: [
+            OfflineBanner(
+              key: const Key('settlement-step1-offline-banner'),
+              isOffline: isStaleOrOffline,
+              message:
+                  'Đang ngoại tuyến hoặc dữ liệu cũ — không thể phát hành đợt thanh toán lúc này',
+            ),
             const Text(
               'Trừ các khoản nợ qua lại để tối giản số lần chuyển khoản.',
             ),
@@ -535,12 +551,6 @@ class _SettlementCreateScreenState
             ),
             if (nameByUser.isNotEmpty) ...[
               const ExmaSectionLabel('BẢNG ỨNG / DÙNG THEO THÀNH VIÊN'),
-              Text(
-                'Bảng Ứng / Dùng theo thành viên',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
               for (final uid in nameByUser.keys)
                 Builder(builder: (context) {
                   final adv = advByUser[uid] ?? 0;
@@ -598,12 +608,18 @@ class _SettlementCreateScreenState
         title: 'Chọn hóa đơn',
         bottom: FilledButton(
           key: const Key('preview-settlement-cta'),
-          onPressed: _busy || activeSelectedCount == 0
+          onPressed: (_busy || isStaleOrOffline || activeSelectedCount == 0)
               ? null
               : () => _loadPreview(openBillIds.toList()),
           child: Text(_busy ? 'Đang tính…' : 'Xem cách tính khoản trả'),
         ),
         children: [
+          OfflineBanner(
+            key: const Key('settlement-step0-offline-banner'),
+            isOffline: isStaleOrOffline,
+            message:
+                'Đang ngoại tuyến hoặc dữ liệu lưu tạm — vui lòng làm mới khi có mạng trước khi tất toán',
+          ),
           const Text('Chọn các hóa đơn đã xác nhận có nghĩa vụ đang mở.'),
           const SizedBox(height: 12),
           Wrap(

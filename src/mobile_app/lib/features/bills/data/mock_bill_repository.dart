@@ -27,8 +27,11 @@ class MockBillRepository implements BillRepository {
     BillFixtures.groupId: 'Nhà chung',
   };
   final Map<String, String> _pendingTransferByBillId = {};
+  final Set<String> _everLockedInBatchBillIds = {};
+  final Map<String, String> _lastBatchIdByBillId = {};
   final List<void Function(BillDetail bill)> _billChangedListeners = [];
   Set<String>? Function(String groupId)? resolveGroupMemberIds;
+  bool Function(String billId)? hasPendingClaimSubmissions;
   void Function(BillDetail bill)? onBillChanged;
 
   Completer<void>? _loading;
@@ -41,6 +44,7 @@ class MockBillRepository implements BillRepository {
     DateTime Function()? clock,
     List<BillDetail>? fixtures,
     this.resolveGroupMemberIds,
+    this.hasPendingClaimSubmissions,
     this.onBillChanged,
   })  : clock = clock ?? DateTime.now,
         _bills = {for (final b in fixtures ?? BillFixtures.all) b.id: b};
@@ -126,6 +130,11 @@ class MockBillRepository implements BillRepository {
           : (anyProgress
               ? BillPaymentStatus.inProgress
               : BillPaymentStatus.unpaid);
+    }
+
+    if (activeSettlementBatchId != null) {
+      _everLockedInBatchBillIds.add(billId);
+      _lastBatchIdByBillId[billId] = activeSettlementBatchId;
     }
 
     final json = b.toJson()
@@ -314,6 +323,11 @@ class MockBillRepository implements BillRepository {
           : (anyProgress
               ? BillPaymentStatus.inProgress
               : BillPaymentStatus.unpaid);
+    }
+
+    if (activeSettlementBatchId != null) {
+      _everLockedInBatchBillIds.add(billId);
+      _lastBatchIdByBillId[billId] = activeSettlementBatchId;
     }
 
     final json = b.toJson()
@@ -529,8 +543,8 @@ class MockBillRepository implements BillRepository {
     final previousItems = old?.items
         .map(
           (i) => {
-            'name': i.name,
-            'unit': i.unit,
+            'name': i.name.trim(),
+            'unit': i.unit.trim(),
             'unit_price_vnd': i.unitPriceVnd,
             'quantity': i.quantity.toString(),
           },
@@ -539,8 +553,8 @@ class MockBillRepository implements BillRepository {
     final nextItems = input.items
         .map(
           (i) => {
-            'name': i.name,
-            'unit': i.unit,
+            'name': i.name.trim(),
+            'unit': i.unit.trim(),
             'unit_price_vnd': i.unitPriceVnd,
             'quantity': i.quantity.toString(),
           },
@@ -568,7 +582,9 @@ class MockBillRepository implements BillRepository {
       'content_version':
           old == null ? 1 : old.contentVersion + (contentChanged ? 1 : 0),
       'claim_status':
-          contentChanged ? 'CLOSED' : old?.claimStatus.jsonValue ?? 'NONE',
+          (contentChanged && old.claimStatus == BillClaimStatus.collecting)
+              ? 'CLOSED'
+              : (old?.claimStatus.jsonValue ?? 'NONE'),
       'created_at': old?.createdAt ?? clock().toUtc().toIso8601String(),
       'participant_summaries': [],
       'obligations': [],
@@ -643,11 +659,22 @@ class MockBillRepository implements BillRepository {
                 message: 'Claims still open',
               );
             }
+            if (hasPendingClaimSubmissions?.call(id) ?? false) {
+              throw const ApiError(
+                statusCode: 409,
+                code: 'INVALID_STATE_TRANSITION',
+                message:
+                    'Vẫn còn đề nghị khai phần đang chờ duyệt. Vui lòng duyệt hoặc từ chối trước khi chốt hóa đơn.',
+              );
+            }
           }
           final j = b.toJson()
             ..['status'] = to.jsonValue
             ..['version'] = version + 1;
-          if (to == BillStatus.trashed) j['claim_status'] = 'CLOSED';
+          if (to == BillStatus.trashed &&
+              b.claimStatus == BillClaimStatus.collecting) {
+            j['claim_status'] = 'CLOSED';
+          }
           if (to == BillStatus.confirmed) {
             j['confirmed_at'] = clock().toUtc().toIso8601String();
             final consumed = <String, int>{};
@@ -775,12 +802,17 @@ class MockBillRepository implements BillRepository {
         details: {'blocking_transfer_id': pendingTransferId},
       );
     }
-    if (b.activeSettlementBatchId != null) {
+    if (b.activeSettlementBatchId != null ||
+        _everLockedInBatchBillIds.contains(b.id) ||
+        b.obligations.any((o) => o.nettedSettledVnd > 0)) {
       throw ApiError(
         statusCode: 409,
         code: 'BILL_LOCKED_IN_SETTLEMENT',
         message: 'Cannot cancel',
-        details: {'blocking_batch_id': b.activeSettlementBatchId},
+        details: {
+          'blocking_batch_id':
+              b.activeSettlementBatchId ?? _lastBatchIdByBillId[b.id],
+        },
       );
     }
     return CancelPreviewDto(

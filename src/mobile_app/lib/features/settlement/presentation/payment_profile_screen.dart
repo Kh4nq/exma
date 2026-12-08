@@ -35,6 +35,15 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
   bool _busy = false;
   String? _feedback;
   bool _isError = false;
+  String? _pendingSaveKey;
+  String? _pendingUploadQrKey;
+  String? _pendingUploadQrPath;
+  String? _pendingDeleteQrKey;
+
+  bool _shouldRetainIdempotencyKey(ApiError e) =>
+      e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+      e.code == 'NETWORK_ERROR' ||
+      e.code == 'OFFLINE';
 
   @override
   void dispose() {
@@ -79,8 +88,10 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
 
   Future<void> _saveBankDetails(PaymentProfileDto current) async {
     if (_busy) return;
+    final key = _pendingSaveKey ?? const Uuid().v4();
     setState(() {
       _busy = true;
+      _pendingSaveKey = key;
       _feedback = null;
       _isError = false;
     });
@@ -93,8 +104,9 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
             bankName: _bankCtrl.text,
             accountHolder: _holderCtrl.text,
             accountNumber: sanitizedNumber,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingSaveKey = null;
       if (!mounted) return;
       _forceHydrateAll = true;
       _hydratedVersion = null;
@@ -106,7 +118,15 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
             : 'Đã lưu thông tin nhận tiền.';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) _pendingSaveKey = null;
       if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT') {
         _forceHydrateAll = true;
@@ -119,6 +139,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingSaveKey = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -142,16 +163,23 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     }
     if (path == null || path.isEmpty || !mounted) return;
 
+    final key = (_pendingUploadQrPath == path ? _pendingUploadQrKey : null) ??
+        const Uuid().v4();
     setState(() {
       _busy = true;
+      _pendingUploadQrPath = path;
+      _pendingUploadQrKey = key;
       _feedback = null;
       _isError = false;
     });
 
     try {
-      await ref
-          .read(paymentProfileRepositoryProvider)
-          .uploadMyQrImage(filePath: path);
+      await ref.read(paymentProfileRepositoryProvider).uploadMyQrImage(
+            filePath: path,
+            idempotencyKey: key,
+          );
+      _pendingUploadQrKey = null;
+      _pendingUploadQrPath = null;
       if (!mounted) return;
       ref.invalidate(myPaymentProfileProvider);
       setState(() {
@@ -161,7 +189,18 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
             'Đã tải lên ảnh QR nhận tiền. Ảnh chỉ chia sẻ cho người trả liên quan.';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) {
+        _pendingUploadQrKey = null;
+        _pendingUploadQrPath = null;
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -170,6 +209,8 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingUploadQrKey = null;
+      _pendingUploadQrPath = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -182,13 +223,18 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
 
   Future<void> _deleteQr() async {
     if (_busy) return;
+    final key = _pendingDeleteQrKey ?? const Uuid().v4();
     setState(() {
       _busy = true;
+      _pendingDeleteQrKey = key;
       _feedback = null;
       _isError = false;
     });
     try {
-      await ref.read(paymentProfileRepositoryProvider).deleteMyQrImage();
+      await ref
+          .read(paymentProfileRepositoryProvider)
+          .deleteMyQrImage(idempotencyKey: key);
+      _pendingDeleteQrKey = null;
       if (!mounted) return;
       ref.invalidate(myPaymentProfileProvider);
       setState(() {
@@ -197,7 +243,15 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         _feedback = 'Đã xóa ảnh QR nhận tiền.';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) _pendingDeleteQrKey = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -205,6 +259,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingDeleteQrKey = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -295,10 +350,40 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                   enabled: !isStale && !_busy,
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) => _pendingSaveKey = null,
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Ngân hàng',
                     hintText: 'Ví dụ: Vietcombank, Techcombank...',
                   ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final bank in const [
+                      'Vietcombank',
+                      'Techcombank',
+                      'MB Bank',
+                      'ACB',
+                      'BIDV',
+                      'VietinBank',
+                      'TPBank',
+                      'VPBank',
+                    ])
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(bank),
+                        onPressed: (!isStale && !_busy)
+                            ? () => setState(() {
+                                  _bankCtrl.text = bank;
+                                  _pendingSaveKey = null;
+                                })
+                            : null,
+                      ),
+                  ],
                 ),
               ),
               ExmaFieldCard(
@@ -308,6 +393,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                   enabled: !isStale && !_busy,
                   textCapitalization: TextCapitalization.characters,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) => _pendingSaveKey = null,
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Chủ tài khoản',
                     hintText: 'NGUYEN VAN AN',
@@ -321,6 +407,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                   enabled: !isStale && !_busy,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
+                  onChanged: (_) => _pendingSaveKey = null,
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Số tài khoản',
                     hintText: '000000002036',

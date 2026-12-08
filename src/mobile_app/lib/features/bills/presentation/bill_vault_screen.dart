@@ -122,16 +122,6 @@ class BillVaultScreen extends ConsumerWidget {
               ? 'Đang ngoại tuyến — dữ liệu lưu có thể đã cũ'
               : 'Đang ngoại tuyến — hiển thị dữ liệu cục bộ',
         ),
-        if (ref.watch(demoModeProvider))
-          const ExmaCalloutCard(
-            child: Text(
-              'Dữ liệu demo • chưa kết nối tài khoản',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: ExmaColors.olive,
-              ),
-            ),
-          ),
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Wrap(
@@ -141,9 +131,10 @@ class BillVaultScreen extends ConsumerWidget {
                 ? [
                     ActionChip(
                       key: const Key('vault-quick-stats'),
+                      visualDensity: VisualDensity.compact,
                       avatar: const Icon(
                         Icons.bar_chart_rounded,
-                        size: 17,
+                        size: 16,
                         color: ExmaColors.olive,
                       ),
                       label: const Text('Thống kê tháng'),
@@ -151,9 +142,10 @@ class BillVaultScreen extends ConsumerWidget {
                     ),
                     ActionChip(
                       key: const Key('vault-quick-groups'),
+                      visualDensity: VisualDensity.compact,
                       avatar: const Icon(
                         Icons.groups_outlined,
-                        size: 17,
+                        size: 16,
                         color: ExmaColors.olive,
                       ),
                       label: const Text('Nhóm'),
@@ -161,9 +153,10 @@ class BillVaultScreen extends ConsumerWidget {
                     ),
                     ActionChip(
                       key: const Key('vault-quick-login'),
+                      visualDensity: VisualDensity.compact,
                       avatar: const Icon(
                         Icons.login_rounded,
-                        size: 17,
+                        size: 16,
                         color: ExmaColors.olive,
                       ),
                       label: const Text('Đăng nhập'),
@@ -173,9 +166,10 @@ class BillVaultScreen extends ConsumerWidget {
                 : [
                     ActionChip(
                       key: const Key('vault-quick-groups'),
+                      visualDensity: VisualDensity.compact,
                       avatar: const Icon(
                         Icons.groups_outlined,
-                        size: 17,
+                        size: 16,
                         color: ExmaColors.olive,
                       ),
                       label: const Text('Nhóm'),
@@ -183,9 +177,10 @@ class BillVaultScreen extends ConsumerWidget {
                     ),
                     ActionChip(
                       key: const Key('vault-quick-debts'),
+                      visualDensity: VisualDensity.compact,
                       avatar: const Icon(
                         Icons.account_balance_wallet_outlined,
-                        size: 17,
+                        size: 16,
                         color: ExmaColors.olive,
                       ),
                       label: const Text('Công nợ'),
@@ -193,9 +188,10 @@ class BillVaultScreen extends ConsumerWidget {
                     ),
                     ActionChip(
                       key: const Key('vault-quick-stats'),
+                      visualDensity: VisualDensity.compact,
                       avatar: const Icon(
                         Icons.bar_chart_rounded,
-                        size: 17,
+                        size: 16,
                         color: ExmaColors.olive,
                       ),
                       label: const Text('Thống kê'),
@@ -233,6 +229,9 @@ class BillVaultScreen extends ConsumerWidget {
                   backgroundColor: ExmaColors.pastel,
                   foregroundColor: ExmaColors.pastelInk,
                   minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 8,
@@ -322,23 +321,14 @@ class BillVaultScreen extends ConsumerWidget {
                 return [
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
-                    child: billCard(
-                      Column(
-                        children: [
-                          const ExmaBadgeIcon(Icons.filter_alt_off_outlined),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'Không có hóa đơn khớp bộ lọc hiện tại.',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 12),
-                          OutlinedButton(
-                            onPressed: () => ref
-                                .read(billFilterProvider.notifier)
-                                .state = const BillFilter(limit: 100),
-                            child: const Text('Xóa bộ lọc'),
-                          ),
-                        ],
+                    child: ExmaEmptyState(
+                      mascotSize: 68,
+                      title: 'Không có hóa đơn khớp bộ lọc hiện tại.',
+                      action: OutlinedButton(
+                        onPressed: () => ref
+                            .read(billFilterProvider.notifier)
+                            .state = const BillFilter(limit: 100),
+                        child: const Text('Xóa bộ lọc'),
                       ),
                     ),
                   ),
@@ -347,28 +337,16 @@ class BillVaultScreen extends ConsumerWidget {
               return [
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
-                  child: billCard(
-                    Column(
-                      children: [
-                        const ExmaBadgeIcon(
-                          Icons.receipt_long_outlined,
-                          size: 48,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.',
-                          textAlign: TextAlign.center,
-                        ),
-                        if (session.isAuthenticated) ...[
-                          const SizedBox(height: 14),
-                          FilledButton.icon(
+                  child: ExmaEmptyState(
+                    mascotSize: 74,
+                    title: 'Chưa có hóa đơn. Tạo hóa đơn đầu tiên để bắt đầu.',
+                    action: session.isAuthenticated
+                        ? FilledButton.icon(
                             onPressed: () => context.push('/bills/new'),
                             icon: const Icon(Icons.add_rounded),
                             label: const Text('Tạo hóa đơn'),
-                          ),
-                        ],
-                      ],
-                    ),
+                          )
+                        : null,
                   ),
                 ),
               ];
@@ -425,7 +403,7 @@ class BillVaultScreen extends ConsumerWidget {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${_resolvePayerName(b, participants, session)} ứng • ${scopeLabel(b.scope.jsonValue)}\n${b.status == BillStatus.confirmed ? '${statusLabel(b.status)} · ${paymentStatusLabel(b.paymentStatus)}' : statusLabel(b.status)}',
+                                      '${_resolvePayerName(b, participants, session)} ứng · ${scopeLabel(b.scope.jsonValue)}\n${b.status == BillStatus.confirmed ? '${statusLabel(b.status)} · ${paymentStatusLabel(b.paymentStatus)}' : statusLabel(b.status)}',
                                       style: const TextStyle(
                                         fontSize: 13,
                                         color: ExmaColors.mutedInk,
@@ -449,6 +427,7 @@ class BillVaultScreen extends ConsumerWidget {
                                         ? ExmaColors.dangerInk
                                         : ExmaColors.olive,
                                     fontWeight: FontWeight.w800,
+                                    fontFeatures: exmaTabularFigures,
                                   ),
                                 ),
                               ),
@@ -523,7 +502,22 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
 
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: const Text('Bộ lọc hóa đơn'),
+      titlePadding: const EdgeInsets.fromLTRB(22, 18, 14, 4),
+      title: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Bộ lọc hóa đơn',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Đóng',
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -534,7 +528,12 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                 child: TextField(
                   controller: from,
                   decoration: exmaEmbeddedDecoration(
-                    labelText: 'Từ ngày (YYYY-MM-DD)',
+                    labelText: 'Từ ngày',
+                    hintText: '2026-11-01',
+                    helperText: RegExp(r'^\d{4}-\d{2}-\d{2}$')
+                            .hasMatch(from.text.trim())
+                        ? formatDateVi(from.text.trim())
+                        : null,
                     suffixIcon: IconButton(
                       key: const Key('pick-filter-from-date'),
                       tooltip: 'Chọn từ ngày',
@@ -551,7 +550,12 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                 child: TextField(
                   controller: to,
                   decoration: exmaEmbeddedDecoration(
-                    labelText: 'Đến ngày (YYYY-MM-DD)',
+                    labelText: 'Đến ngày',
+                    hintText: '2026-11-30',
+                    helperText:
+                        RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(to.text.trim())
+                            ? formatDateVi(to.text.trim())
+                            : null,
                     suffixIcon: IconButton(
                       key: const Key('pick-filter-to-date'),
                       tooltip: 'Chọn đến ngày',

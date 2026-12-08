@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -461,6 +462,8 @@ def persist_notifications(
     if not events:
         return []
 
+    bind = db.get_bind()
+    is_postgres = bind is not None and bind.dialect.name == "postgresql"
     keys = [e.event_dedup_key for e in events]
     existing_keys = set(
         db.scalars(
@@ -477,21 +480,44 @@ def persist_notifications(
             continue
         existing_keys.add(ev.event_dedup_key)
         notif_id = uuid7_str()
-        db.add(
-            Notification(
-                id=notif_id,
-                user_id=ev.user_id,
-                event_type=ev.event_type,
-                resource_type=ev.resource_type,
-                resource_id=ev.resource_id,
-                event_dedup_key=ev.event_dedup_key,
-                title=ev.title,
-                body=ev.body,
-                is_read=False,
-                created_at=now,
+        if is_postgres:
+            stmt = (
+                pg_insert(Notification)
+                .values(
+                    id=notif_id,
+                    user_id=ev.user_id,
+                    event_type=ev.event_type,
+                    resource_type=ev.resource_type,
+                    resource_id=ev.resource_id,
+                    event_dedup_key=ev.event_dedup_key,
+                    title=ev.title,
+                    body=ev.body,
+                    is_read=False,
+                    created_at=now,
+                )
+                .on_conflict_do_nothing(index_elements=["event_dedup_key"])
+                .returning(Notification.id)
             )
-        )
-        inserted.append(replace(ev, notification_id=notif_id))
+            created_id = db.scalar(stmt)
+            if created_id is None:
+                continue
+            inserted.append(replace(ev, notification_id=created_id))
+        else:
+            db.add(
+                Notification(
+                    id=notif_id,
+                    user_id=ev.user_id,
+                    event_type=ev.event_type,
+                    resource_type=ev.resource_type,
+                    resource_id=ev.resource_id,
+                    event_dedup_key=ev.event_dedup_key,
+                    title=ev.title,
+                    body=ev.body,
+                    is_read=False,
+                    created_at=now,
+                )
+            )
+            inserted.append(replace(ev, notification_id=notif_id))
 
     db.flush()
     return inserted

@@ -364,10 +364,13 @@ def logout_user(
     user_id: str,
     fcm_token: str | None = None,
 ) -> None:
-    """Xóa FCM token của người dùng khi đăng xuất (HD04 §1.2)."""
-    stmt = delete(DeviceToken).where(DeviceToken.user_id == user_id)
-    if fcm_token and fcm_token.strip():
-        stmt = stmt.where(DeviceToken.fcm_token == fcm_token.strip())
+    """Xóa FCM token của thiết bị hiện tại khi đăng xuất (giữ nguyên token các thiết bị khác)."""
+    if not fcm_token or not fcm_token.strip():
+        return
+    stmt = delete(DeviceToken).where(
+        DeviceToken.user_id == user_id,
+        DeviceToken.fcm_token == fcm_token.strip(),
+    )
     db.execute(stmt)
     db.commit()
 

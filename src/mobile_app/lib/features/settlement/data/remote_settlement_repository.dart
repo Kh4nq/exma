@@ -341,6 +341,35 @@ class RemotePaymentProfileRepository implements PaymentProfileRepository {
         } catch (_) {}
       }
       return DataEnvelope(data: dto, fetchedAt: res.serverTime);
+    } on ApiError catch (error) {
+      if (_canUseCache && (error.statusCode == 403 || error.statusCode == 404)) {
+        try {
+          await _cacheStore!.delete(
+            userId: _userId!,
+            entityType: 'PAYMENT_PROFILE',
+            entityId: 'me',
+          );
+        } catch (_) {}
+      }
+      if (_canUseCache && _isOfflineError(error)) {
+        try {
+          final cached = await _cacheStore!.get(
+            userId: _userId!,
+            entityType: 'PAYMENT_PROFILE',
+            entityId: 'me',
+          );
+          if (cached != null) {
+            return DataEnvelope(
+              data: PaymentProfileDto.fromJson(
+                cached['payload'] as Map<String, dynamic>,
+              ),
+              isFromStaleCache: true,
+              fetchedAt: cached['fetched_at'] as DateTime?,
+            );
+          }
+        } catch (_) {}
+      }
+      rethrow;
     } catch (error) {
       if (_canUseCache && _isOfflineError(error)) {
         try {
@@ -390,18 +419,23 @@ class RemotePaymentProfileRepository implements PaymentProfileRepository {
   @override
   Future<PaymentProfileDto> uploadMyQrImage({
     required String filePath,
+    String? idempotencyKey,
   }) async {
     final res = await _client.postMultipart(
       '/users/me/payment-profile/qr',
       fileField: 'file',
       filePath: filePath,
+      idempotencyKey: idempotencyKey,
     );
     return PaymentProfileDto.fromJson(res.data);
   }
 
   @override
-  Future<PaymentProfileDto> deleteMyQrImage() async {
-    final res = await _client.delete('/users/me/payment-profile/qr');
+  Future<PaymentProfileDto> deleteMyQrImage({String? idempotencyKey}) async {
+    final res = await _client.delete(
+      '/users/me/payment-profile/qr',
+      idempotencyKey: idempotencyKey,
+    );
     return PaymentProfileDto.fromJson(res.data);
   }
 
