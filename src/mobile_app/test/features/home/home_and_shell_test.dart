@@ -366,6 +366,133 @@ void main() {
     expect(find.byKey(const Key('nav-add-bill')), findsOneWidget);
     expect(find.text('Tạo hóa đơn'), findsNothing);
   });
+
+  testWidgets(
+      'MainShell + button toggles quick-add popover (close state) with OCR and manual entry',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    final repo = MockBillRepository();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_quick_add_popover',
+        );
+    await t.pumpAndSettle();
+
+    // Popover initially closed
+    expect(find.byKey(const Key('nav-add-bill-menu')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-add-bill')),
+        matching: find.byIcon(Icons.add_rounded),
+      ),
+      findsOneWidget,
+    );
+
+    // Tap + opens popover & turns FAB into X
+    await t.tap(find.byKey(const Key('nav-add-bill')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('nav-add-bill-menu')), findsOneWidget);
+    expect(find.byKey(const Key('nav-add-bill-ocr')), findsOneWidget);
+    expect(find.byKey(const Key('nav-add-bill-manual')), findsOneWidget);
+    expect(find.text('Thêm ảnh / Chụp ảnh'), findsOneWidget);
+    expect(find.text('Nhập thủ công'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-add-bill')),
+        matching: find.byIcon(Icons.close_rounded),
+      ),
+      findsOneWidget,
+    );
+
+    // Tap backdrop dismisses menu cleanly
+    await t.tap(find.byKey(const Key('nav-add-bill-backdrop')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('nav-add-bill-menu')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-add-bill')),
+        matching: find.byIcon(Icons.add_rounded),
+      ),
+      findsOneWidget,
+    );
+
+    // Open menu -> manual entry navigates to BillEditorScreen
+    await t.tap(find.byKey(const Key('nav-add-bill')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('nav-add-bill-manual')));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm hóa đơn'), findsOneWidget);
+    expect(find.byKey(const Key('nav-add-bill-menu')), findsNothing);
+
+    // Return to /home -> open menu -> OCR entry launches OcrScanScreen & cancel does not loop
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('nav-add-bill')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('nav-add-bill-ocr')));
+    await t.pumpAndSettle();
+    expect(find.text('Quét hóa đơn'), findsOneWidget);
+
+    await t.tap(find.text('Hủy OCR'));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm hóa đơn'), findsOneWidget);
+  });
+
+  testWidgets(
+      'HomeScreen renders ExmaGhostMascot and quick-add popover fits 360x800 @ 1.2x text scale cleanly',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final tokenStore = InMemoryTokenStore();
+    final repo = MockBillRepository();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.2)),
+          child: const BillsApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_home_mascot_360',
+        );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('home-mascot')), findsOneWidget);
+    await t.tap(find.byKey(const Key('nav-add-bill')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('nav-add-bill-menu')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }
 
 class _FakePushGateway implements PushMessagingGateway {

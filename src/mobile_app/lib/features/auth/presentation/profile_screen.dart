@@ -120,6 +120,7 @@ class ProfileScreen extends ConsumerWidget {
 
     return BillPage(
       title: 'Hồ sơ cá nhân',
+      waveVariant: ExmaWaveVariant.bottomRings,
       actions: [
         IconButton(
           key: const Key('profile-search-action'),
@@ -298,7 +299,7 @@ class ProfileScreen extends ConsumerWidget {
                                       color: rm.hasData
                                           ? ExmaColors.mutedBg
                                           : ExmaColors.cream,
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(12),
                                       border: rm.hasData
                                           ? null
                                           : Border.all(
@@ -319,7 +320,7 @@ class ProfileScreen extends ConsumerWidget {
                                                     ? ExmaColors.olive
                                                     : const Color(0xFF96A86C),
                                                 borderRadius:
-                                                    BorderRadius.circular(10),
+                                                    BorderRadius.circular(12),
                                               ),
                                             ),
                                           )
@@ -372,9 +373,9 @@ class ProfileScreen extends ConsumerWidget {
                               Container(
                                 width: 34,
                                 height: 34,
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
+                                decoration: BoxDecoration(
+                                  color: ExmaColors.pastel,
+                                  borderRadius: BorderRadius.circular(11),
                                 ),
                                 child: const Icon(
                                   Icons.north_east_rounded,
@@ -430,9 +431,9 @@ class ProfileScreen extends ConsumerWidget {
                               Container(
                                 width: 34,
                                 height: 34,
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
+                                decoration: BoxDecoration(
+                                  color: ExmaColors.pastel,
+                                  borderRadius: BorderRadius.circular(11),
                                 ),
                                 child: const Icon(
                                   Icons.south_west_rounded,

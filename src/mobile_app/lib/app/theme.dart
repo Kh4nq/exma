@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 
 class ExmaColors {
-  static const olive = Color(0xFF3F4B25);
-  static const oliveSoft = Color(0xFF556339);
-  static const cream = Color(0xFFF7F8F0);
-  static const waveSage = Color(0xFFDCE6C3);
-  static const waveLime = Color(0xFFE8F0CE);
-  static const pastel = Color(0xFFECF2C4);
-  static const calloutBg = Color(0xFFEFF4C9);
-  static const calloutBorder = Color(0xFFD8E3A6);
-  static const pastelInk = Color(0xFF1A2010);
-  static const mutedInk = Color(0xFF5A6346);
-  static const border = Color(0xFFE1E6D3);
-  static const divider = Color(0xFFECEFE2);
-  static const mutedBg = Color(0xFFEAEDE0);
+  static const olive = Color(0xFF3E4D1F);
+  static const oliveDark = Color(0xFF2D3915);
+  static const oliveSoft = Color(0xFF566438);
+  static const cream = Color(0xFFF7F7EC);
+  static const waveSage = Color(0xFFC8DAA6);
+  static const waveMid = Color(0xFFD9E6B7);
+  static const waveLime = Color(0xFFEAF1C5);
+  static const pastel = Color(0xFFECF2BD);
+  static const calloutBg = Color(0xFFEEF3C5);
+  static const calloutBorder = Color(0xFFD8E3A3);
+  static const pastelInk = Color(0xFF1D2212);
+  static const mutedInk = Color(0xFF5C624F);
+  static const border = Color(0xFFE2E6D4);
+  static const divider = Color(0xFFECEFE1);
+  static const mutedBg = Color(0xFFE7EADD);
   static const warmPayBg = Color(0xFFF6F1E6);
   static const warmPayBorder = Color(0xFFE2DAC8);
   static const mintReceiveBg = Color(0xFFEAF3E6);
@@ -177,7 +179,7 @@ ThemeData exmaTheme() {
       surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         side: const BorderSide(color: border),
       ),
     ),

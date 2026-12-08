@@ -435,20 +435,13 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             ],
             data: (env) {
               if (env.data.isEmpty) {
-                return [
+                return const [
                   Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: billCard(
-                      const Column(
-                        children: [
-                          ExmaBadgeIcon(Icons.groups_2_outlined, size: 48),
-                          SizedBox(height: 12),
-                          Text(
-                            'Bạn chưa tham gia nhóm nào. Hãy tạo nhóm đầu tiên để chia hóa đơn cùng mọi người.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
+                    padding: EdgeInsets.only(top: 12),
+                    child: ExmaEmptyState(
+                      mascotSize: 68,
+                      title:
+                          'Bạn chưa tham gia nhóm nào. Hãy tạo nhóm đầu tiên để chia hóa đơn cùng mọi người.',
                     ),
                   ),
                 ];

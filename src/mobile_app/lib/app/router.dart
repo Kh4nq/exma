@@ -155,6 +155,7 @@ GoRouter createBillRouter({
           builder: (_, s) => BillEditorScreen(
             initialScope: s.uri.queryParameters['scope'],
             initialGroupId: s.uri.queryParameters['groupId'],
+            autoStartOcr: s.uri.queryParameters['ocr'] == '1',
           ),
         ),
         GoRoute(path: '/bills/:id/ocr', builder: (_, s) => const OcrScanScreen()),

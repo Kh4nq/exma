@@ -38,7 +38,7 @@ class GuestHomeScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -55,35 +55,56 @@ class GuestHomeScreen extends ConsumerWidget {
                                   context.go('/login');
                                 }
                               },
-                              child: Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: ExmaColors.pastel,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: ExmaColors.calloutBorder,
-                                  ),
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  right: 6,
+                                  top: 2,
+                                  bottom: 2,
                                 ),
-                                child: const Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 20,
-                                  color: ExmaColors.olive,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: ExmaColors.pastel,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: ExmaColors.calloutBorder,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.arrow_back_rounded,
+                                        size: 19,
+                                        color: ExmaColors.olive,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Text(
+                                      'Quay lại',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: ExmaColors.olive,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 6),
                           const Text(
                             'Trang chủ của bạn',
                             style: TextStyle(
-                              fontSize: 23,
+                              fontSize: 24,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
+                              letterSpacing: -0.4,
                               color: ExmaColors.pastelInk,
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           const Text(
                             'Chế độ Khách (Offline) · Dữ liệu lưu trên thiết bị',
                             style: TextStyle(
@@ -96,7 +117,7 @@ class GuestHomeScreen extends ConsumerWidget {
                     ),
                     Expanded(
                       child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                         children: [
                           // Hero pastel monthly spend card matching UI-57
                           Material(
@@ -112,7 +133,7 @@ class GuestHomeScreen extends ConsumerWidget {
                               key: const Key('guest-home-stats'),
                               onTap: () => context.push('/stats'),
                               child: Padding(
-                                padding: const EdgeInsets.all(20),
+                                padding: const EdgeInsets.all(16),
                                 child: Row(
                                   children: [
                                     Expanded(
@@ -129,11 +150,11 @@ class GuestHomeScreen extends ConsumerWidget {
                                               color: ExmaColors.olive,
                                             ),
                                           ),
-                                          const SizedBox(height: 8),
+                                          const SizedBox(height: 6),
                                           Text(
                                             formatVnd(totalSpentVnd),
                                             style: const TextStyle(
-                                              fontSize: 28,
+                                              fontSize: 26,
                                               fontWeight: FontWeight.w800,
                                               letterSpacing: -0.4,
                                               color: ExmaColors.pastelInk,
@@ -153,6 +174,11 @@ class GuestHomeScreen extends ConsumerWidget {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
+                                    const ExmaGhostMascot(
+                                      key: Key('guest-home-mascot'),
+                                      size: 54,
+                                    ),
+                                    const SizedBox(width: 4),
                                     const Icon(
                                       Icons.chevron_right_rounded,
                                       color: ExmaColors.olive,
@@ -162,7 +188,7 @@ class GuestHomeScreen extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 10),
                           _GuestActionCard(
                             cardKey: const Key('guest-home-groups'),
                             icon: Icons.lock_outline_rounded,
@@ -235,7 +261,7 @@ class _GuestActionCard extends StatelessWidget {
         key: cardKey,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(
             children: [
               ExmaBadgeIcon(

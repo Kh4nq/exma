@@ -77,6 +77,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
     return BillPage(
       title: 'Thông báo',
+      waveVariant: ExmaWaveVariant.topRightRings,
       onRefresh: controller.loadNotifications,
       actions: [
         IconButton(
@@ -172,22 +173,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             ),
           )
         else if (state.items.isEmpty)
-          ExmaCalloutCard(
-            child: Row(
-              children: const [
-                ExmaBadgeIcon(Icons.notifications_none_rounded),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Không có thông báo nào.',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: ExmaColors.pastelInk,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          const ExmaEmptyState(
+            mascotSize: 68,
+            title: 'Không có thông báo nào.',
           )
         else ...[
           if (actionNeeded.isNotEmpty) ...[

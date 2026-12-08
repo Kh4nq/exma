@@ -164,8 +164,11 @@ class HomeScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          const _HomeHeroEmblem(),
+                          const SizedBox(width: 8),
+                          const ExmaGhostMascot(
+                            key: Key('home-mascot'),
+                            size: 86,
+                          ),
                         ],
                       ),
                     ),
@@ -355,19 +358,18 @@ class _SectionPillAction extends StatelessWidget {
       color: ExmaColors.pastel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: ExmaColors.calloutBorder),
       ),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Text(
             label,
             style: const TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
-              color: ExmaColors.olive,
+              color: ExmaColors.pastelInk,
             ),
           ),
         ),
@@ -396,7 +398,7 @@ class _HomeGroupCard extends StatelessWidget {
     return Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         side: const BorderSide(color: ExmaColors.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -407,7 +409,20 @@ class _HomeGroupCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           child: Row(
             children: [
-              const ExmaBadgeIcon(Icons.groups_outlined),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: ExmaColors.pastel,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.groups_outlined,
+                  size: 20,
+                  color: ExmaColors.olive,
+                ),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -502,69 +517,6 @@ class _HomePersonRow extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _HomeHeroEmblem extends StatelessWidget {
-  const _HomeHeroEmblem();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 78,
-      height: 78,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: ExmaColors.pastel.withValues(alpha: 0.72),
-              shape: BoxShape.circle,
-            ),
-          ),
-          Transform.rotate(
-            angle: 0.10,
-            child: Container(
-              width: 46,
-              height: 52,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: ExmaColors.calloutBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: ExmaColors.olive.withValues(alpha: 0.10),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.receipt_long_rounded,
-                    size: 22,
-                    color: ExmaColors.olive,
-                  ),
-                  SizedBox(height: 3),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircleAvatar(radius: 2.5, backgroundColor: ExmaColors.olive),
-                      SizedBox(width: 5),
-                      CircleAvatar(radius: 2.5, backgroundColor: ExmaColors.olive),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

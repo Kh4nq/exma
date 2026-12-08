@@ -85,18 +85,35 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
             child: InkWell(
               borderRadius: BorderRadius.circular(999),
               onTap: () => context.go('/login'),
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: ExmaColors.pastel,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: ExmaColors.calloutBorder),
-                ),
-                child: const Icon(
-                  Icons.arrow_back_rounded,
-                  size: 20,
-                  color: ExmaColors.olive,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: ExmaColors.pastel,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: ExmaColors.calloutBorder),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back_rounded,
+                        size: 20,
+                        color: ExmaColors.olive,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Quay lại',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: ExmaColors.olive,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -105,9 +122,9 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
           Text(
             title,
             style: const TextStyle(
-              fontSize: 23,
+              fontSize: 26.5,
               fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
+              letterSpacing: -0.45,
               color: ExmaColors.pastelInk,
             ),
           ),

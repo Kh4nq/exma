@@ -333,9 +333,11 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
               if (bills.isEmpty) {
                 return const [
                   Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text(
-                      'Thùng rác trống. Các bản nháp đã bỏ sẽ hiển thị tại đây.',
+                    padding: EdgeInsets.only(top: 16),
+                    child: ExmaEmptyState(
+                      mascotSize: 68,
+                      title:
+                          'Thùng rác trống. Các bản nháp đã bỏ sẽ hiển thị tại đây.',
                     ),
                   ),
                 ];

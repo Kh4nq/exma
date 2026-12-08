@@ -16,12 +16,14 @@ class BillEditorScreen extends ConsumerStatefulWidget {
   final String draftId;
   final String? initialScope;
   final String? initialGroupId;
+  final bool autoStartOcr;
 
   const BillEditorScreen({
     super.key,
     this.draftId = 'new',
     this.initialScope,
     this.initialGroupId,
+    this.autoStartOcr = false,
   });
 
   @override
@@ -35,6 +37,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   final _dateCtrl = TextEditingController();
   bool _guestParticipantsLoaded = false;
   bool _seededInitialQuery = false;
+  bool _didAutoStartOcr = false;
 
   @override
   void dispose() {
@@ -180,6 +183,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     if (c.loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    if (widget.draftId == 'new' &&
+        widget.autoStartOcr &&
+        !_didAutoStartOcr &&
+        !c.loadFailed) {
+      _didAutoStartOcr = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openOcrScanner(c, autoTitleIfEmpty: true);
+        }
+      });
+    }
     if (c.loadFailed) {
       return BillPage(
         title: 'Không mở được bản nháp',
@@ -259,6 +273,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       canPop: !c.busy,
       child: BillPage(
         title: widget.draftId == 'new' ? 'Thêm hóa đơn' : 'Sửa bản nháp',
+        showBackLabel: c.step == 0,
         bottom: Row(
           children: [
             if (c.step > 0)

@@ -228,22 +228,30 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                   Card(
                     key: const Key('search-empty-vault-card'),
                     child: Padding(
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Kho hóa đơn chưa có món để tra cứu',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: ExmaColors.olive,
-                            ),
+                          const Row(
+                            children: [
+                              ExmaGhostMascot(size: 44),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Kho hóa đơn chưa có món để tra cứu',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: ExmaColors.olive,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 6),
                           const Text(
                             'Chưa có hóa đơn đã xác nhận nào trong kho. Hãy tạo và chốt hóa đơn trước để tra cứu đơn giá theo từng lần mua.',
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           OutlinedButton.icon(
                             key: const Key('search-empty-open-vault'),
                             onPressed: () => popOrGo(context, homeRoute),
@@ -264,22 +272,30 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
                 Card(
                   key: const Key('search-no-match-card'),
                   child: Padding(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Không tìm thấy mặt hàng phù hợp',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: ExmaColors.olive,
-                          ),
+                        const Row(
+                          children: [
+                            ExmaGhostMascot(size: 44),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Không tìm thấy mặt hàng phù hợp',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: ExmaColors.olive,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 6),
                         const Text(
                           'Chưa có mặt hàng khớp từ khóa hoặc bộ lọc đang chọn trong các hóa đơn đã xác nhận.',
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
