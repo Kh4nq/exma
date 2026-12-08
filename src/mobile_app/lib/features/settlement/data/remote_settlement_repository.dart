@@ -419,12 +419,16 @@ class RemotePaymentProfileRepository implements PaymentProfileRepository {
   @override
   Future<PaymentProfileDto> uploadMyQrImage({
     required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
     String? idempotencyKey,
   }) async {
     final res = await _client.postMultipart(
       '/users/me/payment-profile/qr',
       fileField: 'file',
       filePath: filePath,
+      fileBytes: fileBytes,
+      fileName: fileName,
       idempotencyKey: idempotencyKey,
     );
     return PaymentProfileDto.fromJson(res.data);

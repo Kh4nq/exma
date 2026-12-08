@@ -1130,9 +1130,14 @@ class MockSettlementRepository
   @override
   Future<PaymentProfileDto> uploadMyQrImage({
     required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
     String? idempotencyKey,
   }) async {
-    _qrBytesByUser[currentUserId] = kSampleQrPngBytes;
+    _qrBytesByUser[currentUserId] =
+        (fileBytes != null && fileBytes.isNotEmpty)
+            ? List<int>.unmodifiable(fileBytes)
+            : kSampleQrPngBytes;
     final prev = _profiles[currentUserId];
     final next = PaymentProfileDto(
       id: prev?.id ?? 'pp_$currentUserId',

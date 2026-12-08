@@ -24,14 +24,30 @@ class MainShell extends ConsumerStatefulWidget {
   ConsumerState<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends ConsumerState<MainShell> {
+class _MainShellState extends ConsumerState<MainShell>
+    with WidgetsBindingObserver {
   String? _bootstrappedScope;
   bool _isAddMenuOpen = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scheduleBootstrapIfNeeded(ref.read(billSessionProvider));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ref.read(billSessionProvider).isAuthenticated) {
+      ref.read(notificationControllerProvider.notifier).refreshUnreadSilently();
+    }
   }
 
   @override
@@ -69,6 +85,9 @@ class _MainShellState extends ConsumerState<MainShell> {
       setState(() => _isAddMenuOpen = false);
     }
     context.go(route);
+    if (ref.read(billSessionProvider).isAuthenticated) {
+      ref.read(notificationControllerProvider.notifier).refreshUnreadSilently();
+    }
   }
 
   void _openQuickAdd(String route) {

@@ -32,6 +32,8 @@ class _SettlementApiCall {
   final String? idempotencyKey;
   final String? fileField;
   final String? filePath;
+  final List<int>? fileBytes;
+  final String? fileName;
 
   const _SettlementApiCall(
     this.method,
@@ -41,6 +43,8 @@ class _SettlementApiCall {
     this.idempotencyKey,
     this.fileField,
     this.filePath,
+    this.fileBytes,
+    this.fileName,
   });
 }
 
@@ -140,6 +144,8 @@ class _FakeSettlementApiClient implements ApiClient {
     String path, {
     required String fileField,
     required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
     Map<String, String>? fields,
     String? idempotencyKey,
     bool includeAuth = true,
@@ -150,6 +156,8 @@ class _FakeSettlementApiClient implements ApiClient {
           path,
           fileField: fileField,
           filePath: filePath,
+          fileBytes: fileBytes,
+          fileName: fileName,
           idempotencyKey: idempotencyKey,
         ),
       );

@@ -24,6 +24,7 @@ class DioApiClient implements ApiClient {
   final TokenStore _tokenStore;
   final AppConfig _config;
   final Future<void> Function()? _onUnauthorized;
+  final void Function()? _onConnected;
   final Uuid _uuid;
 
   DioApiClient({
@@ -31,11 +32,13 @@ class DioApiClient implements ApiClient {
     required TokenStore tokenStore,
     AppConfig config = const AppConfig(),
     Future<void> Function()? onUnauthorized,
+    void Function()? onConnected,
     Uuid uuid = const Uuid(),
   })  : _dio = dio,
         _tokenStore = tokenStore,
         _config = config,
         _onUnauthorized = onUnauthorized,
+        _onConnected = onConnected,
         _uuid = uuid;
 
   static const _nonIdempotentMutationPaths = {
@@ -137,18 +140,97 @@ class DioApiClient implements ApiClient {
         includeAuth: includeAuth,
       );
 
+  ({String fileName, DioMediaType? contentType}) _resolveMultipartFileMeta({
+    required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
+  }) {
+    DioMediaType? mediaType;
+    String? defaultExt;
+
+    if (fileBytes != null) {
+      if (fileBytes.length >= 4 &&
+          fileBytes[0] == 0x89 &&
+          fileBytes[1] == 0x50 &&
+          fileBytes[2] == 0x4E &&
+          fileBytes[3] == 0x47) {
+        mediaType = DioMediaType('image', 'png');
+        defaultExt = '.png';
+      } else if (fileBytes.length >= 3 &&
+          fileBytes[0] == 0xFF &&
+          fileBytes[1] == 0xD8 &&
+          fileBytes[2] == 0xFF) {
+        mediaType = DioMediaType('image', 'jpeg');
+        defaultExt = '.jpg';
+      }
+    }
+
+    String rawName = (fileName ?? '').trim();
+    if (rawName.isEmpty) {
+      final cleanedPath =
+          filePath.trim().replaceFirst(RegExp(r'^blob:'), '');
+      final segments = cleanedPath.split(RegExp(r'[/\\]'));
+      rawName = segments.isEmpty ? '' : segments.last.trim();
+    }
+
+    final lowerName = rawName.toLowerCase();
+    final lowerPath = filePath.trim().toLowerCase();
+    if (mediaType == null) {
+      if (lowerName.endsWith('.png') || lowerPath.endsWith('.png')) {
+        mediaType = DioMediaType('image', 'png');
+        defaultExt = '.png';
+      } else if (lowerName.endsWith('.jpg') ||
+          lowerName.endsWith('.jpeg') ||
+          lowerPath.endsWith('.jpg') ||
+          lowerPath.endsWith('.jpeg')) {
+        mediaType = DioMediaType('image', 'jpeg');
+        defaultExt = '.jpg';
+      }
+    }
+
+    String resolvedName = rawName.isEmpty ? 'qr${defaultExt ?? '.png'}' : rawName;
+    if (defaultExt != null) {
+      final hasValidExt = resolvedName.toLowerCase().endsWith('.png') ||
+          resolvedName.toLowerCase().endsWith('.jpg') ||
+          resolvedName.toLowerCase().endsWith('.jpeg');
+      if (!hasValidExt) {
+        resolvedName = '$resolvedName$defaultExt';
+      }
+    }
+
+    return (fileName: resolvedName, contentType: mediaType);
+  }
+
   @override
   Future<ApiResponse<Map<String, dynamic>>> postMultipart(
     String path, {
     required String fileField,
     required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
     Map<String, String>? fields,
     String? idempotencyKey,
     bool includeAuth = true,
   }) async {
+    final meta = _resolveMultipartFileMeta(
+      filePath: filePath,
+      fileBytes: fileBytes,
+      fileName: fileName,
+    );
+    final multipartFile = fileBytes != null
+        ? MultipartFile.fromBytes(
+            fileBytes,
+            filename: meta.fileName,
+            contentType: meta.contentType,
+          )
+        : await MultipartFile.fromFile(
+            filePath,
+            filename: meta.fileName,
+            contentType: meta.contentType,
+          );
     final formData = FormData.fromMap({
       if (fields != null) ...fields,
-      fileField: await MultipartFile.fromFile(filePath),
+      fileField: multipartFile,
     });
     return _sendJson(
       method: 'POST',
@@ -179,6 +261,7 @@ class DioApiClient implements ApiClient {
           responseType: ResponseType.bytes,
         ),
       );
+      _onConnected?.call();
       return response.data ?? const <int>[];
     } on DioException catch (e) {
       await _handleDioException(
@@ -218,6 +301,8 @@ class DioApiClient implements ApiClient {
         options: Options(
           method: method,
           headers: headers,
+          contentType:
+              body is FormData ? Headers.multipartFormDataContentType : null,
           responseType: ResponseType.json,
         ),
       );
@@ -227,6 +312,7 @@ class DioApiClient implements ApiClient {
             (payload is String && payload.trim().isEmpty) ||
             (payload is List && payload.isEmpty);
         if (response.statusCode == 204 || isEmptyPayload) {
+          _onConnected?.call();
           return ApiResponse(
             data: const <String, dynamic>{},
             requestId: response.headers.value('x-request-id') ?? '',
@@ -236,6 +322,7 @@ class DioApiClient implements ApiClient {
         if (payload is Map<String, dynamic> &&
             payload['data'] == null &&
             payload['meta'] is Map<String, dynamic>) {
+          _onConnected?.call();
           final meta = payload['meta'] as Map<String, dynamic>;
           return ApiResponse(
             data: const <String, dynamic>{},
@@ -254,6 +341,7 @@ class DioApiClient implements ApiClient {
           message: 'Phản hồi máy chủ không đúng định dạng JSON.',
         );
       }
+      _onConnected?.call();
       return ApiResponse.fromJson(payload, (data) => data);
     } on DioException catch (e) {
       await _handleDioException(

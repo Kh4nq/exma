@@ -81,8 +81,12 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       return;
     }
     // UC-16: Opening an external banking app NEVER mutates transfer status.
-    final uri = Uri.parse(
-      'https://img.vietqr.io/?account=${Uri.encodeComponent(cleanAccount)}&amount=${t.amountVnd}',
+    final uri = buildVietQrQuickLinkUri(
+      bankName: t.bankName,
+      accountNumber: cleanAccount,
+      amountVnd: t.amountVnd,
+      accountHolder: t.accountHolder,
+      memo: _suggestedMemo(t),
     );
     final launched =
         await ref.read(externalBankLauncherProvider).openBankApp(uri);

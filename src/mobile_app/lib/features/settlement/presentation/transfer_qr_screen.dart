@@ -53,8 +53,12 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
             });
             return;
           }
-          final uri = Uri.parse(
-            'https://img.vietqr.io/?account=${Uri.encodeComponent(cleanAccount)}&amount=${detail?.amountVnd ?? 0}',
+          final uri = buildVietQrQuickLinkUri(
+            bankName: detail?.bankName,
+            accountNumber: cleanAccount,
+            amountVnd: detail?.amountVnd ?? 0,
+            accountHolder: detail?.accountHolder,
+            memo: memo,
           );
           await ref.read(externalBankLauncherProvider).openBankApp(uri);
           if (!mounted) return;
