@@ -403,6 +403,9 @@ class AuthController extends StateNotifier<AuthState> {
         return 'Email hoặc mật khẩu không đúng.';
       case 'EMAIL_ALREADY_EXISTS':
         return 'Email này đã được đăng ký.';
+      case 'NETWORK_ERROR':
+      case 'OFFLINE':
+        return 'Không kết nối được tới máy chủ. Hãy kiểm tra mạng hoặc bật máy chủ Backend (cổng 8000) rồi thử lại, hoặc dùng Chế độ Khách ở màn Đăng nhập.';
       default:
         return error.message;
     }

@@ -309,4 +309,31 @@ void main() {
     final r2 = await client.delete('/users/me/payment-profile/qr');
     expect(r2.data, isEmpty);
   });
+
+  test('connectionError on /auth/register throws Vietnamese NETWORK_ERROR',
+      () async {
+    final adapter = _MockAdapter((options, _) async {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'Connection refused',
+      );
+    });
+
+    final client = buildClient(adapter);
+    await expectLater(
+      () => client.post('/auth/register', body: {'email': 'a@b.com'}),
+      throwsA(
+        isA<ApiError>()
+            .having((e) => e.code, 'code', 'NETWORK_ERROR')
+            .having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('Không thể kết nối tới máy chủ'),
+                isNot(contains('Connection refused')),
+              ),
+            ),
+      ),
+    );
+  });
 }

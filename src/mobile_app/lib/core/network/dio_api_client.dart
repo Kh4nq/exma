@@ -308,7 +308,7 @@ class DioApiClient implements ApiClient {
       _throwNetworkUncertain(
         path,
         idempotencyKey,
-        e.message ?? 'Kết nối không ổn định, chưa rõ kết quả xử lý.',
+        'Kết nối mạng bị gián đoạn, chưa rõ máy chủ đã xử lý yêu cầu hay chưa.',
       );
     }
 
@@ -336,7 +336,9 @@ class DioApiClient implements ApiClient {
     throw ApiError(
       statusCode: statusCode,
       code: isTimeoutOrNetwork ? 'NETWORK_ERROR' : 'HTTP_ERROR',
-      message: e.message ?? 'Không thể kết nối tới máy chủ.',
+      message: isTimeoutOrNetwork
+          ? 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng hoặc bật máy chủ Backend rồi thử lại.'
+          : 'Máy chủ không phản hồi hợp lệ. Vui lòng thử lại.',
     );
   }
 
