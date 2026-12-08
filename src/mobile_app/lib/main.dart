@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/bills_app.dart';
@@ -42,7 +44,18 @@ List<Override> buildDemoMockOverrides({
     billRepositoryProvider.overrideWith((ref) {
       final session = ref.watch(billSessionProvider);
       if (session.isGuest) {
-        return ref.watch(webGuestBillRepositoryProvider);
+        return kIsWeb || repository != null
+            ? ref.watch(webGuestBillRepositoryProvider)
+            : ref.watch(guestBillRepositoryProvider);
+      }
+      if (repo is MockBillRepository &&
+          session.userId != null &&
+          session.userId!.isNotEmpty) {
+        repo.ownerId = session.userId!;
+        final cleanName = session.displayName?.trim();
+        if (cleanName != null && cleanName.isNotEmpty) {
+          repo.knownUserNames[session.userId!] = cleanName;
+        }
       }
       return repo;
     }),
@@ -99,11 +112,16 @@ Future<void> runExmaApp({
     return;
   }
 
+  final useNativeAndroidAi =
+      demoMock && !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   runApp(
     buildExmaAppScope(
       classifier: classifier,
       demoMock: demoMock,
-      extraOverrides: extraOverrides,
+      extraOverrides: [
+        if (useNativeAndroidAi) ...aiPlatformOverrides(classifier: classifier),
+        ...extraOverrides,
+      ],
     ),
   );
 }

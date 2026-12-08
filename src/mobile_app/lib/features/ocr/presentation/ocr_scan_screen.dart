@@ -89,9 +89,14 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       error = null;
     });
     // Capture paired dependencies before awaiting native picker UI.
+    final useMockSample = source == null && !ref.read(isMockOcrProvider);
     final picker = ref.read(receiptImagePickerProvider),
-        engine = ref.read(ocrEngineProvider),
-        parser = ref.read(receiptParserProvider);
+        engine = useMockSample
+            ? ref.read(mockOcrServiceProvider)
+            : ref.read(ocrEngineProvider),
+        parser = useMockSample
+            ? ref.read(mockOcrServiceProvider)
+            : ref.read(receiptParserProvider);
     try {
       final path =
           source == null ? 'mock://hd05' : await picker.pickImage(source);
@@ -200,7 +205,8 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         onApply: () => _applied = true,
       );
     }
-    final mock = ref.watch(isMockOcrProvider);
+    final showSampleAction =
+        ref.watch(isMockOcrProvider) || ref.watch(demoModeProvider);
     return BillPage(
       title: 'Quét hóa đơn',
       actions: [TextButton(onPressed: cancel, child: const Text('Hủy OCR'))],
@@ -226,7 +232,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
                 'Chụp thẳng mặt hóa đơn, rõ tên món và cột thành tiền. Bạn luôn được kiểm tra lại từng dòng trước khi đưa vào nháp.',
                 textAlign: TextAlign.center,
               ),
-              if (mock) ...[
+              if (showSampleAction) ...[
                 const SizedBox(height: 8),
                 Center(
                   child: TextButton.icon(

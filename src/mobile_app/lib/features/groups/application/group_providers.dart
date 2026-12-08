@@ -54,6 +54,15 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
 
   if (maybeBillRepo is MockBillRepository) {
     final billRepo = maybeBillRepo;
+    if (ref.read(demoModeProvider) &&
+        session.userId != null &&
+        session.userId!.isNotEmpty) {
+      billRepo.ownerId = session.userId!;
+      if (session.displayName != null &&
+          session.displayName!.trim().isNotEmpty) {
+        billRepo.knownUserNames[session.userId!] = session.displayName!.trim();
+      }
+    }
     for (final g in repo.currentGroups) {
       billRepo.knownGroupNames[g.id] = g.name;
       for (final m in g.members) {
@@ -85,16 +94,28 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
   }
 
   ref.listen<SessionState>(billSessionProvider, (_, next) {
-    if (next.userId != null) {
+    BillRepository? currentBillRepo;
+    try {
+      currentBillRepo = ref.read(billRepositoryProvider);
+    } catch (_) {
+      currentBillRepo = null;
+    }
+    final activeMockBillRepo = currentBillRepo is MockBillRepository
+        ? currentBillRepo
+        : (maybeBillRepo is MockBillRepository ? maybeBillRepo : null);
+    if (next.userId != null && next.userId!.isNotEmpty) {
       repo.currentUserId = next.userId!;
-      if (ref.read(demoModeProvider) && maybeBillRepo is MockBillRepository) {
-        maybeBillRepo.ownerId = next.userId!;
+      if (ref.read(demoModeProvider) && activeMockBillRepo != null) {
+        activeMockBillRepo.ownerId = next.userId!;
       }
     }
-    if (next.displayName != null && next.displayName!.isNotEmpty) {
-      repo.currentDisplayName = next.displayName!;
-      if (next.userId != null && maybeBillRepo is MockBillRepository) {
-        maybeBillRepo.knownUserNames[next.userId!] = next.displayName!;
+    if (next.displayName != null && next.displayName!.trim().isNotEmpty) {
+      repo.currentDisplayName = next.displayName!.trim();
+      if (next.userId != null &&
+          next.userId!.isNotEmpty &&
+          activeMockBillRepo != null) {
+        activeMockBillRepo.knownUserNames[next.userId!] =
+            next.displayName!.trim();
       }
     }
   });

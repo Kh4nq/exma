@@ -666,7 +666,8 @@ class BillEditorController extends ChangeNotifier {
       }
     } on NetworkUncertainException catch (e) {
       uncertain = e;
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('BillEditorController.submit failed: $e\n$st');
       if (e is ApiError && e.code == 'IDEMPOTENCY_IN_PROGRESS') {
         uncertain = NetworkUncertainException(
             idempotencyKey: confirmKey ?? saveKey!,
@@ -749,7 +750,8 @@ class BillEditorController extends ChangeNotifier {
       hasVersionConflict = false;
     } on NetworkUncertainException catch (e) {
       uncertain = e;
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('BillEditorController.checkStatus failed: $e\n$st');
       if (e is ApiError && e.code == 'IDEMPOTENCY_IN_PROGRESS') {
         uncertain = NetworkUncertainException(
             idempotencyKey: confirmKey ?? saveKey!,
