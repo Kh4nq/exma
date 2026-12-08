@@ -230,12 +230,13 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
 
   BillItemInput? get value {
     try {
-      if (!RegExp(r'^\d+$').hasMatch(price.text)) return null;
+      final pRaw = price.text.trim();
+      if (!RegExp(r'^\d+$').hasMatch(pRaw)) return null;
       return BillItemInput(
         name: name.text,
         unit: unit.text,
-        unitPriceVnd: int.parse(price.text),
-        quantity: ExactQuantity.parse(quantity.text),
+        unitPriceVnd: int.parse(pRaw),
+        quantity: ExactQuantity.parse(quantity.text.trim()),
         categoryCode: category,
         beneficiaryIds: ids,
       );

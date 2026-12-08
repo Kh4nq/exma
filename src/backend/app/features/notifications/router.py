@@ -78,29 +78,67 @@ def update_me_payment_profile_hd06(
 async def upload_my_qr(
     request: Request,
     file: UploadFile = File(...),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     content = await file.read()
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload={"size": len(content), "content_type": file.content_type or ""},
+    )
+    if cached is not None:
+        return cached
     data = service.save_my_qr_image(
         db,
         current_user=current_user,
         content=content,
         content_type=file.content_type or "",
     )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     db.commit()
-    return ok_response(data, request)
+    return resp
 
 
 @user_payment_profile_router.delete("/qr")
 def delete_my_qr(
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=None,
+    )
+    if cached is not None:
+        return cached
     data = service.delete_my_qr_image(db, current_user=current_user)
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
     db.commit()
-    return ok_response(data, request)
+    return resp
 
 
 @transfer_payment_router.get("/{transfer_id}/payment-info")

@@ -63,7 +63,11 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
             'Kết nối gián đoạn khi tạo nhóm. Bấm lại để kiểm tra với cùng khóa giao dịch.';
       });
     } on ApiError catch (e) {
-      _pendingKey = null;
+      if (e.code != 'IDEMPOTENCY_IN_PROGRESS' &&
+          e.code != 'NETWORK_ERROR' &&
+          e.code != 'OFFLINE') {
+        _pendingKey = null;
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -129,6 +133,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                     controller: _nameCtrl,
                     maxLength: 120,
                     textInputAction: TextInputAction.next,
+                    onChanged: (_) => _pendingKey = null,
                     decoration: exmaEmbeddedDecoration(
                       labelText: 'Tên nhóm',
                       hintText: 'Ví dụ: Chuyến đi cuối tuần',
@@ -144,6 +149,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                     controller: _descCtrl,
                     maxLength: 500,
                     maxLines: 2,
+                    onChanged: (_) => _pendingKey = null,
                     decoration: exmaEmbeddedDecoration(
                       labelText: 'Mô tả',
                       hintText: 'Chi phí sinh hoạt hoặc chuyến đi chung',

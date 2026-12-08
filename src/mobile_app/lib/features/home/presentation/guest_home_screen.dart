@@ -6,6 +6,7 @@ import '../../../core/session/session_state.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_models.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../search_stats/application/search_stats_providers.dart';
 
 /// Offline Guest home screen matching Figma `UI-57` & `UI-58`.
 /// Does not render the 4-tab account `MainShell` and preserves `guest_*` SQLite.
@@ -19,8 +20,10 @@ class GuestHomeScreen extends ConsumerWidget {
             const <BillSummaryDto>[];
     final confirmedBills =
         vaultBills.where((b) => b.status == BillStatus.confirmed).toList();
-    final totalSpentVnd =
-        confirmedBills.fold<int>(0, (sum, b) => sum + b.totalAmountVnd);
+    final selectedMonth = ref.watch(selectedStatsMonthProvider);
+    final monthlyStats =
+        ref.watch(monthlyStatsProvider(selectedMonth)).valueOrNull?.data;
+    final totalSpentVnd = monthlyStats?.totalSpentVnd ?? 0;
 
     return Scaffold(
       backgroundColor: ExmaColors.cream,

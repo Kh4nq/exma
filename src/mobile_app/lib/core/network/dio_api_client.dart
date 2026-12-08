@@ -38,10 +38,25 @@ class DioApiClient implements ApiClient {
         _onUnauthorized = onUnauthorized,
         _uuid = uuid;
 
+  static const _nonIdempotentMutationPaths = {
+    '/auth/register',
+    '/auth/login',
+    '/auth/verify-otp',
+    '/auth/resend-otp',
+    '/settlements/preview',
+  };
+
+  String _normalizePath(String path) => path.split('?').first;
+
   bool _shouldAttachAuth(String path, bool includeAuth) {
     if (!includeAuth) return false;
-    final cleanPath = path.split('?').first;
+    final cleanPath = _normalizePath(path);
     return !_publicAuthPaths.contains(cleanPath);
+  }
+
+  bool _isIdempotentMutation(String path, bool isMutating) {
+    if (!isMutating) return false;
+    return !_nonIdempotentMutationPaths.contains(_normalizePath(path));
   }
 
   @override
@@ -185,8 +200,9 @@ class DioApiClient implements ApiClient {
     required bool isMutating,
     required bool includeAuth,
   }) async {
-    final effectiveKey =
-        isMutating ? (idempotencyKey ?? _uuid.v4()) : idempotencyKey;
+    final effectiveKey = _isIdempotentMutation(path, isMutating)
+        ? (idempotencyKey ?? _uuid.v4())
+        : null;
     final effectiveIncludeAuth = _shouldAttachAuth(path, includeAuth);
     var sentBearerToken = false;
     try {

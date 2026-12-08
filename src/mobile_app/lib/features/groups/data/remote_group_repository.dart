@@ -271,6 +271,19 @@ class RemoteGroupRepository implements GroupRepository {
   }
 
   @override
+  Future<ClaimRequestDto?> getClaimRequestById(String requestId) async {
+    try {
+      final res = await _client.get('/claim-requests/$requestId');
+      return ClaimRequestDto.fromJson(res.data);
+    } on ApiError catch (e) {
+      if (e.statusCode == 404) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  @override
   Future<ClaimRequestDto> submitClaimByRequestId(
     String claimRequestId, {
     required int expectedContentVersion,

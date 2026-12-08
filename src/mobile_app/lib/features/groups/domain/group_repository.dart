@@ -51,6 +51,9 @@ abstract class GroupRepository {
   /// has been opened yet (`404` on `/bills/{bill_id}/claims`).
   Future<ClaimRequestDto?> getBillClaims(String billId);
 
+  /// Fetches a specific claim request by ID (falls back to `null` on `404`).
+  Future<ClaimRequestDto?> getClaimRequestById(String requestId);
+
   Future<ClaimRequestDto> submitClaimByRequestId(
     String claimRequestId, {
     required int expectedContentVersion,

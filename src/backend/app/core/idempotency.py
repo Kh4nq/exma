@@ -4,19 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.ids import uuid7_str
-from app.core.time_utils import ensure_utc, utc_now
+from app.core.time_utils import utc_now
 from app.models import IdempotencyRecord
 
 IDEMPOTENCY_TTL_DAYS = 7
@@ -75,6 +76,11 @@ def _load_record(
     )
 
 
+def _reset_lock_timeout(db: Session, is_postgres: bool) -> None:
+    if is_postgres:
+        db.execute(text("SET LOCAL lock_timeout = '0'"))
+
+
 def check_idempotency(
     db: Session,
     *,
@@ -82,6 +88,7 @@ def check_idempotency(
     request: Request,
     idempotency_key: str | None,
     payload: Any,
+    authorize: Callable[[], None] | None = None,
 ) -> tuple[JSONResponse | None, str | None]:
     """Atomically claim or replay an Idempotency-Key per HD01 §6.2.
 
@@ -109,19 +116,27 @@ def check_idempotency(
     bind = db.get_bind()
     is_postgres = bind is not None and bind.dialect.name == "postgresql"
 
-    if is_postgres:
-        db.execute(text("SET LOCAL lock_timeout = '3s'"))
+    # Atomically prune expired key records before attempting claim (safe under concurrency).
+    db.execute(
+        delete(IdempotencyRecord).where(
+            IdempotencyRecord.actor_user_id == actor_user_id,
+            IdempotencyRecord.http_method == method,
+            IdempotencyRecord.request_path == path,
+            IdempotencyRecord.idempotency_key == key,
+            IdempotencyRecord.expires_at <= now,
+        )
+    )
 
-    # Clean up expired record if present before claiming
     existing = _load_record(
         db, actor_user_id=actor_user_id, method=method, path=path, key=key
     )
     if existing is not None:
-        if ensure_utc(existing.expires_at) <= now:
-            db.delete(existing)
-            db.flush()
-        else:
-            return _resolve_existing_record(db, existing, req_hash=req_hash), req_hash
+        if authorize is not None:
+            authorize()
+        return _resolve_existing_record(db, existing, req_hash=req_hash), req_hash
+
+    if is_postgres:
+        db.execute(text("SET LOCAL lock_timeout = '3s'"))
 
     try:
         if is_postgres:
@@ -149,11 +164,14 @@ def check_idempotency(
                 .returning(IdempotencyRecord.id)
             )
             inserted_id = db.scalar(stmt)
+            _reset_lock_timeout(db, is_postgres)
             if inserted_id is None:
                 winner = _load_record(
                     db, actor_user_id=actor_user_id, method=method, path=path, key=key
                 )
                 if winner is not None:
+                    if authorize is not None:
+                        authorize()
                     return _resolve_existing_record(db, winner, req_hash=req_hash), req_hash
                 db.rollback()
                 raise AppError(
@@ -178,10 +196,13 @@ def check_idempotency(
                 )
                 db.flush()
     except IntegrityError:
+        _reset_lock_timeout(db, is_postgres)
         winner = _load_record(
             db, actor_user_id=actor_user_id, method=method, path=path, key=key
         )
         if winner is not None:
+            if authorize is not None:
+                authorize()
             return _resolve_existing_record(db, winner, req_hash=req_hash), req_hash
         db.rollback()
         raise AppError(
@@ -189,13 +210,19 @@ def check_idempotency(
             code="IDEMPOTENCY_IN_PROGRESS",
             message="Yêu cầu với Idempotency-Key này đang được xử lý.",
         )
-    except OperationalError:
-        db.rollback()
-        raise AppError(
-            status_code=409,
-            code="IDEMPOTENCY_IN_PROGRESS",
-            message="Yêu cầu với Idempotency-Key này đang được xử lý.",
+    except OperationalError as exc:
+        pgcode = getattr(getattr(exc, "orig", None), "pgcode", None)
+        is_lock_timeout = pgcode in ("55P03", "57014") or (
+            "lock timeout" in str(exc).lower() or "database is locked" in str(exc).lower()
         )
+        if is_lock_timeout:
+            db.rollback()
+            raise AppError(
+                status_code=409,
+                code="IDEMPOTENCY_IN_PROGRESS",
+                message="Yêu cầu với Idempotency-Key này đang được xử lý.",
+            ) from exc
+        raise
 
     return None, req_hash
 

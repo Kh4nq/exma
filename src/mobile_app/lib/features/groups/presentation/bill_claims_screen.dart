@@ -30,6 +30,16 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
   final _rejectReasonCtrl = TextEditingController();
   String? _feedback;
   bool _isError = false;
+  String? _pendingOpenKey;
+  String? _pendingCloseKey;
+  String? _pendingReviewKey;
+  String? _pendingReviewSubId;
+  String? _pendingReviewAction;
+
+  bool _shouldRetainIdempotencyKey(ApiError e) =>
+      e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+      e.code == 'NETWORK_ERROR' ||
+      e.code == 'OFFLINE';
 
   @override
   void dispose() {
@@ -72,8 +82,10 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
 
   Future<void> _openClaimRequest(BillDetail bill) async {
     if (_busy) return;
+    final key = _pendingOpenKey ?? const Uuid().v4();
     setState(() {
       _busy = true;
+      _pendingOpenKey = key;
       _feedback = null;
       _isError = false;
     });
@@ -81,8 +93,9 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
       await ref.read(groupRepositoryProvider).openClaimRequest(
             bill.id,
             expectedVersion: bill.version,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingOpenKey = null;
       if (!mounted) return;
       _refreshAll();
       setState(() {
@@ -90,7 +103,15 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
         _feedback =
             'Đã gửi yêu cầu chọn món tới các thành viên nhóm. Đề nghị chờ duyệt chưa sinh nợ.';
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) _pendingOpenKey = null;
       if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT') _refreshAll();
       setState(() {
@@ -102,6 +123,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingOpenKey = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -116,8 +138,10 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
     bool navigateToEditAfterClose = false,
   }) async {
     if (_busy) return;
+    final key = _pendingCloseKey ?? const Uuid().v4();
     setState(() {
       _busy = true;
+      _pendingCloseKey = key;
       _feedback = null;
       _isError = false;
     });
@@ -125,8 +149,9 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
       await ref.read(groupRepositoryProvider).closeClaimRequest(
             bill.id,
             expectedVersion: bill.version,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingCloseKey = null;
       if (!mounted) return;
       _refreshAll();
       setState(() {
@@ -137,7 +162,15 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
       if (navigateToEditAfterClose && mounted) {
         _navigateToEditor(bill);
       }
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) _pendingCloseKey = null;
       if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT') _refreshAll();
       setState(() {
@@ -149,6 +182,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingCloseKey = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -173,8 +207,15 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
       return;
     }
 
+    final sameTarget = _pendingReviewSubId == submission.id &&
+        _pendingReviewAction == action;
+    final key = (sameTarget ? _pendingReviewKey : null) ?? const Uuid().v4();
+
     setState(() {
       _busy = true;
+      _pendingReviewKey = key;
+      _pendingReviewSubId = submission.id;
+      _pendingReviewAction = action;
       _feedback = null;
       _isError = false;
     });
@@ -186,8 +227,11 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
             expectedVersion: bill.version,
             expectedContentVersion: bill.contentVersion,
             rejectReason: action == 'REJECT' ? reason : null,
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: key,
           );
+      _pendingReviewKey = null;
+      _pendingReviewSubId = null;
+      _pendingReviewAction = null;
       if (!mounted) return;
       _rejectReasonCtrl.clear();
       _refreshAll();
@@ -200,7 +244,19 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
             : 'Đã gửi yêu cầu ${submission.memberName} chọn lại kèm lý do.';
         _isError = false;
       });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = e.message;
+        _isError = true;
+      });
     } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) {
+        _pendingReviewKey = null;
+        _pendingReviewSubId = null;
+        _pendingReviewAction = null;
+      }
       if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT' ||
           e.code == 'CONTENT_VERSION_CONFLICT') {
@@ -215,6 +271,9 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
         _isError = true;
       });
     } catch (_) {
+      _pendingReviewKey = null;
+      _pendingReviewSubId = null;
+      _pendingReviewAction = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -636,6 +695,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                             controller: _rejectReasonCtrl,
                             autofocus: true,
                             maxLines: 2,
+                            onChanged: (_) => _pendingReviewKey = null,
                             decoration: exmaEmbeddedDecoration(
                               labelText: 'Lý do yêu cầu chọn lại',
                               hintText: 'Vui lòng kiểm tra lại phần món đã chọn.',

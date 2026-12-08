@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
+import '../../../core/storage/storage_providers.dart';
+import '../../groups/application/group_providers.dart';
+import '../../ocr/presentation/receipt_image_screen.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -26,6 +30,29 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
   _DetailPendingAction? _pendingAction;
   String? _pendingKey;
   int? _pendingVersion;
+  String? _localImageCacheKey;
+  Future<String?>? _localImageFuture;
+
+  Future<String?> _localReceiptImageFuture(
+    String scopeNamespace,
+    String billId,
+  ) {
+    if (kIsWeb) return Future.value(null);
+    final key = '$scopeNamespace|$billId';
+    if (_localImageCacheKey != key || _localImageFuture == null) {
+      _localImageCacheKey = key;
+      _localImageFuture = () async {
+        try {
+          return await ref
+              .read(localBillImageStoreProvider)
+              .getImagePath(scopeNamespace: scopeNamespace, billId: billId);
+        } catch (_) {
+          return null;
+        }
+      }();
+    }
+    return _localImageFuture!;
+  }
 
   Future<void> _confirmAndTrash(BillDetail b) async {
     final confirmed = await showDialog<bool>(
@@ -196,8 +223,16 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
         _recoverVersionConflict();
         return;
       }
+      final retryable = e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+          e.code == 'NETWORK_ERROR' ||
+          e.code == 'OFFLINE' ||
+          (e.statusCode != null && e.statusCode! >= 500);
+      if (!retryable) {
+        _clearPending();
+      }
       setState(() {
         _busy = false;
+        if (!retryable) _uncertain = null;
         _actionError = friendlyBillApiError(e);
       });
     } catch (_) {
@@ -248,6 +283,13 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     _pendingVersion = null;
   }
 
+  void _dismissUncertain() {
+    setState(() {
+      _uncertain = null;
+      _actionError = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_uncertain != null) {
@@ -255,10 +297,22 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
         canPop: false,
         child: BillPage(
           title: 'Chưa rõ kết quả thao tác',
-          bottom: FilledButton(
-            key: const Key('detail-check-status'),
-            onPressed: _busy ? null : _checkUncertainStatus,
-            child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                key: const Key('detail-check-status'),
+                onPressed: _busy ? null : _checkUncertainStatus,
+                child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('detail-dismiss-uncertain'),
+                onPressed: _busy ? null : _dismissUncertain,
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
           children: [
             billCard(
@@ -313,6 +367,13 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
               final currentUserId = effectiveSessionUserId(session);
               final isOwner = currentUserId != null && b.ownerId == currentUserId;
               final isOwnerOnline = isOwner && !envelope.isFromStaleCache;
+              final group = b.scope == BillScopeType.group && b.groupId != null
+                  ? ref.watch(groupDetailProvider(b.groupId!)).valueOrNull?.data
+                  : null;
+              final canSettleGroup = b.scope == BillScopeType.group &&
+                  b.groupId != null &&
+                  currentUserId != null &&
+                  (group != null ? group.ownerId == currentUserId : isOwner);
               final names = {
                 for (final p in b.participantSummaries)
                   if (p.displayName.trim().isNotEmpty) p.userId: p.displayName,
@@ -374,6 +435,34 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                         style: const TextStyle(color: Colors.red),
                       ),
                     ),
+                  FutureBuilder<String?>(
+                    future: _localReceiptImageFuture(
+                      session.scopeNamespace,
+                      b.id,
+                    ),
+                    builder: (context, snap) {
+                      final path = snap.data;
+                      if (path == null || path.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            key: const Key('detail-view-receipt'),
+                            icon: const Icon(Icons.image_outlined, size: 18),
+                            label: const Text('Xem ảnh hóa đơn gốc'),
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => ReceiptImageScreen(path: path),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -609,9 +698,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                       ExmaSecondaryPillButton(
                         key: const Key('detail-settle-cta'),
                         onPressed: () {
-                          if (b.scope == BillScopeType.group &&
-                              b.groupId != null &&
-                              isOwner) {
+                          if (canSettleGroup) {
                             context.push(
                               '/settlements/new?scope=GROUP&groupId=${b.groupId}',
                             );
@@ -623,16 +710,12 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                           Icons.account_balance_wallet_outlined,
                         ),
                         child: Text(
-                          b.scope == BillScopeType.group &&
-                                  b.groupId != null &&
-                                  isOwner
+                          canSettleGroup
                               ? 'Tất toán công nợ nhóm'
                               : 'Xem & tất toán công nợ',
                         ),
                       ),
-                      if (b.scope == BillScopeType.group &&
-                          b.groupId != null &&
-                          isOwner)
+                      if (canSettleGroup)
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(

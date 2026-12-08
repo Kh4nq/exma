@@ -5,7 +5,10 @@ import '../../../core/network/network_providers.dart';
 import '../../../core/session/session_state.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../groups/application/group_providers.dart';
 import '../../notifications/application/notification_controller.dart';
+import '../../search_stats/application/search_stats_providers.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../data/mock_auth_repository.dart';
 import '../data/remote_auth_repository.dart';
 import '../domain/auth_models.dart';
@@ -68,7 +71,44 @@ class AuthController extends StateNotifier<AuthState> {
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final _otpPattern = RegExp(r'^\d{6}$');
 
-  AuthController(this._ref) : super(const AuthState());
+  AuthController(this._ref) : super(const AuthState()) {
+    if (_ref.read(sessionProvider).sessionExpired) {
+      state = state.copyWith(
+        sessionExpiredNotice: true,
+        errorCode: 'UNAUTHORIZED',
+        errorMessage: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+      );
+    }
+    _ref.listen<SessionState>(sessionProvider, (prev, next) {
+      if (next.sessionExpired && !(prev?.sessionExpired ?? false)) {
+        _ref.read(notificationControllerProvider.notifier).reset();
+        _ref.read(addedParticipantsProvider.notifier).clear();
+        _invalidateAccountState();
+        state = state.copyWith(
+          isLoading: false,
+          clearChallenge: true,
+          sessionExpiredNotice: true,
+          errorCode: 'UNAUTHORIZED',
+          errorMessage: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+        );
+      }
+    });
+  }
+
+  void _invalidateAccountState() {
+    _ref.invalidate(billFilterProvider);
+    _ref.invalidate(itemSearchQueryProvider);
+    _ref.invalidate(selectedStatsMonthProvider);
+    _ref.invalidate(billListProvider);
+    _ref.invalidate(unfilteredBillListProvider);
+    _ref.invalidate(billTrashListProvider);
+    _ref.invalidate(billDetailProvider);
+    _ref.invalidate(groupsListProvider);
+    _ref.invalidate(incomingInvitationsProvider);
+    _ref.invalidate(myPersonalDebtsProvider);
+    _ref.invalidate(settlementAllBillsProvider);
+    _ref.invalidate(myPaymentProfileProvider);
+  }
 
   AuthRepository get _repo => _ref.read(authRepositoryProvider);
   SessionNotifier get _session => _ref.read(sessionProvider.notifier);
@@ -275,6 +315,7 @@ class AuthController extends StateNotifier<AuthState> {
     state = const AuthState();
     _ref.read(notificationControllerProvider.notifier).reset();
     _ref.read(addedParticipantsProvider.notifier).clear();
+    _invalidateAccountState();
     _session.enterGuestMode();
   }
 
@@ -299,9 +340,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
     _ref.read(notificationControllerProvider.notifier).reset();
     _ref.read(addedParticipantsProvider.notifier).clear();
-    _ref.invalidate(billListProvider);
-    _ref.invalidate(billTrashListProvider);
-    _ref.invalidate(billDetailProvider);
+    _invalidateAccountState();
     state = const AuthState();
   }
 

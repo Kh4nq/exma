@@ -202,7 +202,9 @@ class MockSettlementRepository
     for (final batch in _batches.values) {
       if (batch.status != 'ISSUED') continue;
       for (final tr in batch.transfers) {
-        if (tr.status != 'PENDING_CONFIRMATION') continue;
+        if (tr.status != 'PENDING_CONFIRMATION' && tr.status != 'DISPUTED') {
+          continue;
+        }
         final alloc = _transferAllocations[tr.id] ?? const {};
         if (alloc.keys.any(billObligationIds.contains)) {
           return tr.id;
@@ -545,6 +547,13 @@ class MockSettlementRepository
         message: 'Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.',
       );
     }
+    if (billIds != null && billIds.isEmpty) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'INVALID_STATE_TRANSITION',
+        message: 'Không có khoản nợ mở nào để phát hành đợt tất toán.',
+      );
+    }
     final snapIds = sourceSnapshots?.map((s) => s.obligationId).toList();
     final rows = _selectCandidates(
       scope: scope,
@@ -559,6 +568,22 @@ class MockSettlementRepository
         code: 'SOURCE_ALREADY_RESERVED',
         message: 'Nguồn nghĩa vụ không còn mở hoặc đã được giữ chỗ.',
       );
+    }
+    if (sourceSnapshots != null && sourceSnapshots.isNotEmpty) {
+      final snapVersions = {
+        for (final s in sourceSnapshots) s.obligationId: s.version,
+      };
+      for (final r in rows) {
+        final expectedV = snapVersions[r.id];
+        if (expectedV != null && r.version != expectedV) {
+          throw ApiError(
+            statusCode: 409,
+            code: 'VERSION_CONFLICT',
+            message: 'Phiên bản nguồn nợ đã thay đổi. Vui lòng xem trước lại.',
+            details: {'obligation_id': r.id, 'current_version': r.version},
+          );
+        }
+      }
     }
 
     final (proposed, allocs, netted, _) = _computePlan(rows);
@@ -1050,7 +1075,10 @@ class MockSettlementRepository
   }
 
   @override
-  Future<PaymentProfileDto> uploadMyQrImage({required String filePath}) async {
+  Future<PaymentProfileDto> uploadMyQrImage({
+    required String filePath,
+    String? idempotencyKey,
+  }) async {
     _qrBytesByUser[currentUserId] = kSampleQrPngBytes;
     final prev = _profiles[currentUserId];
     final next = PaymentProfileDto(
@@ -1070,7 +1098,7 @@ class MockSettlementRepository
   }
 
   @override
-  Future<PaymentProfileDto> deleteMyQrImage() async {
+  Future<PaymentProfileDto> deleteMyQrImage({String? idempotencyKey}) async {
     _qrBytesByUser.remove(currentUserId);
     final prev = _profiles[currentUserId];
     final next = PaymentProfileDto(

@@ -143,15 +143,19 @@ def _select_candidate_obligations(
             .order_by(ObligationLedger.id.asc())
         )
 
-    if bill_ids:
+    if bill_ids is not None:
+        if len(bill_ids) == 0:
+            return [], can_issue_role
         stmt = stmt.where(ObligationLedger.bill_id.in_(bill_ids))
-    if obligation_ids:
+    if obligation_ids is not None:
+        if len(obligation_ids) == 0:
+            return [], can_issue_role
         stmt = stmt.where(ObligationLedger.id.in_(obligation_ids))
 
     if lock:
         stmt = stmt.with_for_update(of=ObligationLedger)
 
-    return list(db.scalars(stmt).all()), can_issue_role
+    return list(db.scalars(stmt).populate_existing().all()), can_issue_role
 
 
 def _serialize_transfer_item(t: TransferItem, users_map: dict[str, User]) -> TransferItemOut:
@@ -623,6 +627,33 @@ def issue_settlement(
         require_group_owner=True,
     )
 
+    if body.bill_ids is not None and len(body.bill_ids) > 0:
+        covered_bill_ids = {ob.bill_id for ob in obligations}
+        missing_bills = set(body.bill_ids) - covered_bill_ids
+        if missing_bills:
+            has_reserved = (
+                db.scalar(
+                    select(ObligationLedger.id).where(
+                        ObligationLedger.bill_id.in_(missing_bills),
+                        ObligationLedger.status == "RESERVED",
+                    )
+                )
+                is not None
+            )
+            if has_reserved:
+                raise AppError(
+                    status_code=409,
+                    code="SOURCE_ALREADY_RESERVED",
+                    message="Một số hóa đơn đã được giữ chỗ trong đợt tất toán khác.",
+                    details={"unavailable_bill_ids": sorted(missing_bills)},
+                )
+            raise AppError(
+                status_code=409,
+                code="INVALID_STATE_TRANSITION",
+                message="Một số hóa đơn được chọn không còn khoản nợ mở.",
+                details={"unavailable_bill_ids": sorted(missing_bills)},
+            )
+
     if target_ob_ids:
         found_ids = {ob.id for ob in obligations}
         missing = set(target_ob_ids) - found_ids
@@ -911,9 +942,18 @@ def get_transfer_detail(db: Session, *, transfer_id: str, current_user_id: str) 
 
 
 def _lock_batch_then_transfer(
-    db: Session, transfer_id: str, expected_version: int
+    db: Session,
+    transfer_id: str,
+    expected_version: int,
+    *,
+    current_user_id: str,
+    required_party: str,
 ) -> tuple[SettlementBatch, TransferItem]:
-    """Enforce HD06 Section 2 lock order: settlement_batches FIRST, then transfer_items."""
+    """Enforce HD06 Section 2 lock order: settlement_batches FIRST, then transfer_items.
+
+    Checks caller access/party BEFORE version so unauthorized callers never see
+    409 VERSION_CONFLICT version details.
+    """
     batch_id = db.scalar(
         select(TransferItem.batch_id).where(TransferItem.id == transfer_id)
     )
@@ -928,12 +968,57 @@ def _lock_batch_then_transfer(
         select(SettlementBatch)
         .where(SettlementBatch.id == batch_id)
         .with_for_update()
+        .populate_existing()
     )
     transfer = db.scalar(
         select(TransferItem)
         .where(TransferItem.id == transfer_id)
         .with_for_update()
+        .populate_existing()
     )
+    if transfer is None or batch is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy lệnh chuyển tiền.",
+        )
+
+    if current_user_id not in (transfer.payer_id, transfer.payee_id):
+        in_group = bool(
+            batch.group_id
+            and db.scalar(
+                select(GroupMember.id).where(
+                    GroupMember.group_id == batch.group_id,
+                    GroupMember.user_id == current_user_id,
+                )
+            )
+            is not None
+        )
+        if not in_group:
+            raise AppError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy lệnh chuyển tiền.",
+            )
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không phải bên liên quan của lệnh chuyển tiền này.",
+        )
+
+    if required_party == "payer" and transfer.payer_id != current_user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ người chuyển tiền mới có thể báo đã chuyển.",
+        )
+    if required_party == "payee" and transfer.payee_id != current_user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ người nhận tiền mới có thể thực hiện thao tác này.",
+        )
+
     if transfer.version != expected_version:
         raise AppError(
             status_code=409,
@@ -955,13 +1040,13 @@ def report_paid(
     expected_version: int,
     note: str | None = None,
 ) -> dict:
-    batch, transfer = _lock_batch_then_transfer(db, transfer_id, expected_version)
-    if transfer.payer_id != current_user_id:
-        raise AppError(
-            status_code=403,
-            code="FORBIDDEN",
-            message="Chỉ người chuyển tiền mới có thể báo đã chuyển.",
-        )
+    batch, transfer = _lock_batch_then_transfer(
+        db,
+        transfer_id,
+        expected_version,
+        current_user_id=current_user_id,
+        required_party="payer",
+    )
     if transfer.status not in ("UNREPORTED", "DISPUTED"):
         raise AppError(
             status_code=409,
@@ -985,13 +1070,13 @@ def dispute_transfer(
     expected_version: int,
     reason: str | None = None,
 ) -> dict:
-    batch, transfer = _lock_batch_then_transfer(db, transfer_id, expected_version)
-    if transfer.payee_id != current_user_id:
-        raise AppError(
-            status_code=403,
-            code="FORBIDDEN",
-            message="Chỉ người nhận tiền mới có thể báo chưa nhận.",
-        )
+    batch, transfer = _lock_batch_then_transfer(
+        db,
+        transfer_id,
+        expected_version,
+        current_user_id=current_user_id,
+        required_party="payee",
+    )
     if transfer.status != "PENDING_CONFIRMATION":
         raise AppError(
             status_code=409,
@@ -1014,15 +1099,13 @@ def confirm_received(
     expected_version: int,
 ) -> dict:
     # 1 & 2. Lock settlement_batches FIRST, then transfer_items (HD06 §2)
-    batch, transfer = _lock_batch_then_transfer(db, transfer_id, expected_version)
-
-    # 3. Check permission, status (PENDING_CONFIRMATION or DISPUTED), and no duplicate receipt
-    if transfer.payee_id != current_user_id:
-        raise AppError(
-            status_code=403,
-            code="FORBIDDEN",
-            message="Chỉ người nhận tiền mới có thể xác nhận đã nhận đủ.",
-        )
+    batch, transfer = _lock_batch_then_transfer(
+        db,
+        transfer_id,
+        expected_version,
+        current_user_id=current_user_id,
+        required_party="payee",
+    )
     if transfer.status not in ("PENDING_CONFIRMATION", "DISPUTED"):
         raise AppError(
             status_code=409,

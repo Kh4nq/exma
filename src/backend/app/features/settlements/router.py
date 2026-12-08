@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, Query, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.envelope import ok_response
+from app.core.envelope import AppError, ok_response
 from app.core.idempotency import check_idempotency, save_idempotency_record
 from app.database import get_db
 from app.features.auth.deps import get_current_user
@@ -22,11 +23,90 @@ from app.features.settlements.schemas import (
     TransferDisputeRequest,
     TransferReportPaidRequest,
 )
-from app.models import User
+from app.models import Group, GroupMember, SettlementBatch, TransferItem, User
 
 debts_router = APIRouter(prefix="/debts", tags=["Debts"])
 settlements_router = APIRouter(prefix="/settlements", tags=["Settlements"])
 transfers_router = APIRouter(prefix="/transfers", tags=["Transfers"])
+
+
+def _authorize_issue_settlement(
+    db: Session, body: SettlementIssueRequest, user_id: str
+) -> None:
+    if body.scope != "GROUP" or not body.group_id:
+        return
+    group = db.scalar(select(Group).where(Group.id == body.group_id))
+    if group is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
+    member_role = db.scalar(
+        select(GroupMember.role).where(
+            GroupMember.group_id == body.group_id,
+            GroupMember.user_id == user_id,
+        )
+    )
+    if member_role is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không phải thành viên của nhóm này.",
+        )
+    if group.owner_id != user_id and member_role != "OWNER":
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.",
+        )
+
+
+def _authorize_transfer_party(
+    db: Session, transfer_id: str, user_id: str, *, party: str
+) -> None:
+    row = db.execute(
+        select(TransferItem.payer_id, TransferItem.payee_id, SettlementBatch.group_id)
+        .join(SettlementBatch, SettlementBatch.id == TransferItem.batch_id)
+        .where(TransferItem.id == transfer_id)
+    ).first()
+    if row is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy lệnh chuyển tiền.",
+        )
+    payer_id, payee_id, group_id = row
+    if user_id not in (payer_id, payee_id):
+        in_group = bool(
+            group_id
+            and db.scalar(
+                select(GroupMember.id).where(
+                    GroupMember.group_id == group_id,
+                    GroupMember.user_id == user_id,
+                )
+            )
+            is not None
+        )
+        if not in_group:
+            raise AppError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy lệnh chuyển tiền.",
+            )
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không phải bên liên quan của lệnh chuyển tiền này.",
+        )
+    if party == "payer" and payer_id != user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ người chuyển tiền mới có thể báo đã chuyển.",
+        )
+    if party == "payee" and payee_id != user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ người nhận tiền mới có thể thực hiện thao tác này.",
+        )
 
 
 @debts_router.get("/summary")
@@ -78,6 +158,7 @@ def issue_settlement(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_issue_settlement(db, body, current_user.id),
     )
     if cached is not None:
         return cached
@@ -165,6 +246,9 @@ def report_paid(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_transfer_party(
+            db, transfer_id, current_user.id, party="payer"
+        ),
     )
     if cached is not None:
         return cached
@@ -227,6 +311,9 @@ def dispute_transfer(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_transfer_party(
+            db, transfer_id, current_user.id, party="payee"
+        ),
     )
     if cached is not None:
         return cached
@@ -289,6 +376,9 @@ def confirm_received(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: _authorize_transfer_party(
+            db, transfer_id, current_user.id, party="payee"
+        ),
     )
     if cached is not None:
         return cached

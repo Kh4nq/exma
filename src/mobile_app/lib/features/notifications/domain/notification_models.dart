@@ -108,7 +108,10 @@ NotificationTargetRoute? resolveNotificationTargetRoute(
         verificationEndpoint: '/bills/$resourceId',
       );
     case 'CLAIM_REQUEST':
-      return NotificationTargetRoute(path: '/claims/$resourceId');
+      return NotificationTargetRoute(
+        path: '/claims/$resourceId',
+        verificationEndpoint: '/claim-requests/$resourceId',
+      );
     case 'GROUP':
       return NotificationTargetRoute(
         path: '/groups/$resourceId',

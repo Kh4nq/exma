@@ -83,8 +83,14 @@ String friendlyBillApiError(ApiError error, {String? fallback}) {
     case 'VERSION_CONFLICT':
       return 'Dữ liệu đã được cập nhật từ thiết bị khác. Vui lòng tải lại trước khi thao tác.';
     case 'INVALID_STATE_TRANSITION':
-      if (error.message.toLowerCase().contains('claim')) {
-        return 'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
+      final lower = error.message.toLowerCase();
+      if (lower.contains('claim') ||
+          lower.contains('khai phần') ||
+          lower.contains('đề nghị')) {
+        return error.message.trim().isNotEmpty &&
+                (lower.contains('khai phần') || lower.contains('đề nghị'))
+            ? error.message
+            : 'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.';
       }
       return 'Trạng thái hóa đơn đã thay đổi, không thể thực hiện thao tác này.';
     case 'FORBIDDEN':

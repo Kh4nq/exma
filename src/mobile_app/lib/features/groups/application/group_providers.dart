@@ -62,6 +62,7 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
       }
     }
     billRepo.resolveGroupMemberIds ??= repo.peekGroupMemberIds;
+    billRepo.hasPendingClaimSubmissions ??= repo.hasPendingSubmissionsForBill;
     repo.onGroupChanged = (g) {
       billRepo.knownGroupNames[g.id] = g.name;
       for (final m in g.members) {
@@ -203,6 +204,53 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
   final billRepo = ref.watch(billRepositoryProvider);
   final groupRepo = ref.watch(groupRepositoryProvider);
 
+  Future<MemberClaimViewData?> tryDirectLookup() async {
+    try {
+      final directCr = await groupRepo.getClaimRequestById(requestId);
+      if (directCr == null) return null;
+      final detail = await billRepo.getBillDetail(directCr.billId);
+      if (detail.isFromStaleCache) {
+        throw const ApiError(
+          code: 'OFFLINE',
+          message:
+              'Đang ngoại tuyến — cần kết nối mạng để tải và gửi phần chọn món.',
+        );
+      }
+      GroupDetailDto? group;
+      if (detail.data.groupId != null) {
+        try {
+          group = (await groupRepo.getGroup(detail.data.groupId!)).data;
+        } catch (_) {}
+      }
+      return MemberClaimViewData(
+        bill: detail.data,
+        group: group,
+        claimRequest: directCr,
+      );
+    } on ApiError catch (e) {
+      if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+        throw const ApiError(
+          code: 'OFFLINE',
+          message:
+              'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+        );
+      }
+      if (e.statusCode == 404 || e.code == 'NOT_FOUND') {
+        return null;
+      }
+      rethrow;
+    } on SocketException {
+      throw const ApiError(
+        code: 'OFFLINE',
+        message:
+            'Không có kết nối mạng — không thể tải yêu cầu chọn món lúc này.',
+      );
+    }
+  }
+
+  final directHit = await tryDirectLookup();
+  if (directHit != null) return directHit;
+
   final listEnv = await billRepo.listBills(
     const BillFilterQuery(view: 'VAULT', scope: 'GROUP', limit: 100),
   );
@@ -217,10 +265,13 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
   // Prioritize DRAFT bills currently collecting claims, then any other GROUP bills.
   final candidates = [
     ...listEnv.data.where(
-      (b) => b.status == BillStatus.draft && b.claimStatus == 'COLLECTING',
+      (b) =>
+          b.status == BillStatus.draft &&
+          b.claimStatus == BillClaimStatus.collecting,
     ),
     ...listEnv.data.where(
-      (b) => !(b.status == BillStatus.draft && b.claimStatus == 'COLLECTING'),
+      (b) => !(b.status == BillStatus.draft &&
+          b.claimStatus == BillClaimStatus.collecting),
     ),
   ];
 

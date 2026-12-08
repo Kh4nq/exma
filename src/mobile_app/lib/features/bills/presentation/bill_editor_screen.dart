@@ -216,19 +216,33 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
               ),
             ),
           ],
-          bottom: FilledButton(
-            onPressed: c.busy
-                ? null
-                : () async {
-                    await c.checkStatus();
-                    if (!context.mounted) return;
-                    if (c.confirmed != null) {
-                      ref.invalidate(billListProvider);
-                      ref.invalidate(unfilteredBillListProvider);
-                      _navigateToConfirmedBill(c.confirmed!.id);
-                    }
-                  },
-            child: Text(c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                onPressed: c.busy
+                    ? null
+                    : () async {
+                        await c.checkStatus();
+                        if (!context.mounted) return;
+                        if (c.confirmed != null) {
+                          ref.invalidate(billListProvider);
+                          ref.invalidate(unfilteredBillListProvider);
+                          ref.invalidate(myPersonalDebtsProvider);
+                          ref.invalidate(debtsSummaryProvider);
+                          _navigateToConfirmedBill(c.confirmed!.id);
+                        }
+                      },
+                child: Text(c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('editor-dismiss-uncertain'),
+                onPressed: c.busy ? null : c.dismissUncertain,
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
         ),
       );
@@ -328,12 +342,31 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
             ExmaCalloutCard(
               backgroundColor: ExmaColors.dangerBg,
               borderColor: const Color(0xFFF3C8C2),
-              child: Text(
-                c.error!,
-                style: const TextStyle(
-                  color: ExmaColors.dangerInk,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    c.error!,
+                    style: const TextStyle(
+                      color: ExmaColors.dangerInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (c.hasVersionConflict &&
+                      (widget.draftId != 'new' || c.saved != null)) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const Key('editor-reload-conflict'),
+                      onPressed: c.busy
+                          ? null
+                          : () => c.load(
+                                c.saved?.id ?? widget.draftId,
+                              ),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Tải lại bản mới nhất'),
+                    ),
+                  ],
+                ],
               ),
             ),
           AbsorbPointer(
@@ -578,14 +611,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 c.groupId == null
                             ? null
                             : () async {
-                                if (c.saved == null) {
+                                if (c.saved == null || c.hasUnsavedChanges) {
                                   if (c.title.trim().isEmpty) {
                                     setState(() => c.step = 0);
                                     form.currentState?.validate();
                                     return;
                                   }
                                   await submit(c, false);
-                                  if (!context.mounted || c.saved == null) {
+                                  if (!context.mounted ||
+                                      c.error != null ||
+                                      c.uncertain != null ||
+                                      c.saved == null) {
                                     return;
                                   }
                                 }
@@ -794,9 +830,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           key: const Key('editor-open-claims-warning'),
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text(
-                              'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.',
-                              style: TextStyle(
+                            Text(
+                              c.hasPendingClaimSubmissions &&
+                                      c.saved?.claimStatus !=
+                                          BillClaimStatus.collecting
+                                  ? 'Vẫn còn đề nghị khai phần đang chờ duyệt. Vui lòng duyệt hoặc từ chối trước khi chốt hóa đơn.'
+                                  : 'Đợt khai phần nhóm vẫn đang mở. Vui lòng đóng thu thập khai phần trước khi chốt hóa đơn.',
+                              style: const TextStyle(
                                 color: ExmaColors.dangerInk,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -807,6 +847,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               onPressed: c.locked || c.saved == null
                                   ? null
                                   : () async {
+                                      if (c.hasUnsavedChanges) {
+                                        await submit(c, false);
+                                        if (!context.mounted ||
+                                            c.error != null ||
+                                            c.uncertain != null ||
+                                            c.saved == null) {
+                                          return;
+                                        }
+                                      }
                                       final billId = c.saved!.id;
                                       await context.push(
                                         '/bills/$billId/claims',
@@ -818,8 +867,12 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               icon: const Icon(
                                 Icons.playlist_add_check_outlined,
                               ),
-                              child: const Text(
-                                'Mở trang khai phần để đóng',
+                              child: Text(
+                                c.hasPendingClaimSubmissions &&
+                                        c.saved?.claimStatus !=
+                                            BillClaimStatus.collecting
+                                    ? 'Mở trang khai phần để duyệt'
+                                    : 'Mở trang khai phần để đóng',
                               ),
                             ),
                           ],

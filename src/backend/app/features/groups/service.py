@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
+from app.core.permissions import can_view_bill
 from app.core.time_utils import to_utc_iso, utc_now
 from app.features.bills.splitter import split_amount_vnd
 from app.features.groups.schemas import (
@@ -37,6 +38,7 @@ from app.models import (
 def _serialize_invitation(db: Session, inv: GroupInvitation) -> dict:
     group = db.get(Group, inv.group_id)
     inviter = db.get(User, inv.inviter_id)
+    invitee = db.get(User, inv.invitee_user_id)
     return InvitationOut(
         id=inv.id,
         group_id=inv.group_id,
@@ -44,6 +46,8 @@ def _serialize_invitation(db: Session, inv: GroupInvitation) -> dict:
         inviter_id=inv.inviter_id,
         inviter_name=inviter.display_name if inviter else inv.inviter_id,
         invitee_user_id=inv.invitee_user_id,
+        invitee_email=invitee.email if invitee else None,
+        invitee_display_name=invitee.display_name if invitee else None,
         status=inv.status,
         created_at=to_utc_iso(inv.created_at) or "",
         responded_at=to_utc_iso(inv.responded_at),
@@ -218,7 +222,12 @@ def list_my_groups(db: Session, *, current_user_id: str) -> list[dict]:
 
 
 def get_group(db: Session, *, group_id: str, current_user_id: str) -> dict:
-    group = db.get(Group, group_id)
+    group = db.scalar(
+        select(Group)
+        .where(Group.id == group_id)
+        .with_for_update()
+        .populate_existing()
+    )
     if group is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
     is_member = db.scalar(
@@ -244,7 +253,12 @@ def invite_member(
     invitee_user_id: str | None,
     email: str | None,
 ) -> dict:
-    group = db.get(Group, group_id)
+    group = db.scalar(
+        select(Group)
+        .where(Group.id == group_id)
+        .with_for_update()
+        .populate_existing()
+    )
     if group is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
 
@@ -330,6 +344,7 @@ def accept_invitation(db: Session, *, invitation_id: str, current_user_id: str) 
         select(GroupInvitation)
         .where(GroupInvitation.id == invitation_id)
         .with_for_update()
+        .populate_existing()
     )
     if inv is None:
         raise AppError(
@@ -349,6 +364,20 @@ def accept_invitation(db: Session, *, invitation_id: str, current_user_id: str) 
     now = utc_now()
     inv.status = "ACCEPTED"
     inv.responded_at = now
+
+    sibling_pending = list(
+        db.scalars(
+            select(GroupInvitation).where(
+                GroupInvitation.group_id == inv.group_id,
+                GroupInvitation.invitee_user_id == current_user_id,
+                GroupInvitation.status == "PENDING",
+                GroupInvitation.id != inv.id,
+            )
+        ).all()
+    )
+    for sib in sibling_pending:
+        sib.status = "ACCEPTED"
+        sib.responded_at = now
 
     already_member = db.scalar(
         select(GroupMember.id).where(
@@ -375,6 +404,7 @@ def decline_invitation(db: Session, *, invitation_id: str, current_user_id: str)
         select(GroupInvitation)
         .where(GroupInvitation.id == invitation_id)
         .with_for_update()
+        .populate_existing()
     )
     if inv is None:
         raise AppError(
@@ -480,7 +510,9 @@ def open_claim_request(
     Returns:
         (serialized_claim_request, bill_title, recipient_member_ids_to_notify)
     """
-    bill = db.scalar(select(Bill).where(Bill.id == bill_id).with_for_update())
+    bill = db.scalar(
+        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+    )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
     if bill.owner_id != current_user_id:
@@ -527,6 +559,19 @@ def open_claim_request(
     if existing_open is not None and existing_open.bill_content_version == bill.content_version:
         return _serialize_claim_request(db, existing_open, bill), bill.title, []
 
+    pending_prior = db.scalar(
+        select(ClaimSubmission.id).where(
+            ClaimSubmission.bill_id == bill_id,
+            ClaimSubmission.status == "PENDING",
+        )
+    )
+    if pending_prior is not None and existing_open is None:
+        raise AppError(
+            status_code=409,
+            code="INVALID_STATE_TRANSITION",
+            message="Vui lòng duyệt hoặc từ chối hết các đề nghị đang chờ trước khi mở đợt khai phần mới.",
+        )
+
     now = utc_now()
     if existing_open is not None:
         existing_open.status = "CLOSED"
@@ -557,30 +602,13 @@ def open_claim_request(
 
 def get_claims(db: Session, *, bill_id: str, current_user_id: str) -> dict:
     bill = db.get(Bill, bill_id)
-    if bill is None:
+    if bill is None or not can_view_bill(db, bill, current_user_id):
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
-    if bill.owner_id != current_user_id and (
-        not bill.group_id
-        or db.scalar(
-            select(GroupMember.id).where(
-                GroupMember.group_id == bill.group_id,
-                GroupMember.user_id == current_user_id,
-            )
-        )
-        is None
-    ):
-        raise AppError(
-            status_code=403, code="FORBIDDEN", message="Bạn không có quyền xem khai phần."
-        )
-    if bill.owner_id != current_user_id and bill.status == "DRAFT" and bill.claim_status != "COLLECTING":
-        raise AppError(
-            status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn."
-        )
 
     cr = db.scalar(
         select(ClaimRequest)
         .where(ClaimRequest.bill_id == bill_id)
-        .order_by(ClaimRequest.created_at.desc())
+        .order_by(ClaimRequest.created_at.desc(), ClaimRequest.id.desc())
         .limit(1)
     )
     if cr is None:
@@ -588,6 +616,26 @@ def get_claims(db: Session, *, bill_id: str, current_user_id: str) -> dict:
             status_code=404,
             code="NOT_FOUND",
             message="Hóa đơn này chưa mở yêu cầu khai phần.",
+        )
+    return _serialize_claim_request(db, cr, bill)
+
+
+def get_claim_request_detail(
+    db: Session, *, claim_request_id: str, current_user_id: str
+) -> dict:
+    cr = db.get(ClaimRequest, claim_request_id)
+    if cr is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy yêu cầu khai phần.",
+        )
+    bill = db.get(Bill, cr.bill_id)
+    if bill is None or not can_view_bill(db, bill, current_user_id):
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy yêu cầu khai phần.",
         )
     return _serialize_claim_request(db, cr, bill)
 
@@ -606,7 +654,9 @@ def submit_claim(
     Returns:
         (serialized_claim_request, submission_id, bill_owner_id, bill_title)
     """
-    bill = db.scalar(select(Bill).where(Bill.id == bill_id).with_for_update())
+    bill = db.scalar(
+        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+    )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
     if bill.scope != "GROUP" or not bill.group_id:
@@ -714,7 +764,7 @@ def submit_claim(
 
     prev_pending = db.scalars(
         select(ClaimSubmission).where(
-            ClaimSubmission.claim_request_id == cr.id,
+            ClaimSubmission.bill_id == bill.id,
             ClaimSubmission.member_id == current_user_id,
             ClaimSubmission.status == "PENDING",
         )
@@ -748,7 +798,9 @@ def _validate_review_preconditions(
     expected_version: int | None,
     expected_content_version: int | None,
 ) -> tuple[Bill, ClaimSubmission]:
-    bill = db.scalar(select(Bill).where(Bill.id == bill_id).with_for_update())
+    bill = db.scalar(
+        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+    )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
 
@@ -795,6 +847,7 @@ def _validate_review_preconditions(
             ClaimSubmission.bill_id == bill_id,
         )
         .with_for_update()
+        .populate_existing()
     )
     if sub is None:
         raise AppError(
@@ -845,28 +898,35 @@ def approve_submission(
     sub.reviewed_at = now
     sub.reviewed_by = current_user_id
 
-    selected_ids = json.loads(sub.selected_item_ids_json)
-    if selected_ids:
-        items = list(
+    selected_set = set(json.loads(sub.selected_item_ids_json))
+    all_items = list(
+        db.scalars(
+            select(BillItem)
+            .where(BillItem.bill_id == bill_id)
+            .order_by(BillItem.sort_order.asc(), BillItem.id.asc())
+        ).all()
+    )
+    for item in all_items:
+        existing_bids = list(
             db.scalars(
-                select(BillItem).where(
-                    BillItem.bill_id == bill_id, BillItem.id.in_(selected_ids)
+                select(ItemAllocation.beneficiary_id).where(
+                    ItemAllocation.bill_item_id == item.id
                 )
             ).all()
         )
-        for item in items:
-            existing_bids = list(
-                db.scalars(
-                    select(ItemAllocation.beneficiary_id).where(
-                        ItemAllocation.bill_item_id == item.id
-                    )
-                ).all()
-            )
+        if item.id in selected_set:
+            if sub.member_id in existing_bids:
+                continue
+            updated_bids = [*existing_bids, sub.member_id]
+        else:
             if sub.member_id not in existing_bids:
-                existing_bids.append(sub.member_id)
-            shares = split_amount_vnd(item.line_total_vnd, existing_bids)
-            db.execute(delete(ItemAllocation).where(ItemAllocation.bill_item_id == item.id))
-            db.flush()
+                continue
+            updated_bids = [b for b in existing_bids if b != sub.member_id]
+
+        db.execute(delete(ItemAllocation).where(ItemAllocation.bill_item_id == item.id))
+        db.flush()
+        if updated_bids:
+            shares = split_amount_vnd(item.line_total_vnd, updated_bids)
             for bid, share_vnd in shares.items():
                 db.add(
                     ItemAllocation(
@@ -950,7 +1010,9 @@ def close_claim_request(
     current_user_id: str,
     expected_version: int | None = None,
 ) -> dict:
-    bill = db.scalar(select(Bill).where(Bill.id == bill_id).with_for_update())
+    bill = db.scalar(
+        select(Bill).where(Bill.id == bill_id).with_for_update().populate_existing()
+    )
     if bill is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy hóa đơn.")
     if bill.owner_id != current_user_id:
@@ -982,6 +1044,7 @@ def close_claim_request(
         select(ClaimRequest)
         .where(ClaimRequest.bill_id == bill_id, ClaimRequest.status == "OPEN")
         .with_for_update()
+        .populate_existing()
     )
     if cr is None:
         raise AppError(
@@ -1001,22 +1064,26 @@ def close_claim_request(
 
 
 def get_bill_id_for_claim_request(db: Session, claim_request_id: str) -> str:
-    cr = db.get(ClaimRequest, claim_request_id)
-    if cr is None:
+    bill_id = db.scalar(
+        select(ClaimRequest.bill_id).where(ClaimRequest.id == claim_request_id)
+    )
+    if bill_id is None:
         raise AppError(
             status_code=404,
             code="NOT_FOUND",
             message="Không tìm thấy yêu cầu khai phần.",
         )
-    return cr.bill_id
+    return bill_id
 
 
 def get_bill_id_for_submission(db: Session, submission_id: str) -> str:
-    sub = db.get(ClaimSubmission, submission_id)
-    if sub is None:
+    bill_id = db.scalar(
+        select(ClaimSubmission.bill_id).where(ClaimSubmission.id == submission_id)
+    )
+    if bill_id is None:
         raise AppError(
             status_code=404,
             code="NOT_FOUND",
             message="Không tìm thấy đề nghị khai phần.",
         )
-    return sub.bill_id
+    return bill_id

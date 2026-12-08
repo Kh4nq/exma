@@ -443,3 +443,198 @@ def test_claim_proposals_and_review_dto_and_reject_with_reason(
     assert rev["status"] == "REJECTED"
     assert rev["reject_reason"] == "Bạn không ăn món này"
     assert rev["bill_version"] >= bill["version"] + 1
+
+
+def test_approve_not_used_removes_prior_allocation_and_trashed_hides_claims(
+    client: TestClient, db_session: Session
+) -> None:
+    chi, chi_tok = create_verified_user(db_session, email="chi.edge1@example.com", display_name="Chi")
+    an, an_tok = create_verified_user(db_session, email="an.edge1@example.com", display_name="An")
+
+    grp = assert_ok_envelope(
+        client.post(
+            "/api/v1/groups",
+            headers=auth_headers(chi_tok),
+            json={"name": "Nhóm Edge 1"},
+        ),
+        201,
+    )
+    inv = assert_ok_envelope(
+        client.post(
+            f"/api/v1/groups/{grp['id']}/invitations",
+            headers=auth_headers(chi_tok),
+            json={"email": an.email},
+        ),
+        201,
+    )
+    assert "invitee_email" in inv
+    assert inv["invitee_email"] == an.email
+    assert_ok_envelope(
+        client.post(f"/api/v1/invitations/{inv['id']}/accept", headers=auth_headers(an_tok)),
+        200,
+    )
+
+    # Pre-assign BOTH An and Chi to item 0
+    bill = assert_ok_envelope(
+        client.post(
+            "/api/v1/bills",
+            headers=auth_headers(an_tok),
+            json={
+                "title": "Bỏ chọn món",
+                "purchase_date": "2026-11-08",
+                "scope": "GROUP",
+                "group_id": grp["id"],
+                "items": [
+                    {
+                        "name": "Mì",
+                        "unit": "tô",
+                        "unit_price_vnd": 120000,
+                        "quantity": "1",
+                        "category_code": "FOOD_DRINK",
+                        "beneficiary_ids": [an.id, chi.id],
+                    }
+                ],
+            },
+        ),
+        201,
+    )
+    cr = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill['id']}/claim-requests",
+            headers=auth_headers(an_tok),
+            json={"expected_version": bill["version"]},
+        ),
+        200,
+    )
+
+    # GET /claim-requests/{id} accessible for group member, hidden for outsider
+    assert_ok_envelope(
+        client.get(f"/api/v1/claim-requests/{cr['id']}", headers=auth_headers(chi_tok)),
+        200,
+    )
+
+    # Chi declares "Không sử dụng món nào" -> selected_item_ids: [], not_used: true
+    prop = assert_ok_envelope(
+        client.post(
+            f"/api/v1/claim-requests/{cr['id']}/proposals",
+            headers=auth_headers(chi_tok),
+            json={
+                "expected_content_version": bill["content_version"],
+                "selected_item_ids": [],
+                "not_used": True,
+            },
+        ),
+        201,
+    )
+    sub_id = prop["submissions"][0]["id"]
+    assert_ok_envelope(
+        client.post(
+            f"/api/v1/claim-proposals/{sub_id}/review",
+            headers=auth_headers(an_tok),
+            json={
+                "expected_version": cr["bill_version"],
+                "expected_content_version": bill["content_version"],
+                "action": "APPROVE",
+            },
+        ),
+        200,
+    )
+
+    # Confirming must produce 0đ obligation for Chi
+    latest_bill = assert_ok_envelope(
+        client.get(f"/api/v1/bills/{bill['id']}", headers=auth_headers(an_tok)),
+        200,
+    )
+    assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill['id']}/claim-requests/close",
+            headers=auth_headers(an_tok),
+            json={"expected_version": latest_bill["version"]},
+        ),
+        200,
+    )
+    confirmed = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill['id']}/confirm",
+            headers=auth_headers(an_tok),
+            json={"expected_version": latest_bill["version"] + 1},
+        ),
+        200,
+    )
+    assert confirmed["obligations"] == []
+
+    # Separate draft: close manually with PENDING -> blocks opening new claim_request until reviewed;
+    # trashing hides claims (404) from non-owner group members.
+    bill2 = assert_ok_envelope(
+        client.post(
+            "/api/v1/bills",
+            headers=auth_headers(an_tok),
+            json={
+                "title": "Nháp Thùng Rác",
+                "purchase_date": "2026-11-08",
+                "scope": "GROUP",
+                "group_id": grp["id"],
+                "items": [
+                    {
+                        "name": "Trà",
+                        "unit": "ly",
+                        "unit_price_vnd": 30000,
+                        "quantity": "1",
+                        "category_code": "FOOD_DRINK",
+                        "beneficiary_ids": [an.id],
+                    }
+                ],
+            },
+        ),
+        201,
+    )
+    cr2 = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill2['id']}/claim-requests",
+            headers=auth_headers(an_tok),
+            json={"expected_version": bill2["version"]},
+        ),
+        200,
+    )
+    assert_ok_envelope(
+        client.post(
+            f"/api/v1/claim-requests/{cr2['id']}/proposals",
+            headers=auth_headers(chi_tok),
+            json={
+                "expected_content_version": bill2["content_version"],
+                "selected_item_ids": [bill2["items"][0]["id"]],
+            },
+        ),
+        201,
+    )
+    closed2 = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill2['id']}/claim-requests/close",
+            headers=auth_headers(an_tok),
+            json={"expected_version": cr2["bill_version"]},
+        ),
+        200,
+    )
+    reopen_blocked = client.post(
+        f"/api/v1/bills/{bill2['id']}/claim-requests",
+        headers=auth_headers(an_tok),
+        json={"expected_version": closed2["bill_version"]},
+    )
+    assert_error_envelope(reopen_blocked, 409, "INVALID_STATE_TRANSITION")
+
+    assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill2['id']}/trash",
+            headers=auth_headers(an_tok),
+            json={"expected_version": closed2["bill_version"]},
+        ),
+        200,
+    )
+    assert (
+        client.get(f"/api/v1/bills/{bill2['id']}/claims", headers=auth_headers(chi_tok)).status_code
+        == 404
+    )
+    assert (
+        client.get(f"/api/v1/claim-requests/{cr2['id']}", headers=auth_headers(chi_tok)).status_code
+        == 404
+    )

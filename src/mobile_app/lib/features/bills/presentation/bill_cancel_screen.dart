@@ -72,12 +72,24 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
         canPop: false,
         child: BillPage(
           title: 'Chưa rõ kết quả hủy',
-          bottom: FilledButton(
-            key: const Key('cancel-check-status'),
-            onPressed: c.busy ? null : () => _checkStatus(c),
-            child: Text(
-              c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái',
-            ),
+          bottom: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                key: const Key('cancel-check-status'),
+                onPressed: c.busy ? null : () => _checkStatus(c),
+                child: Text(
+                  c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái',
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('cancel-dismiss-uncertain'),
+                onPressed: c.busy ? null : c.dismissUncertain,
+                child: const Text('Quay lại kiểm tra sau'),
+              ),
+            ],
           ),
           children: [
             billCard(
