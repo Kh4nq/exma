@@ -13,6 +13,7 @@ part 'receipt_table_columns.dart';
 part 'receipt_boundary.dart';
 part 'receipt_item_grouping.dart';
 part 'receipt_numeric_inference.dart';
+part 'receipt_observation_refinement.dart';
 
 enum ReceiptNoteKind { adjustment, payment, unparsed, conflictingMetadata }
 

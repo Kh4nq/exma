@@ -69,6 +69,7 @@ class LayoutReceiptParser implements ReceiptParser {
     final notes = <ReceiptNote>[];
     final metadata = <String>[];
     final totals = <(int, String, int, int)>[];
+    int? ambiguousTotalRank;
     final adjustments = <(int, String)>[];
     var footer = false;
     for (final (index, band) in layout.bands.indexed) {
@@ -96,6 +97,12 @@ class LayoutReceiptParser implements ReceiptParser {
       final totalRank = _receiptSummaryRank(line);
       if (totalRank != null) {
         footer = true;
+        if (_hasSplitSummaryLabel(band, layout)) {
+          ambiguousTotalRank =
+              math.max(ambiguousTotalRank ?? totalRank, totalRank);
+          notes.add((kind: ReceiptNoteKind.conflictingMetadata, rawLine: line));
+          continue;
+        }
         final amount = _spatialMoney(_amountSuffix.firstMatch(line)?[0]);
         if (amount == null) {
           notes.add((kind: ReceiptNoteKind.unparsed, rawLine: line));
@@ -150,7 +157,8 @@ class LayoutReceiptParser implements ReceiptParser {
       final rank = totals.map((entry) => entry.$1).reduce(math.max);
       final best = totals.where((entry) => entry.$1 == rank).toList();
       final distinct = best.map((entry) => entry.$3).toSet();
-      if (distinct.length == 1) {
+      if (distinct.length == 1 &&
+          (ambiguousTotalRank == null || rank > ambiguousTotalRank)) {
         printedTotal = distinct.single;
         selectedTotalIndex = best.first.$4;
       } else {
@@ -163,7 +171,9 @@ class LayoutReceiptParser implements ReceiptParser {
     }
     _prepareRows(candidates, headers, layout, notes);
     _removeIdentifierCells(candidates, headers, layout);
+    _mergeObservedMoneyFragments(candidates, headers, layout);
     _groupLogicalItems(candidates, layout.glyphHeight, headers.isNotEmpty);
+    _filterObservedNameTokens(candidates, headers, layout);
     final rows = candidates
         .where((row) =>
             !row.used && (row.numbers.isNotEmpty || row.standaloneName))
@@ -179,6 +189,14 @@ class LayoutReceiptParser implements ReceiptParser {
     final items = <ParsedReceiptItem>[];
     final evidence = <ReceiptRowEvidence>[];
     for (final row in rows) {
+      // Keep layout/grouping context unchanged. Only suppress a contact/tax
+      // row that acquired no financial role; retain its source as a note.
+      if (row.numbers.every((n) => n.role == null) &&
+          row.bands.any((b) => _explicitContactMetadata(
+              b.text, normalizeVietnameseText(b.text)))) {
+        notes.add((kind: ReceiptNoteKind.unparsed, rawLine: row.rawLine));
+        continue;
+      }
       if (row.name.isEmpty &&
           row.numbers.length == 1 &&
           row.numbers.single.role == null &&
@@ -501,10 +519,18 @@ _Role? _nearMoneyHeading(String key) {
   return null;
 }
 
+typedef _ObservationSpan = ({OcrRegionId source, int start, int end});
+
 class _NumberCell {
-  _NumberCell(this.text, this.x, {double? center, this.role})
+  _NumberCell(this.text, this.x,
+      {double? center,
+      this.role,
+      this.tokens = const [],
+      this.sourceSpans = const []})
       : center = center ?? x;
   final String text;
+  final List<ReceiptToken> tokens;
+  final List<_ObservationSpan> sourceSpans;
   final double x;
   final double center;
   _Role? role;
@@ -518,6 +544,7 @@ class _SpatialRow {
 
   final ReceiptBand band;
   final List<ReceiptBand> bands;
+  final List<ReceiptToken> nameTokens = [];
   String name;
   double? nameX;
   final List<_NumberCell> numbers;
@@ -535,6 +562,9 @@ class _SpatialRow {
         .trim();
     nameX ??= fragment.nameX;
     bands.addAll(fragment.bands);
+    nameTokens.addAll(fragment.nameTokens);
+    nameTokens
+        .sort((a, b) => a.y == b.y ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
     bands.sort((a, b) => a.y.compareTo(b.y));
     issues.addAll(fragment.issues);
     fragment.used = true;
@@ -587,7 +617,15 @@ _SpatialRow _readBand(
     final gap = cells.isEmpty
         ? double.infinity
         : token.box.left - cells.last.last.box.right;
-    if (gap > .82 * math.min(band.height, layout.glyphHeight * 1.4)) {
+    final arithmetic = _spatialArithmetic.firstMatch(token.text);
+    final startsExpression = arithmetic != null &&
+        _quantity(arithmetic[1]) != null &&
+        (arithmetic[2]!.trim().isEmpty ||
+            _numericWords(arithmetic[2]!.trim()).isNotEmpty);
+    // Explicit observed syntax starts a numeric cell even when a short name
+    // sits within the geometric gap tolerance. Never split model dimensions.
+    if (gap > .82 * math.min(band.height, layout.glyphHeight * 1.4) ||
+        startsExpression) {
       cells.add([token]);
     } else {
       cells.last.add(token);
@@ -595,6 +633,7 @@ _SpatialRow _readBand(
   }
 
   final names = <String>[];
+  final nameTokens = <ReceiptToken>[];
   double? nameX;
   String? unit;
   final numbers = <_NumberCell>[];
@@ -639,18 +678,41 @@ _SpatialRow _readBand(
     if (tail != null) {
       final fields = _numericWords(tail);
       if (fields.isNotEmpty || tail.isEmpty) {
+        List<_ObservationSpan> spans(int start, int end) {
+          var offset = 0;
+          final result = <_ObservationSpan>[];
+          for (final token in cell) {
+            final a = math.max(0, start - offset);
+            final b = math.min(token.text.length, end - offset);
+            if (a < b) result.add((source: token.source, start: a, end: b));
+            offset += token.text.length + 1;
+          }
+          return result;
+        }
+
+        List<ReceiptToken> parents(List<_ObservationSpan> ranges) =>
+            cell.where((t) => ranges.any((s) => s.source == t.source)).toList();
         if (expression != null) {
-          numbers.add(
-              _NumberCell(expression[1]!, cell.first.x, role: _Role.quantity));
+          final ranges = spans(0, expression[1]!.length);
+          numbers.add(_NumberCell(expression[1]!, cell.first.x,
+              role: _Role.quantity,
+              tokens: parents(ranges),
+              sourceSpans: ranges));
         } else {
           preceding!.role = _Role.quantity;
         }
         nextPrice = tail.isEmpty;
         if (fields.isNotEmpty) {
-          numbers.add(
-              _NumberCell(fields.first, cell.last.x, role: _Role.unitPrice));
-          for (final extra in fields.skip(1)) {
-            numbers.add(_NumberCell(extra, cell.last.x));
+          var cursor =
+              text.length - (expression?[2] ?? continuation![1])!.length;
+          for (final (index, field) in fields.indexed) {
+            final start = text.indexOf(field, cursor);
+            final ranges = spans(start, start + field.length);
+            numbers.add(_NumberCell(field, cell.last.x,
+                role: index == 0 ? _Role.unitPrice : null,
+                tokens: parents(ranges),
+                sourceSpans: ranges));
+            cursor = start + field.length;
           }
         }
         continue;
@@ -662,6 +724,7 @@ _SpatialRow _readBand(
           names.isNotEmpty &&
           cell.first.box.left - (nameX ?? center) < layout.glyphHeight * 5) {
         names.add(text);
+        nameTokens.addAll(cell);
         continue;
       }
       for (final (index, piece) in pieces.indexed) {
@@ -673,13 +736,16 @@ _SpatialRow _readBand(
         nextPrice = false;
         numbers.add(_NumberCell(
             piece, individual?.box.right ?? cell.last.box.right,
-            center: x, role: field));
+            center: x,
+            role: field,
+            tokens: individual == null ? cell : [individual]));
       }
       continue;
     }
     nextPrice = false;
     if (_itemName(text) == null || _currencyToken.hasMatch(text)) continue;
     names.add(text);
+    nameTokens.addAll(cell);
     nameX ??= cell.first.box.left;
   }
   final remainder = numbers.where((n) => n.role == null).singleOrNull;
@@ -690,6 +756,7 @@ _SpatialRow _readBand(
     remainder.role = _Role.lineTotal;
   }
   return _SpatialRow(band, names.join(' '), nameX, numbers, unit)
+    ..nameTokens.addAll(nameTokens)
     ..issues.addAll(issues);
 }
 
