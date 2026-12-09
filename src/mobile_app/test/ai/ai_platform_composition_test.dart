@@ -29,6 +29,7 @@ void main() {
     expect(container.read(receiptParserProvider), isA<LayoutReceiptParser>());
     expect(container.read(categoryClassifierProvider), same(classifier));
     expect(container.read(isMockOcrProvider), isFalse);
+    expect(container.read(receiptPhotoOcrSupportedProvider), isTrue);
   });
 
   test('Web and desktop report unavailable OCR without synthetic receipt data',
@@ -53,6 +54,7 @@ void main() {
       expect(result.errorCode, OcrErrorCode.engineUnavailable);
       expect(result.lines, isEmpty);
       expect(container.read(isMockOcrProvider), isFalse);
+      expect(container.read(receiptPhotoOcrSupportedProvider), isFalse);
       expect(container.read(categoryClassifierProvider), same(classifier));
     }
   });

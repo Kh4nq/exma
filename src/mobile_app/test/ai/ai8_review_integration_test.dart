@@ -9,6 +9,7 @@ import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
+import 'package:exma_mobile/features/ocr/application/ocr_providers.dart';
 import 'package:exma_mobile/features/ocr/presentation/receipt_image_screen.dart';
 import 'package:exma_mobile/features/smart_ai/application/ai_receipt_providers.dart';
 import 'package:exma_mobile/features/smart_ai/category/keyword_category_classifier.dart';
@@ -54,7 +55,8 @@ void main() {
       .setMockMethodCallHandler(receiptMlKitChannel, null));
 
   Future<({BillEditorController editor, SpyRepo repo})> start(
-      WidgetTester t, _Engine engine) async {
+      WidgetTester t, _Engine engine,
+      {bool photoSupported = true}) async {
     t.view.physicalSize = const Size(480, 1100);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -67,10 +69,13 @@ void main() {
         classifier: KeywordCategoryClassifier.fromJson(
             File(categoryKeywordsAsset).readAsStringSync()),
         engine: engine,
-        picker: CorrectingReceiptImagePicker(sourcePicker: FakePicker()),
+        picker: photoSupported
+            ? CorrectingReceiptImagePicker(sourcePicker: FakePicker())
+            : FakePicker(),
       ),
       billRouterProvider.overrideWithValue(router),
       billRepositoryProvider.overrideWithValue(repo),
+      receiptPhotoOcrSupportedProvider.overrideWithValue(photoSupported),
       billSessionProvider.overrideWithValue(const SessionState(
           mode: AppMode.authenticated,
           userId: BillFixtures.an,
@@ -86,6 +91,21 @@ void main() {
     await tap(t, find.byKey(const Key('scan-receipt')));
     return (editor: editor, repo: repo);
   }
+
+  testWidgets(
+      'unsupported photo OCR picks a reference without calling the engine',
+      (t) async {
+    final engine = _Engine();
+    await start(t, engine, photoSupported: false);
+    expect(find.text('Chụp ảnh'), findsNothing);
+    expect(find.textContaining('OCR ảnh chỉ hỗ trợ Android'), findsOneWidget);
+    await tap(t, find.text('Chọn ảnh để đối chiếu'));
+    expect(engine.paths, isEmpty);
+    expect(calls, isEmpty);
+    expect(find.text('Xem ảnh'), findsOneWidget);
+    expect(find.byKey(const Key('ocr-paste-text-field')), findsOneWidget);
+    expect(find.textContaining('Chưa thể mở công cụ quét'), findsNothing);
+  });
 
   testWidgets(
       'corrected input keeps the original for preview/apply; no auto-confirm',
@@ -158,8 +178,28 @@ void main() {
     expect(find.byType(OcrReviewScreen), findsNothing);
     expect(find.textContaining('chụp rõ một hóa đơn'), findsOneWidget);
     expect(jsonEncode(editor.input.toJson()), before);
+    // Preserve the failed original for preview until cancellation/retry.
+    expect(calls.where((c) => c.method == 'discardImages'), isEmpty);
+    await tap(t, find.text('Hủy OCR'));
     expect(calls.last.method, 'discardImages');
     expect(repo.confirms, 0);
+  });
+
+  testWidgets('retake clears the original before a new pasted receipt',
+      (t) async {
+    await start(t, _Engine());
+    await tap(t, find.text('Chọn từ thư viện'));
+    await tap(t, find.byKey(const Key('ocr-retake')));
+    expect(
+        find.text('Đã giữ ảnh hóa đơn vừa chọn để đối chiếu.'), findsNothing);
+    await tap(t, find.byKey(const Key('ocr-toggle-paste-text')));
+    await t.enterText(find.byKey(const Key('ocr-paste-text-field')),
+        'Store\nTea 1 x 20000 20000\nTotal 20000');
+    await tap(t, find.byKey(const Key('ocr-parse-text-submit')));
+    final review =
+        t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen)).controller;
+    expect(review.imagePath, isNull);
+    expect(find.byKey(const Key('ocr-view-original')), findsNothing);
   });
 
   testWidgets('leaving during native recognition ignores completion safely',

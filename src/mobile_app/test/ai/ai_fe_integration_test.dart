@@ -59,6 +59,7 @@ Future<({BillEditorController editor, SpyRepo repo})> _start(
           picker: picker ?? FakePicker()),
       billRouterProvider.overrideWithValue(router),
       billRepositoryProvider.overrideWithValue(repo),
+      receiptPhotoOcrSupportedProvider.overrideWithValue(true),
       billParticipantsProvider.overrideWithValue(
         const [BillParticipant(BillFixtures.binh, 'Bình')],
       ),
