@@ -12,6 +12,7 @@ import '../../smart_ai/receipt/vietnamese_receipt_parser.dart';
 import '../application/ocr_providers.dart';
 import '../application/ocr_review_controller.dart';
 import '../data/receipt_image_picker.dart';
+import '../data/receipt_image_memory_store.dart';
 import '../domain/ocr_contracts.dart';
 import 'ocr_review_screen.dart';
 import 'receipt_image_screen.dart';
@@ -38,6 +39,11 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     final picker = _selectionPicker;
     _selection = null;
     _selectionPicker = null;
+    final path = _lastPickedPath;
+    _lastPickedPath = null;
+    if (!_applied && path != null) {
+      ReceiptImageMemoryStore.releasePickedBytes(path);
+    }
     if (selection != null && picker != null) {
       await picker.discard(selection, keepOriginal: _applied);
     }
@@ -97,19 +103,28 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         parser = useMockSample
             ? ref.read(mockOcrServiceProvider)
             : ref.read(receiptParserProvider);
+    final generation = ReceiptImageMemoryStore.generation;
     try {
+      await _releaseSelection();
+      _applied = false;
       final path =
           source == null ? 'mock://hd05' : await picker.pickImage(source);
       if (picker is CorrectingReceiptImagePicker) {
         _selectionPicker = picker;
         _selection = picker.lastSelection;
       }
-      if (!mounted || path == null) return;
-      if (source != null) {
+      if (path != null && source != null) {
         _lastPickedPath = _selection?.originalPath ?? path;
       }
+      if (!mounted ||
+          path == null ||
+          generation != ReceiptImageMemoryStore.generation) return;
+      if (source != null && !ref.read(receiptPhotoOcrSupportedProvider)) {
+        setState(() => _showPasteBox = true);
+        return;
+      }
       final raw = await engine.recognizeImage(path);
-      if (!mounted) return;
+      if (!mounted || generation != ReceiptImageMemoryStore.generation) return;
       if (!raw.success) {
         setState(() {
           error = message(raw.errorCode);
@@ -154,7 +169,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         setState(() => error = message(OcrErrorCode.imageUnreadable));
       }
     } finally {
-      if (!mounted || review == null) await _releaseSelection();
+      if (!mounted || generation != ReceiptImageMemoryStore.generation) {
+        await _releaseSelection();
+      }
       if (mounted) setState(() => busy = false);
     }
   }
@@ -197,6 +214,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(receiptImageMemorySessionProvider);
     if (review != null) {
       return OcrReviewScreen(
         controller: review!,
@@ -207,6 +225,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     }
     final showSampleAction =
         ref.watch(isMockOcrProvider) || ref.watch(demoModeProvider);
+    final photoSupported = ref.watch(receiptPhotoOcrSupportedProvider);
     return BillPage(
       title: 'Quét hóa đơn',
       actions: [TextButton(onPressed: cancel, child: const Text('Hủy OCR'))],
@@ -223,13 +242,17 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
               ),
               const SizedBox(height: 10),
               Text(
-                'Đưa hóa đơn vào khung hình',
+                photoSupported
+                    ? 'Đưa hóa đơn vào khung hình'
+                    : 'Nhập nội dung hóa đơn',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Chụp thẳng mặt hóa đơn, rõ tên món và cột thành tiền. Bạn luôn được kiểm tra lại từng dòng trước khi đưa vào nháp.',
+              Text(
+                photoSupported
+                    ? 'Chụp thẳng mặt hóa đơn, rõ tên món và cột thành tiền. Bạn luôn được kiểm tra lại từng dòng trước khi đưa vào nháp.'
+                    : 'OCR ảnh chỉ hỗ trợ Android. Trên Web/Desktop, hãy dán nội dung hoặc nhập tay; chọn ảnh để đối chiếu.',
                 textAlign: TextAlign.center,
               ),
               if (showSampleAction) ...[
@@ -269,7 +292,8 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
                 TextButton(
                   onPressed: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
-                      builder: (_) => ReceiptImageScreen(path: _lastPickedPath!),
+                      builder: (_) =>
+                          ReceiptImageScreen(path: _lastPickedPath!),
                     ),
                   ),
                   child: const Text('Xem ảnh'),
@@ -296,31 +320,34 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
             ),
           ),
         const SizedBox(height: 8),
-        FilledButton.icon(
-          onPressed: busy ? null : () => scan(source: ImageSource.camera),
-          icon: const Icon(Icons.camera_alt_outlined),
-          label: const Text('Chụp ảnh'),
-        ),
+        if (photoSupported)
+          FilledButton.icon(
+            onPressed: busy ? null : () => scan(source: ImageSource.camera),
+            icon: const Icon(Icons.camera_alt_outlined),
+            label: const Text('Chụp ảnh'),
+          ),
         const SizedBox(height: 10),
         ExmaSecondaryPillButton(
           onPressed: busy ? null : () => scan(source: ImageSource.gallery),
           icon: const Icon(Icons.photo_library_outlined),
-          child: const Text('Chọn từ thư viện'),
+          child: Text(
+              photoSupported ? 'Chọn từ thư viện' : 'Chọn ảnh để đối chiếu'),
         ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
-          key: const Key('ocr-toggle-paste-text'),
-          onPressed: busy
-              ? null
-              : () => setState(() => _showPasteBox = !_showPasteBox),
-          icon: const Icon(Icons.article_outlined, size: 18),
-          label: Text(
-            _showPasteBox
-                ? 'Ẩn khung dán nội dung hóa đơn'
-                : 'Dán nội dung từ hóa đơn điện tử / tin nhắn',
+        if (photoSupported)
+          OutlinedButton.icon(
+            key: const Key('ocr-toggle-paste-text'),
+            onPressed: busy
+                ? null
+                : () => setState(() => _showPasteBox = !_showPasteBox),
+            icon: const Icon(Icons.article_outlined, size: 18),
+            label: Text(
+              _showPasteBox
+                  ? 'Ẩn khung dán nội dung hóa đơn'
+                  : 'Dán nội dung từ hóa đơn điện tử / tin nhắn',
+            ),
           ),
-        ),
-        if (_showPasteBox) ...[
+        if (_showPasteBox || !photoSupported) ...[
           const SizedBox(height: 8),
           ExmaFieldCard(
             child: TextField(
