@@ -154,10 +154,12 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     final picker = ref.read(qrImagePickerProvider);
     String? path;
     Uint8List? pickedBytes;
+    String? pickedFileName;
     if (picker is BytesQrImagePicker) {
       final picked = await picker.pickQrImageWithBytes();
       path = picked?.path;
       pickedBytes = picked?.bytes;
+      pickedFileName = picked?.fileName;
     } else {
       path = await picker.pickQrImagePath();
     }
@@ -176,6 +178,8 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     try {
       await ref.read(paymentProfileRepositoryProvider).uploadMyQrImage(
             filePath: path,
+            fileBytes: pickedBytes,
+            fileName: pickedFileName,
             idempotencyKey: key,
           );
       _pendingUploadQrKey = null;

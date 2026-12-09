@@ -266,11 +266,13 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  /// Restores an existing JWT session on startup; handles 401 expiry gracefully.
+  /// Restores an existing JWT session on startup; falls back to cached user
+  /// identity in offline mode (HT-02) while clearing expired 401 tokens.
   Future<bool> restoreSession() async {
+    final tokenStore = _ref.read(tokenStoreProvider);
     final String? token;
     try {
-      token = await _ref.read(tokenStoreProvider).readAccessToken();
+      token = await tokenStore.readAccessToken();
     } on MissingPluginException {
       return false;
     } on PlatformException {
@@ -286,6 +288,7 @@ class AuthController extends StateNotifier<AuthState> {
         displayName: user.displayName,
         email: user.email,
         accessToken: token,
+        isNetworkOffline: false,
       );
       state = state.copyWith(isLoading: false, sessionExpiredNotice: false);
       return true;
@@ -302,12 +305,55 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return false;
       }
+      if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+        final restoredOffline = await _tryRestoreOfflineCachedSession(
+          tokenStore: tokenStore,
+          accessToken: token,
+        );
+        if (restoredOffline) return true;
+      }
+      _setError(e);
+      return false;
+    } on NetworkUncertainException catch (e) {
+      final restoredOffline = await _tryRestoreOfflineCachedSession(
+        tokenStore: tokenStore,
+        accessToken: token,
+      );
+      if (restoredOffline) return true;
       _setError(e);
       return false;
     } catch (e) {
       _setError(e);
       return false;
     }
+  }
+
+  Future<bool> _tryRestoreOfflineCachedSession({
+    required TokenStore tokenStore,
+    required String accessToken,
+  }) async {
+    CachedSessionUser? cachedUser;
+    try {
+      cachedUser = await tokenStore.readCachedUser();
+    } on MissingPluginException {
+      cachedUser = null;
+    } on PlatformException {
+      cachedUser = null;
+    }
+    if (cachedUser == null || cachedUser.userId.isEmpty) return false;
+    await _session.setAuthenticated(
+      userId: cachedUser.userId,
+      displayName: cachedUser.displayName,
+      email: cachedUser.email,
+      accessToken: accessToken,
+      isNetworkOffline: true,
+    );
+    state = state.copyWith(
+      isLoading: false,
+      clearError: true,
+      sessionExpiredNotice: false,
+    );
+    return true;
   }
 
   /// Switches the active demo member (`An`, `Bình`, `Chi`, `Mai`) in

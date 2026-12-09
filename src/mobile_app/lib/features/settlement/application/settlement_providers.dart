@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/domain/vi_text_normalizer.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
@@ -14,6 +15,82 @@ import '../data/mock_settlement_repository.dart';
 import '../data/remote_settlement_repository.dart';
 import '../domain/settlement_models.dart';
 import '../domain/settlement_repository.dart';
+
+const _vietQrBankCodeMap = <String, String>{
+  'vietcombank': 'VCB',
+  'vcb': 'VCB',
+  'techcombank': 'TCB',
+  'tcb': 'TCB',
+  'mbbank': 'MB',
+  'mb': 'MB',
+  'acb': 'ACB',
+  'bidv': 'BIDV',
+  'vietinbank': 'ICB',
+  'ctg': 'ICB',
+  'icb': 'ICB',
+  'tpbank': 'TPB',
+  'tpb': 'TPB',
+  'vpbank': 'VPB',
+  'vpb': 'VPB',
+  'sacombank': 'STB',
+  'stb': 'STB',
+  'agribank': 'VBA',
+  'vba': 'VBA',
+  'vib': 'VIB',
+  'hdbank': 'HDB',
+  'hdb': 'HDB',
+};
+
+String? _resolveVietQrBankCode(String? bankName) {
+  if (bankName == null || bankName.trim().isEmpty) return null;
+  final compact = normalizeVietnameseText(bankName).replaceAll(' ', '');
+  if (compact.isEmpty) return null;
+  final mapped = _vietQrBankCodeMap[compact];
+  if (mapped != null) return mapped;
+  final trimmed = bankName.trim();
+  if (RegExp(r'^[A-Za-z0-9]{2,10}$').hasMatch(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return null;
+}
+
+/// Builds a valid Napas247 VietQR QuickLink URI (or `dl.vietqr.io` fallback when
+/// the recipient bank code is unknown) without mutating transfer state (UC-16).
+Uri buildVietQrQuickLinkUri({
+  String? bankName,
+  required String accountNumber,
+  required int amountVnd,
+  String? accountHolder,
+  String? memo,
+}) {
+  final cleanAccount = accountNumber.replaceAll(RegExp(r'\s+'), '');
+  final cleanMemo = memo?.trim();
+  final cleanHolder = accountHolder?.trim();
+  final bankCode = _resolveVietQrBankCode(bankName);
+
+  if (bankCode != null && cleanAccount.isNotEmpty) {
+    return Uri.https(
+      'img.vietqr.io',
+      '/image/$bankCode-$cleanAccount-compact2.png',
+      {
+        'amount': '$amountVnd',
+        if (cleanMemo != null && cleanMemo.isNotEmpty) 'addInfo': cleanMemo,
+        if (cleanHolder != null && cleanHolder.isNotEmpty)
+          'accountName': cleanHolder,
+      },
+    );
+  }
+
+  return Uri.https(
+    'dl.vietqr.io',
+    '/pay',
+    {
+      'account': cleanAccount,
+      'amount': '$amountVnd',
+      if (cleanMemo != null && cleanMemo.isNotEmpty) 'addInfo': cleanMemo,
+    },
+  );
+}
 
 /// Launches an external banking app / URI without mutating transfer state (UC-16).
 abstract class ExternalBankLauncher {
@@ -40,8 +117,9 @@ final externalBankLauncherProvider = Provider<ExternalBankLauncher>(
 class PickedQrImage {
   final String path;
   final Uint8List? bytes;
+  final String? fileName;
 
-  const PickedQrImage({required this.path, this.bytes});
+  const PickedQrImage({required this.path, this.bytes, this.fileName});
 }
 
 abstract class QrImagePicker {
@@ -71,7 +149,7 @@ class GalleryQrImagePicker implements BytesQrImagePicker {
     } catch (_) {
       bytes = null;
     }
-    return PickedQrImage(path: picked.path, bytes: bytes);
+    return PickedQrImage(path: picked.path, bytes: bytes, fileName: picked.name);
   }
 }
 

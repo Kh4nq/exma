@@ -65,6 +65,8 @@ class _FakeApiClient implements ApiClient {
   Future<ApiResponse<Map<String, dynamic>>> postMultipart(String path,
           {required String fileField,
           required String filePath,
+          List<int>? fileBytes,
+          String? fileName,
           Map<String, String>? fields,
           String? idempotencyKey,
           bool includeAuth = true}) =>
@@ -164,9 +166,14 @@ void main() {
       expect(await tokenStore.readAccessToken(), 'jwt_valid_123');
     });
 
-    test('restoreSession on 401 TOKEN_EXPIRED clears token and sets notice',
+    test('restoreSession on 401 TOKEN_EXPIRED clears token, cached user, and sets notice',
         () async {
       await tokenStore.writeAccessToken('expired_jwt');
+      await tokenStore.writeCachedUser(const CachedSessionUser(
+        userId: '01930000-0000-7000-8000-000000000001',
+        displayName: 'An',
+        email: 'an@example.com',
+      ));
       apiClient.handlers['GET /users/me'] = (_) async {
         throw const ApiError(
           statusCode: 401,
@@ -179,8 +186,36 @@ void main() {
       final ok = await c.read(authControllerProvider.notifier).restoreSession();
       expect(ok, isFalse);
       expect(await tokenStore.readAccessToken(), isNull);
+      expect(await tokenStore.readCachedUser(), isNull);
       expect(c.read(sessionProvider).mode, AppMode.unauthenticated);
       expect(c.read(authControllerProvider).sessionExpiredNotice, isTrue);
+    });
+
+    test(
+        'restoreSession on NETWORK_ERROR restores cached user in offline mode (HT-02)',
+        () async {
+      await tokenStore.writeAccessToken('offline_jwt');
+      await tokenStore.writeCachedUser(const CachedSessionUser(
+        userId: '01930000-0000-7000-8000-000000000001',
+        displayName: 'An',
+        email: 'an@example.com',
+      ));
+      apiClient.handlers['GET /users/me'] = (_) async {
+        throw const ApiError(
+          code: 'NETWORK_ERROR',
+          message: 'Offline',
+        );
+      };
+
+      final c = makeContainer();
+      final ok = await c.read(authControllerProvider.notifier).restoreSession();
+      expect(ok, isTrue);
+      final session = c.read(sessionProvider);
+      expect(session.mode, AppMode.authenticated);
+      expect(session.isNetworkOffline, isTrue);
+      expect(session.userId, '01930000-0000-7000-8000-000000000001');
+      expect(session.displayName, 'An');
+      expect(await tokenStore.readAccessToken(), 'offline_jwt');
     });
 
     test('logout clears JWT even when offline; guest mode stays isolated',

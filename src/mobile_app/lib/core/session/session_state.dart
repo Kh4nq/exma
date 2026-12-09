@@ -47,16 +47,52 @@ class SessionState {
       );
 }
 
-/// Abstract storage for the current user's JWT access token.
+/// Persisted minimal user identity for cold-start offline read cache (HT-02).
+class CachedSessionUser {
+  final String userId;
+  final String displayName;
+  final String email;
+
+  const CachedSessionUser({
+    required this.userId,
+    required this.displayName,
+    required this.email,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'user_id': userId,
+        'display_name': displayName,
+        'email': email,
+      };
+
+  static CachedSessionUser? tryFromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final userId = raw['user_id'];
+    if (userId is! String || userId.trim().isEmpty) return null;
+    final displayName = raw['display_name'];
+    final email = raw['email'];
+    return CachedSessionUser(
+      userId: userId,
+      displayName: displayName is String ? displayName : '',
+      email: email is String ? email : '',
+    );
+  }
+}
+
+/// Abstract storage for the current user's JWT access token and cached identity.
 abstract class TokenStore {
   Future<String?> readAccessToken();
   Future<void> writeAccessToken(String token);
   Future<void> clearAccessToken();
+  Future<CachedSessionUser?> readCachedUser();
+  Future<void> writeCachedUser(CachedSessionUser user);
+  Future<void> clearCachedUser();
 }
 
 /// Default in-memory token store; DP3 replaces with flutter_secure_storage.
 class InMemoryTokenStore implements TokenStore {
   String? _token;
+  CachedSessionUser? _cachedUser;
 
   @override
   Future<String?> readAccessToken() async => _token;
@@ -69,6 +105,20 @@ class InMemoryTokenStore implements TokenStore {
   @override
   Future<void> clearAccessToken() async {
     _token = null;
+    _cachedUser = null;
+  }
+
+  @override
+  Future<CachedSessionUser?> readCachedUser() async => _cachedUser;
+
+  @override
+  Future<void> writeCachedUser(CachedSessionUser user) async {
+    _cachedUser = user;
+  }
+
+  @override
+  Future<void> clearCachedUser() async {
+    _cachedUser = null;
   }
 }
 
@@ -93,14 +143,22 @@ class SessionNotifier extends StateNotifier<SessionState> {
     required String displayName,
     required String email,
     required String accessToken,
+    bool? isNetworkOffline,
   }) async {
     await _tokenStore.writeAccessToken(accessToken);
+    await _tokenStore.writeCachedUser(
+      CachedSessionUser(
+        userId: userId,
+        displayName: displayName,
+        email: email,
+      ),
+    );
     state = SessionState(
       mode: AppMode.authenticated,
       userId: userId,
       displayName: displayName,
       email: email,
-      isNetworkOffline: state.isNetworkOffline,
+      isNetworkOffline: isNetworkOffline ?? false,
     );
   }
 
@@ -111,6 +169,7 @@ class SessionNotifier extends StateNotifier<SessionState> {
   /// Clears JWT and resets to unauthenticated without touching guest_* SQLite.
   Future<void> logout() async {
     await _tokenStore.clearAccessToken();
+    await _tokenStore.clearCachedUser();
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,
@@ -121,6 +180,7 @@ class SessionNotifier extends StateNotifier<SessionState> {
   /// Marks the active session as expired due to 401 and clears the stored JWT.
   Future<void> expireSession() async {
     await _tokenStore.clearAccessToken();
+    await _tokenStore.clearCachedUser();
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,

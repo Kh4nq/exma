@@ -41,6 +41,8 @@ abstract class ApiClient {
     String path, {
     required String fileField,
     required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
     Map<String, String>? fields,
     String? idempotencyKey,
     bool includeAuth = true,

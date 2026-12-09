@@ -67,12 +67,17 @@ List<Override> buildDemoMockOverrides({
 Widget buildExmaAppScope({
   required KeywordCategoryClassifier classifier,
   bool demoMock = ExmaEnv.demoMockMode,
+  bool useNativeAndroidAiInDemo = false,
   List<Override> extraOverrides = const [],
 }) {
   final overrides = <Override>[
-    if (demoMock)
-      ...buildDemoMockOverrides(classifier: classifier)
-    else ...[
+    if (demoMock) ...[
+      ...buildDemoMockOverrides(
+        classifier: useNativeAndroidAiInDemo ? null : classifier,
+      ),
+      if (useNativeAndroidAiInDemo)
+        ...aiPlatformOverrides(classifier: classifier),
+    ] else ...[
       ...aiPlatformOverrides(classifier: classifier),
       demoModeProvider.overrideWithValue(false),
     ],
@@ -118,10 +123,8 @@ Future<void> runExmaApp({
     buildExmaAppScope(
       classifier: classifier,
       demoMock: demoMock,
-      extraOverrides: [
-        if (useNativeAndroidAi) ...aiPlatformOverrides(classifier: classifier),
-        ...extraOverrides,
-      ],
+      useNativeAndroidAiInDemo: useNativeAndroidAi,
+      extraOverrides: extraOverrides,
     ),
   );
 }

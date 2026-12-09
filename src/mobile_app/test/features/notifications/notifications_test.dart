@@ -70,6 +70,8 @@ class _FakeApiClient implements ApiClient {
   Future<ApiResponse<Map<String, dynamic>>> postMultipart(String path,
           {required String fileField,
           required String filePath,
+          List<int>? fileBytes,
+          String? fileName,
           Map<String, String>? fields,
           String? idempotencyKey,
           bool includeAuth = true}) =>

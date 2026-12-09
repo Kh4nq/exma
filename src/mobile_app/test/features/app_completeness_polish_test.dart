@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:exma_mobile/app/bills_app.dart';
+import 'package:exma_mobile/core/network/api_client.dart';
+import 'package:exma_mobile/core/network/api_response.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/features/auth/application/auth_controller.dart';
 import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
@@ -13,11 +15,16 @@ import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_repository.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_memory_store.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_scan_screen.dart';
 import 'package:exma_mobile/features/ocr/presentation/receipt_image_screen.dart';
+import 'package:exma_mobile/features/settlement/application/settlement_providers.dart';
 import 'package:exma_mobile/features/settlement/data/mock_settlement_repository.dart';
+import 'package:exma_mobile/features/settlement/data/remote_settlement_repository.dart';
+import 'package:exma_mobile/features/settlement/presentation/payment_profile_screen.dart';
 import 'package:exma_mobile/main.dart' as app;
 
 void main() {
@@ -371,4 +378,267 @@ void main() {
     expect(find.textContaining('Không thể hoàn tất'), findsNothing);
     expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
   });
+
+  testWidgets(
+      'PaymentProfileScreen uploads Web blob QR image via fileBytes and fileName without dart:io',
+      (t) async {
+    t.view.physicalSize = const Size(480, 1100);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final fakeApi = _QrUploadApiClient();
+    final paymentRepo = RemotePaymentProfileRepository(fakeApi);
+    final picker = _BytesOnlyQrPicker(
+      PickedQrImage(
+        path: 'blob:http://localhost:8080/qr-blob',
+        bytes: Uint8List.fromList(kSampleQrPngBytes),
+        fileName: 'my_qr.png',
+      ),
+    );
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+            ),
+          ),
+          paymentProfileRepositoryProvider.overrideWithValue(paymentRepo),
+          qrImagePickerProvider.overrideWithValue(picker),
+        ],
+        child: const MaterialApp(home: PaymentProfileScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final uploadBtn = find.byKey(const Key('upload-qr-button'));
+    await t.ensureVisible(uploadBtn);
+    await t.tap(uploadBtn);
+    await t.pumpAndSettle();
+
+    expect(fakeApi.lastFilePath, 'blob:http://localhost:8080/qr-blob');
+    expect(fakeApi.lastFileBytes, kSampleQrPngBytes);
+    expect(fakeApi.lastFileName, 'my_qr.png');
+    expect(find.textContaining('Đã tải lên ảnh QR nhận tiền'), findsOneWidget);
+  });
+
+  testWidgets(
+      'MainShell silently refreshes unread badge when switching tabs without opening /notifications',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    final billRepo = MockBillRepository();
+    final notifRepo = _LiveUnreadNotifRepo();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(billRepo),
+          notificationRepositoryProvider.overrideWithValue(notifRepo),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_shell_silent_refresh',
+        );
+    await t.pumpAndSettle();
+    expect(container.read(unreadNotificationCountProvider), 0);
+
+    // Server receives a new notification while user stays on Home, then user switches to Bills tab.
+    notifRepo.addUnread('n_new_1', 'Có lời mời nhóm mới');
+    await t.tap(find.byKey(const Key('nav-bills')));
+    await t.pumpAndSettle();
+
+    expect(container.read(unreadNotificationCountProvider), 1);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-notifications')),
+        matching: find.text('1'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  test('buildVietQrQuickLinkUri produces valid Napas247 VietQR QuickLink URL',
+      () {
+    final uri = buildVietQrQuickLinkUri(
+      bankName: 'Vietcombank',
+      accountNumber: '0123 456 789',
+      amountVnd: 180000,
+      accountHolder: 'NGUYEN VAN AN',
+      memo: 'ExMa Binh chuyen An',
+    );
+    expect(uri.scheme, 'https');
+    expect(uri.host, 'img.vietqr.io');
+    expect(uri.path, '/image/VCB-0123456789-compact2.png');
+    expect(uri.queryParameters['amount'], '180000');
+    expect(uri.queryParameters['addInfo'], 'ExMa Binh chuyen An');
+    expect(uri.queryParameters['accountName'], 'NGUYEN VAN AN');
+
+    final fallback = buildVietQrQuickLinkUri(
+      bankName: null,
+      accountNumber: '987654321',
+      amountVnd: 90000,
+      memo: 'Tra tien',
+    );
+    expect(fallback.host, 'dl.vietqr.io');
+    expect(fallback.path, '/pay');
+    expect(fallback.queryParameters['account'], '987654321');
+  });
+}
+
+class _BytesOnlyQrPicker implements BytesQrImagePicker {
+  final PickedQrImage picked;
+  const _BytesOnlyQrPicker(this.picked);
+
+  @override
+  Future<String?> pickQrImagePath() async => picked.path;
+
+  @override
+  Future<PickedQrImage?> pickQrImageWithBytes() async => picked;
+}
+
+class _QrUploadApiClient implements ApiClient {
+  bool _hasQr = false;
+  String? lastFilePath;
+  List<int>? lastFileBytes;
+  String? lastFileName;
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
+  }) async {
+    return ApiResponse(
+      data: {
+        'id': 'pp_an',
+        'user_id': BillFixtures.an,
+        'display_name': 'An',
+        'bank_name': 'Vietcombank',
+        'account_holder': 'NGUYEN VAN AN',
+        'account_number': '0123456789',
+        'has_qr': _hasQr,
+        'version': _hasQr ? 2 : 1,
+      },
+      requestId: 'req_pp_get',
+      serverTime: DateTime.utc(2026, 12, 8),
+    );
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> postMultipart(
+    String path, {
+    required String fileField,
+    required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
+    Map<String, String>? fields,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) async {
+    lastFilePath = filePath;
+    lastFileBytes = fileBytes;
+    lastFileName = fileName;
+    _hasQr = true;
+    return ApiResponse(
+      data: {
+        'id': 'pp_an',
+        'user_id': BillFixtures.an,
+        'display_name': 'An',
+        'bank_name': 'Vietcombank',
+        'account_holder': 'NGUYEN VAN AN',
+        'account_number': '0123456789',
+        'has_qr': true,
+        'version': 2,
+      },
+      requestId: 'req_pp_up',
+      serverTime: DateTime.utc(2026, 12, 8),
+    );
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> post(String path,
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> put(String path,
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> patch(String path,
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> delete(String path,
+          {Object? body, String? idempotencyKey, bool includeAuth = true}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
+      throw UnimplementedError();
+}
+
+class _LiveUnreadNotifRepo implements NotificationRepository {
+  final List<NotificationItemDto> _items = [];
+
+  void addUnread(String id, String title) {
+    _items.add(
+      NotificationItemDto(
+        id: id,
+        eventType: 'GROUP_INVITATION_RECEIVED',
+        resourceType: 'INVITATION',
+        resourceId: 'inv_1',
+        title: title,
+        body: 'Chi tiết $title',
+        isRead: false,
+        createdAt: DateTime.utc(2026, 12, 8, 12),
+      ),
+    );
+  }
+
+  @override
+  Future<NotificationListPage> listNotifications({
+    bool unreadOnly = false,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final filtered =
+        unreadOnly ? _items.where((i) => !i.isRead).toList() : List.of(_items);
+    return NotificationListPage(
+      items: filtered,
+      unreadCount: _items.where((i) => !i.isRead).length,
+    );
+  }
+
+  @override
+  Future<NotificationItemDto> markRead(String notificationId) async =>
+      _items.firstWhere((i) => i.id == notificationId).copyWith(isRead: true);
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<void> registerFcmToken({
+    required String fcmToken,
+    String platform = 'ANDROID',
+  }) async {}
+
+  @override
+  Future<void> unregisterFcmToken(String fcmToken) async {}
 }

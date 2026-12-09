@@ -68,6 +68,8 @@ abstract class PaymentProfileRepository {
 
   Future<PaymentProfileDto> uploadMyQrImage({
     required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
     String? idempotencyKey,
   });
 

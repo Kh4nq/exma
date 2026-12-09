@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:exma_mobile/core/config/env.dart';
 import 'package:exma_mobile/core/network/api_error.dart';
 import 'package:exma_mobile/core/network/dio_api_client.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
@@ -336,4 +338,99 @@ void main() {
       ),
     );
   });
+
+  test('AppConfig.forCurrentPlatform picks platform baseUrl and X-Client-Platform',
+      () {
+    final webCfg = AppConfig.forCurrentPlatform(
+      platform: TargetPlatform.windows,
+      isWeb: true,
+    );
+    expect(webCfg.baseUrl, 'http://localhost:8000/api/v1');
+    expect(webCfg.clientPlatform, 'web-flutter');
+
+    final desktopCfg = AppConfig.forCurrentPlatform(
+      platform: TargetPlatform.windows,
+      isWeb: false,
+    );
+    expect(desktopCfg.baseUrl, 'http://localhost:8000/api/v1');
+    expect(desktopCfg.clientPlatform, 'desktop-flutter');
+
+    final androidCfg = AppConfig.forCurrentPlatform(
+      platform: TargetPlatform.android,
+      isWeb: false,
+    );
+    expect(androidCfg.baseUrl, 'http://10.0.2.2:8000/api/v1');
+    expect(androidCfg.clientPlatform, 'android-flutter');
+  });
+
+  test(
+      'postMultipart with fileBytes overrides json BaseOptions contentType, sends image/png, and triggers onConnected',
+      () async {
+    var connectedCount = 0;
+    final capturedBodyChunks = <int>[];
+    String? capturedContentType;
+    final adapter = _MockAdapter((options, _) async {
+      capturedContentType = options.contentType;
+      return _jsonBody({
+        'data': {'uploaded': true},
+        'meta': {
+          'request_id': 'req_up_bytes',
+          'server_time': '2026-11-25T10:00:00Z',
+        },
+      });
+    });
+
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: 'http://localhost:8000/api/v1',
+        contentType: Headers.jsonContentType,
+      ),
+    )..httpClientAdapter = _CapturingAdapter(adapter, capturedBodyChunks);
+
+    final client = DioApiClient(
+      dio: dio,
+      tokenStore: tokenStore,
+      onConnected: () => connectedCount++,
+    );
+
+    final res = await client.postMultipart(
+      '/users/me/payment-profile/qr',
+      fileField: 'file',
+      filePath: 'blob:http://localhost/qr-blob',
+      fileBytes: const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+      fileName: 'qr_upload',
+      idempotencyKey: 'qr-bytes-key',
+    );
+
+    expect(res.data['uploaded'], isTrue);
+    expect(connectedCount, 1);
+    expect(capturedContentType, startsWith('multipart/form-data'));
+    final multipartText = latin1.decode(capturedBodyChunks).toLowerCase();
+    expect(multipartText, contains('filename="qr_upload.png"'));
+    expect(multipartText, contains('content-type: image/png'));
+  });
+}
+
+class _CapturingAdapter implements HttpClientAdapter {
+  final _MockAdapter inner;
+  final List<int> bodyBytes;
+
+  _CapturingAdapter(this.inner, this.bodyBytes);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (requestStream != null) {
+      await for (final chunk in requestStream) {
+        bodyBytes.addAll(chunk);
+      }
+    }
+    return inner.handler(options, null);
+  }
+
+  @override
+  void close({bool force = false}) => inner.close(force: force);
 }

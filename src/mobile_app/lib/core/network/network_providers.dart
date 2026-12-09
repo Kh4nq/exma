@@ -6,7 +6,8 @@ import '../storage/storage_providers.dart';
 import 'api_client.dart';
 import 'dio_api_client.dart';
 
-final appConfigProvider = Provider<AppConfig>((ref) => const AppConfig());
+final appConfigProvider =
+    Provider<AppConfig>((ref) => AppConfig.forCurrentPlatform());
 
 final dioProvider = Provider<Dio>((ref) {
   final config = ref.watch(appConfigProvider);
@@ -29,6 +30,11 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     dio: dio,
     tokenStore: tokenStore,
     config: config,
+    onConnected: () {
+      if (ref.read(sessionProvider).isNetworkOffline) {
+        ref.read(sessionProvider.notifier).setNetworkOffline(false);
+      }
+    },
     onUnauthorized: () async {
       final prevUserId = ref.read(sessionProvider).userId;
       await ref.read(sessionProvider.notifier).expireSession();

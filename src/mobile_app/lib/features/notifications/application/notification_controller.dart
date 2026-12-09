@@ -88,6 +88,7 @@ final unreadNotificationCountProvider = Provider<int>(
 /// permission/status-checked deep linking (FR-040, FR-041, DP5).
 class NotificationController extends StateNotifier<NotificationsState> {
   final Ref _ref;
+  bool _silentRefreshInFlight = false;
 
   NotificationController(this._ref) : super(const NotificationsState()) {
     _ref.listen<SessionState>(billSessionProvider, (prev, next) {
@@ -104,6 +105,27 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   void reset() {
     state = const NotificationsState();
+  }
+
+  /// Refreshes notifications silently in the background without toggling
+  /// loading indicators or overwriting existing items on network failure.
+  Future<void> refreshUnreadSilently() async {
+    if (!mounted || state.isLoading || _silentRefreshInFlight) return;
+    final session = _ref.read(billSessionProvider);
+    if (!session.isAuthenticated) return;
+    final scope = session.scopeNamespace;
+    _silentRefreshInFlight = true;
+    try {
+      final page = await _repo.listNotifications(unreadOnly: state.unreadOnly);
+      if (mounted &&
+          _ref.read(billSessionProvider).scopeNamespace == scope) {
+        state = state.copyWith(items: page.items, clearError: true);
+      }
+    } catch (_) {
+      // Keep existing state intact on transient/offline failures.
+    } finally {
+      _silentRefreshInFlight = false;
+    }
   }
 
   Future<void> loadNotifications({bool? unreadOnly}) async {
