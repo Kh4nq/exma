@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ocr/data/receipt_image_picker.dart';
+import '../../ocr/application/ocr_providers.dart';
 import '../category/keyword_category_classifier.dart';
 import '../domain/ocr.dart';
 import 'ai_receipt_providers.dart';
@@ -13,17 +14,21 @@ List<Override> aiPlatformOverrides({
   TargetPlatform? platform,
   bool? web,
 }) =>
-    aiReceiptOverrides(
-      classifier: classifier,
-      engine: !(web ?? kIsWeb) &&
-              (platform ?? defaultTargetPlatform) == TargetPlatform.android
-          ? null
-          : const UnavailableOcrEngine(),
-      picker: (web ?? kIsWeb) ||
-              (platform ?? defaultTargetPlatform) != TargetPlatform.android
-          ? DeviceReceiptImagePicker()
-          : null,
-    );
+    [
+      ...aiReceiptOverrides(
+        classifier: classifier,
+        engine: !(web ?? kIsWeb) &&
+                (platform ?? defaultTargetPlatform) == TargetPlatform.android
+            ? null
+            : const UnavailableOcrEngine(),
+        picker: (web ?? kIsWeb) ||
+                (platform ?? defaultTargetPlatform) != TargetPlatform.android
+            ? DeviceReceiptImagePicker()
+            : null,
+      ),
+      receiptPhotoOcrSupportedProvider.overrideWithValue(!(web ?? kIsWeb) &&
+          (platform ?? defaultTargetPlatform) == TargetPlatform.android),
+    ];
 
 class UnavailableOcrEngine implements OcrEngine {
   const UnavailableOcrEngine();
