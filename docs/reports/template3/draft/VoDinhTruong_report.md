@@ -28,13 +28,13 @@ Bản **RP1 phần Backend của Võ Đình Trường (`24120234`), vai BE**, l�
 - **BE9:** Chuẩn hóa vỏ bọc JSON (`{data, meta}`) trên toàn bộ API, gửi FCM non-blocking sau commit, bổ sung `GET /api/v1/transfers/{transfer_id}`, hoàn thiện `/items/search`, `/items/price-history` và `/stats/monthly`, đối chiếu khớp 100% với `DioApiClient` của Mobile.
 - **BE10:** Kiểm chứng migration `0005_ledger_qr_claims_hardening.py` (`upgrade head → downgrade -1 → upgrade head`) trên PostgreSQL 16 Docker; kiểm tra ràng buộc `uq_active_source_reservation`, `ck_batch_sources_reserved_pos`, bù trừ chéo, bảo mật QR và ma trận quyền.
 - **BE11:** Tự động hóa `alembic upgrade head` và cài `postgresql-client` trong `Dockerfile`, ghim `sqlalchemy>=2.0.30,<2.1.0`, mở rộng che log nhạy cảm (gồm đường dẫn QR cả `/` Linux lẫn `\` Windows) trong `app/core/redaction.py`, hoàn thiện `backup_db.ps1`/`.sh` (checksum `.sha256` + giữ 30 bản theo `NFR-12`) & `restore_drill.py` (17 bảng, lọc `SET transaction_timeout` PG 17→16), viết `scripts/reset_demo_seed.py --reset` (`0.513s`), và bổ sung `.gitignore` cho `src/backend/backups/`.
-- **BE12:** Xây dựng `tests/conftest.py` (DB test cô lập `exma_test`, ép `pytest.fail` khi `CI=true`/`APP_ENV=test` thiếu DB) cùng **31 test tích hợp & đồng thời trên PostgreSQL 16 thật** (6 module) + 22 unit tests = **53/53 Passed**, diễn tập thành công `RESTORE_DRILL_PASSED`, đồng bộ CI `postgres:16` từ PR #22, xuất `be_pytest_verification.md` và đặc tả 12 Test Cases phụ trách chính.
+- **BE12:** Xây dựng `tests/conftest.py` (DB test cô lập `exma_test`, ép `pytest.fail` khi `CI=true`/`APP_ENV=test` thiếu DB) khởi tạo **31 test tích hợp & đồng thời trên PostgreSQL 16 thật** (6 module) + 22 unit tests (**53/53 Passed** tại mốc chốt `BE12` PR #23), sau đó đồng bộ `main` (+2 ca tích hợp) và bổ sung 4 ca `TestSmtpEmailAdapter` đạt **59/59 Passed** (**33** ca tích hợp PostgreSQL 16 + **26** ca unit tests) trên CI GitHub Actions (`run 48548787517`, `14.34s`), diễn tập thành công `RESTORE_DRILL_PASSED`, đồng bộ CI `postgres:16` từ PR #22, xuất `be_pytest_verification.md` và đặc tả 12 Test Cases phụ trách chính.
 
 ---
 
 # 2. Kế hoạch kiểm thử — Phần Backend (BE9 – BE12) {#chuong-2}
 
-## 2.1. Kỹ thuật kiểm thử áp dụng (Bổ sung phần Backend cho Mục 1.1)
+## 2.1. Kỹ thuật kiểm thử áp dụng (Bổ sung phần Backend cho Mục 2.1)
 
 | Kỹ thuật | Cách áp dụng thực tế trong `src/backend/tests/` | Mục tiêu bảo đảm |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Bản **RP1 phần Backend của Võ Đình Trường (`24120234`), vai BE**, l�
 | **Kiểm thử bảo mật, QR & Che Log (`Security & Redaction`)** | Kiểm tra `can_view_bill` ẩn nháp kín (`404`), chặn Path Traversal và đoán URL QR/profile (`403`/`404`), kiểm tra `SensitiveLogRedactionFilter` và `RedactingFormatter` với cả đường dẫn `/` và `\`. | Bảo vệ dữ liệu tài chính riêng tư và không lộ mật khẩu, OTP, JWT, `fcm_token`, STK hay đường dẫn QR trong log. |
 | **Diễn tập phục hồi CSDL (`Backup & Restore Drill`)** | Dump PostgreSQL 16 qua `scripts/backup_db.ps1`, kiểm chứng SHA-256, phục hồi sang DB cô lập `exma_restore_drill` bằng `scripts/restore_drill.py` và đối chiếu 17 bảng + bất biến sổ nguồn. | Chứng minh đáp ứng `NFR-12` (`RPO <= 24h`, `RTO <= 4h`, 0 vi phạm bất biến `obligation_ledger`). |
 
-## 2.2. Đối tượng kiểm thử & Các hạng mục hoàn thiện mới ở `BE9` – `BE12` (Bổ sung Mục 1.2)
+## 2.2. Đối tượng kiểm thử & Các hạng mục hoàn thiện mới ở `BE9` – `BE12` (Bổ sung Mục 2.2)
 
 ### Đối chiếu tài liệu & ranh giới hợp đồng (`BE`)
 - Đã rà soát đối chiếu 100% mô hình vật lý 20 bảng (`app/models.py`, Alembic `0001`–`0005`), bộ hợp đồng `HD01`–`HD07` và lớp mạng Mobile (`src/mobile_app/lib/core/network/dio_api_client.dart`).
@@ -57,13 +57,13 @@ Bản **RP1 phần Backend của Võ Đình Trường (`24120234`), vai BE**, l�
 | **BE9** | Kiểm chứng vỏ bọc JSON object cho `/notifications`, `/items/search`, `/items/price-history`, `/stats/monthly`, `/stats/monthly/items`; bổ sung `GET /transfers/{id}`; đối chiếu 100% DTO với `DioApiClient`, `RemoteNotificationRepository`, `SearchStatsRepository`; kiểm chứng lỗi FCM không rollback DB commit. | `app/core/envelope.py`, `app/features/{notifications,search_stats,settlements}/`, `tests/test_notifications_qr_idempotency.py`, `tests/test_search_stats.py` |
 | **BE10** | Chạy thực tế `alembic upgrade head → downgrade -1 → upgrade head` trên Docker PostgreSQL 16 xác nhận DDL migration `0005` (`netted_amount_vnd`, `ck_batch_sources_reserved_pos`, `report_note`, `dispute_reason`) và Partial Unique Index `uq_active_source_reservation`; kiểm chứng cô lập `/debts/summary`, bù trừ `COMPLETED_BY_NETTING`, bảo mật QR và `can_view_bill`. | `alembic/versions/0005_ledger_qr_claims_hardening.py`, `app/core/permissions.py`, `app/core/qr_storage.py`, `tests/test_settlements_ledger.py` |
 | **BE11** | Sửa `Dockerfile` (`COPY scripts ./scripts`, `CMD` tự chạy `alembic upgrade head` trước `uvicorn`, cài `postgresql-client`); ghim `sqlalchemy>=2.0.30,<2.1.0` trong `requirements.txt`; mở rộng `_QR_PATH_RE` trong `redaction.py` bắt cả `/` và `\` Windows; sửa `SmtpEmailAdapter` & `get_email_sender` bật SMTP cho cả `staging`/`production` khi có `SMTP_HOST`/`SMTP_USER` và tách `SMTP_SSL` (`465`) với `STARTTLS` (`587`) (`app/config.py`, `.env.example`); cập nhật `backup_db.ps1`/`.sh` (kiểm `.sha256`, giữ 30 bản) & `restore_drill.py` (17 bảng + cột `0005` + lọc `SET transaction_timeout`); viết `scripts/reset_demo_seed.py --reset` (`0.513s`); thêm `src/backend/backups/`, `*.dump`, `*.dump.sha256` vào `.gitignore`. | `src/backend/Dockerfile`, `requirements.txt`, `app/config.py`, `app/features/auth/email_adapter.py`, `.env.example`, `app/core/redaction.py`, `scripts/*`, `.gitignore` |
-| **BE12** | Viết `tests/conftest.py` (tạo DB test riêng `exma_test`, truncate 20 bảng giữa mỗi ca, ép `pytest.fail` khi `CI=true` hoặc `APP_ENV=test` thiếu DB) + **31 ca tích hợp & đồng thời PostgreSQL 16** trên 6 module (`test_auth.py`, `test_bills_cancel.py`, `test_groups_claims.py`, `test_settlements_ledger.py`, `test_search_stats.py`, `test_notifications_qr_idempotency.py`); hợp nhất nhánh với PR #22 (CI `postgres:16`); lập biên bản `be_pytest_verification.md`. | `src/backend/tests/*.py`, `docs/git_history/template3/be_pytest_verification.md` |
+| **BE12** | Viết `tests/conftest.py` (tạo DB test riêng `exma_test`, truncate 20 bảng giữa mỗi ca, ép `pytest.fail` khi `CI=true` hoặc `APP_ENV=test` thiếu DB) + **31 ca tích hợp & đồng thời PostgreSQL 16** ban đầu trên 6 module (hiện tổng bộ Backend đạt **59/59 Passed** trên CI gồm **33** ca tích hợp + **26** ca unit tests sau khi đồng bộ `main` và thêm 4 ca `TestSmtpEmailAdapter`) (`test_auth.py`, `test_bills_cancel.py`, `test_groups_claims.py`, `test_settlements_ledger.py`, `test_search_stats.py`, `test_notifications_qr_idempotency.py`); hợp nhất nhánh với PR #22 (CI `postgres:16`); lập biên bản `be_pytest_verification.md`. | `src/backend/tests/*.py`, `docs/git_history/template3/be_pytest_verification.md` |
 
 ---
 
 # 3. Đặc tả và kết quả Test Case — 12 Test Case phụ trách chính của BE {#chuong-3}
 
-## 3.1. Danh sách 12 Test Case phụ trách chính (Mục 2.1)
+## 3.1. Danh sách 12 Test Case phụ trách chính (Mục 3.1)
 
 | STT | Tên test case | Đối tượng test | Ý nghĩa |
 | --- | --- | --- | --- |
@@ -80,7 +80,7 @@ Bản **RP1 phần Backend của Võ Đình Trường (`24120234`), vai BE**, l�
 | **TC-31** | Chặn hủy hóa đơn nhánh `2b` khi có khoản chuyển `PENDING_CONFIRMATION` hoặc `DISPUTED` | Hủy hóa đơn có điều kiện (`POST /bills/{id}/cancel`) | Ngăn hủy hóa đơn khi người nợ đã báo chuyển tiền hoặc đang tranh chấp (`409 BILL_HAS_PENDING_TRANSFER`). |
 | **TC-32** | Chặn hủy nhánh `2c` (ưu tiên `2c > 2b > 2a`) và xử lý đua tranh hủy vs phát hành tất toán | Ưu tiên chặn hủy & Race Condition (`cancel_bill` vs `issue_settlement`) | Bảo toàn lịch sử tiền đã thực nhận (`409 BILL_HAS_CONFIRMED_RECEIPT`, không mở nhánh hoàn tiền `MR-01`) và chỉ 1 luồng thắng khi đua tranh. |
 
-## 3.2. Đặc tả chi tiết 12 Test Case (Mục 2.2)
+## 3.2. Đặc tả chi tiết 12 Test Case (Mục 3.2)
 
 ### TC-09 — Cưỡng chế phạm vi `PERSONAL` khi lập hóa đơn
 
@@ -287,9 +287,10 @@ docker compose exec web python scripts/restore_drill.py --dump /tmp/exma_2026120
 | **Migration `0005` (`BE10`)** | `alembic upgrade head → downgrade -1 → upgrade head → current` trên Docker PostgreSQL 16 | Chuyển đổi sạch `0005_ledger_qr_claims_hardening ↔ 0004_device_tokens`; `alembic current` đạt `0005_ledger_qr_claims_hardening (head)`; index `uq_active_source_reservation` xác nhận trên `pg_indexes`. |
 | **Demo Seed Reset (`BE11`)** | `python scripts/reset_demo_seed.py --reset` | Hoàn tất trong **`0.513s`** (`4 users, 7 bills, 2 payment_profiles, 3 notifications`, kèm file ảnh PNG QR thật). |
 | **Lint & Style (`BE12`)** | `ruff check .` trên toàn bộ `src/backend/` | **`All checks passed!`** (0 lỗi). |
-| **Automated Tests (`BE12`)** | `pytest -v` trên Docker PostgreSQL 16 (`exma_test`) | **`53 passed, 3 warnings in 19.87s`** (**31** ca tích hợp & đồng thời PostgreSQL + **22** ca unit test). |
+| **Automated Tests (`BE12` & CI PR #31)** | `pytest -v` trên Docker PostgreSQL 16 (`exma_test`) và CI GitHub Actions (`postgres:16`) | - Mốc `BE12` cục bộ (`05/12/2026`): **`53 passed, 3 warnings in 19.87s`** (**31** tích hợp + **22** unit).<br>- Mốc mới nhất trên CI PR #31 (`10/12/2026`, `run 48548787517`): **`59 passed, 2 warnings in 14.34s`** (**33** ca tích hợp & đồng thời PostgreSQL 16 + **26** ca unit tests: `22` trong `test_core_refactor_units.py` + `4` trong `test_be4_calculator.py`). |
 | **Backup & Restore Drill (`BE11`/`BE12`)** | `.\scripts\backup_db.ps1` + `restore_drill.py` (`NFR-12`) | **`RESTORE_DRILL_PASSED`** — khớp 100% 17 bảng, `sum_bills_total_vnd = 1390000`, `sum_obligations_remaining_vnd = 390000`, `ledger_invariant_violations = 0`. |
-| **Log Redaction Windows & Linux** | Kiểm tra `redact_sensitive_text` + `unittest` sau bản vá PR | `an_qr.png`, `binh_qr.png`, `chi_qr.png` che thành `[REDACTED_QR_PATH]`; `18/18 OK` (`0.963s`). |
-| **SMTP Adapter (`staging`/`prod`, `465`/`587`)** | `TestSmtpEmailAdapter` trong `tests/test_core_refactor_units.py` + `ruff check .` | `22/22` unit tests pass (`1.238s`, gồm 4 ca mới cho `staging`/`prod`, `465` `SMTP_SSL`, `587` `STARTTLS`, `1025` non-TLS); `ruff check .` → `All checks passed!`. |
+| **Log Redaction Windows & Linux** | Kiểm tra `redact_sensitive_text` + `unittest` sau bản vá PR #23 | `an_qr.png`, `binh_qr.png`, `chi_qr.png` che thành `[REDACTED_QR_PATH]`; `18/18 OK` (`0.963s`, mốc trước khi bổ sung 4 ca `TestSmtpEmailAdapter` vào `test_core_refactor_units.py`). |
+| **SMTP Adapter (`staging`/`prod`, `465`/`587`)** | `TestSmtpEmailAdapter` trong `tests/test_core_refactor_units.py` + `ruff check .` | `22/22` ca trong `tests/test_core_refactor_units.py` pass trên host (`1.238s`, gồm 4 ca mới cho `staging`/`prod`, `465` `SMTP_SSL`, `587` `STARTTLS`, `1025` non-TLS) và nằm trong bộ **`59/59 passed`** trên CI GitHub Actions (`14.34s`); `ruff check .` → `All checks passed!`. |
+| **Lưu trữ QR & Volume `qr_data`** | `test_notifications_qr_idempotency.py` + `TestQrPathTraversalAndRedaction` | Các ca tự động upload, giữ QR khi sửa STK, tải `/recipient-qr`, xóa QR, chặn ngoài quyền & MIME sai đều **Passed** trong bộ `59/59` trên CI; riêng kịch bản khởi động lại container Docker (`docker compose restart web`) kiểm tra bền vững volume `qr_data` chưa chạy lại cục bộ do Docker Desktop đang tắt. |
 
 *(Biên bản log nguyên văn lưu tại `docs/git_history/template3/be_pytest_verification.md`.)*

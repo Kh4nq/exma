@@ -155,3 +155,13 @@ INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 INFO  [alembic.runtime.migration] Will assume transactional DDL.
 0005_ledger_qr_claims_hardening (head)
 ```
+
+---
+
+## 5. Cập nhật kiểm chứng trên CI GitHub Actions (`2026-12-10` — PR #31, `59/59 Passed`)
+
+- **Workflow / Run:** `ExMa CI` — run `48548787517` (`job 149160011149`: `FastAPI Lint & Test` trên `postgres:16`, Python `3.12.16`, `pytest-8.4.2`, `ruff-0.17.6`).
+- **Lint:** `ruff check .` → `All checks passed!`.
+- **Automated Tests:** `pytest -v` → **`59 passed, 2 warnings in 14.34s`** (tăng từ 53 lên 59 ca so với mốc `2026-12-05` nhờ `+2` ca tích hợp đồng bộ từ `main` và `+4` ca unit test `TestSmtpEmailAdapter` trong PR #31):
+  - **33 ca tích hợp & đồng thời trên PostgreSQL 16** (`test_auth.py`: 6, `test_bills_cancel.py`: 6, `test_groups_claims.py`: 5, `test_notifications_qr_idempotency.py`: 6, `test_search_stats.py`: 4, `test_settlements_ledger.py`: 6).
+  - **26 ca unit tests** (`test_core_refactor_units.py`: 22, `test_be4_calculator.py`: 4).
