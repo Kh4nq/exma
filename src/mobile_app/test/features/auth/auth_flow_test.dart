@@ -289,6 +289,84 @@ void main() {
       expect(await auth.verifyOtp('123456'), isFalse);
       expect(c.read(authControllerProvider).errorCode, 'OTP_MAX_ATTEMPTS');
     });
+
+    test('TC-03: resendOtp maps 429 RATE_LIMITED and verifyOtp maps OTP_EXPIRED',
+        () async {
+      apiClient.handlers['POST /auth/login'] = (_) async => _ok({
+            'challenge_id': 'ch_tc03',
+            'purpose': OtpPurpose.login,
+            'masked_email': 'a***@example.com',
+            'expires_in_seconds': 300,
+            'resend_after_seconds': 60,
+          });
+      apiClient.handlers['POST /auth/resend-otp'] = (_) async {
+        throw const ApiError(
+          statusCode: 429,
+          code: 'RATE_LIMITED',
+          message: 'Vui lòng chờ 60 giây',
+        );
+      };
+      apiClient.handlers['POST /auth/verify-otp'] = (_) async {
+        throw const ApiError(
+          statusCode: 400,
+          code: 'OTP_EXPIRED',
+          message: 'OTP đã hết hạn',
+        );
+      };
+
+      final c = makeContainer();
+      final auth = c.read(authControllerProvider.notifier);
+
+      expect(
+        await auth.login(email: 'an@example.com', password: 'Password123'),
+        isTrue,
+      );
+      expect(await auth.resendOtp(), isFalse);
+      expect(c.read(authControllerProvider).errorCode, 'RATE_LIMITED');
+
+      expect(await auth.verifyOtp('123456'), isFalse);
+      expect(c.read(authControllerProvider).errorCode, 'OTP_EXPIRED');
+    });
+
+    test(
+        'TC-04: register enforces 7 vs 8 char password boundary and maps 409 EMAIL_ALREADY_EXISTS',
+        () async {
+      final c = makeContainer();
+      final auth = c.read(authControllerProvider.notifier);
+
+      expect(
+        await auth.register(
+          displayName: 'An',
+          email: 'an@example.com',
+          password: '1234567',
+        ),
+        isFalse,
+      );
+      expect(c.read(authControllerProvider).errorCode, 'VALIDATION_ERROR');
+      expect(apiClient.calls, isEmpty);
+
+      apiClient.handlers['POST /auth/register'] = (_) async {
+        throw const ApiError(
+          statusCode: 409,
+          code: 'EMAIL_ALREADY_EXISTS',
+          message: 'Email đã tồn tại',
+        );
+      };
+
+      expect(
+        await auth.register(
+          displayName: 'An',
+          email: 'an@example.com',
+          password: '12345678',
+        ),
+        isFalse,
+      );
+      expect(apiClient.calls, contains('POST /auth/register'));
+      expect(
+        c.read(authControllerProvider).errorCode,
+        'EMAIL_ALREADY_EXISTS',
+      );
+    });
   });
 
   testWidgets('Login -> VerifyOtp -> BillsVault widget flow', (t) async {

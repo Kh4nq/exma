@@ -345,4 +345,43 @@ void main() {
       contains('không còn quyền'),
     );
   });
+
+  test(
+      'TC-36/TC-37: NoopPushMessagingGateway fallback is safe, markRead has no business side-effect, and INVITATION opens /groups',
+      () async {
+    client.handlers['POST /notifications/n_inv/read'] = () async => _ok(
+          _notifJson(
+            'n_inv',
+            isRead: true,
+            resourceType: 'INVITATION',
+            resourceId: 'inv_1',
+          ),
+        );
+
+    final c = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(client),
+      billSessionProvider.overrideWithValue(
+        const SessionState(mode: AppMode.authenticated, userId: 'u1'),
+      ),
+    ]);
+    addTearDown(c.dispose);
+
+    final ctrl = c.read(notificationControllerProvider.notifier);
+    await ctrl.syncFcmToken();
+    await ctrl.clearFcmToken();
+    expect(client.calls, isEmpty);
+
+    final route = await ctrl.resolveAndOpen(
+      NotificationItemDto.fromJson(
+        _notifJson(
+          'n_inv',
+          isRead: false,
+          resourceType: 'INVITATION',
+          resourceId: 'inv_1',
+        ),
+      ),
+    );
+    expect(route, '/groups');
+    expect(client.calls, ['POST /notifications/n_inv/read']);
+  });
 }

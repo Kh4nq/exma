@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:exma_mobile/core/domain/vi_text_normalizer.dart';
+import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
 import 'package:exma_mobile/core/storage/storage_providers.dart';
+import 'package:exma_mobile/features/auth/application/auth_controller.dart';
+import 'package:exma_mobile/features/auth/domain/auth_repository.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
@@ -221,4 +224,85 @@ void main() {
       'ca phe sua 100 dam da',
     );
   });
+
+  test(
+      'TC-05: AuthController.logout clears account_read_cache and JWT while preserving guest SQLite bills and images',
+      () async {
+    final guestDraft = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Hóa đơn Khách',
+        purchaseDate: '2026-11-08',
+        scope: 'PERSONAL',
+        items: [
+          BillItemInput(
+            name: 'Bún bò',
+            unit: 'tô',
+            unitPriceVnd: 45000,
+            quantity: ExactQuantity.parse('1'),
+          ),
+        ],
+      ),
+      idempotencyKey: 'g_tc05',
+    );
+    await guestRepo.confirmBill(
+      guestDraft.id,
+      expectedVersion: 1,
+      idempotencyKey: 'g_tc05_confirm',
+    );
+    await imageStore.attachImage(
+      scopeNamespace: 'guest:local',
+      billId: guestDraft.id,
+      localFilePath: '/tmp/guest_tc05.jpg',
+    );
+
+    await cacheStore.put(
+      userId: 'u_tc05',
+      entityType: 'BILL',
+      entityId: 'b_acc',
+      payload: {'title': 'Account Bill'},
+      version: 1,
+    );
+
+    final tokenStore = InMemoryTokenStore();
+    final container = ProviderContainer(overrides: [
+      exmaLocalDbProvider.overrideWithValue(localDb),
+      tokenStoreProvider.overrideWithValue(tokenStore),
+      authRepositoryProvider.overrideWithValue(_NoopAuthRepository()),
+    ]);
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_tc05',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_tc05',
+        );
+    await container.read(authControllerProvider.notifier).logout();
+
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(
+      await cacheStore.get(
+        userId: 'u_tc05',
+        entityType: 'BILL',
+        entityId: 'b_acc',
+      ),
+      isNull,
+    );
+    expect((await guestRepo.listBills(const BillFilterQuery())).data.length, 1);
+    expect(
+      await imageStore.getImagePath(
+        scopeNamespace: 'guest:local',
+        billId: guestDraft.id,
+      ),
+      '/tmp/guest_tc05.jpg',
+    );
+  });
+}
+
+class _NoopAuthRepository implements AuthRepository {
+  @override
+  Future<void> logout() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
