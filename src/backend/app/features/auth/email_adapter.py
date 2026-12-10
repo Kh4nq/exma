@@ -43,7 +43,7 @@ class ConsoleEmailAdapter(EmailSender):
 
 
 class SmtpEmailAdapter(EmailSender):
-    """Prod adapter: gửi email qua SMTP thật."""
+    """Staging/Prod adapter: gửi email qua SMTP thật (hỗ trợ cả SMTP_SSL 465 và STARTTLS 587)."""
 
     def __init__(
         self,
@@ -53,6 +53,8 @@ class SmtpEmailAdapter(EmailSender):
         password: str,
         from_addr: str,
         use_tls: bool = True,
+        use_ssl: bool | None = None,
+        timeout: int = 15,
     ) -> None:
         self.host = host
         self.port = port
@@ -60,6 +62,8 @@ class SmtpEmailAdapter(EmailSender):
         self.password = password
         self.from_addr = from_addr
         self.use_tls = use_tls
+        self.use_ssl = use_ssl
+        self.timeout = timeout
 
     def send_otp(self, *, to_email: str, otp_code: str, purpose: str) -> None:
         label = "Đăng ký" if purpose == "REGISTER" else "Đăng nhập"
@@ -80,15 +84,21 @@ class SmtpEmailAdapter(EmailSender):
         msg["To"] = to_email
         msg.attach(MIMEText(body_text, "plain", "utf-8"))
 
+        use_ssl = self.use_ssl if self.use_ssl is not None else (self.port == 465)
         try:
-            if self.use_tls:
-                with smtplib.SMTP_SSL(self.host, self.port) as smtp:
-                    smtp.login(self.user, self.password)
+            if use_ssl:
+                with smtplib.SMTP_SSL(self.host, self.port, timeout=self.timeout) as smtp:
+                    if self.user:
+                        smtp.login(self.user, self.password)
                     smtp.sendmail(self.from_addr, [to_email], msg.as_string())
             else:
-                with smtplib.SMTP(self.host, self.port) as smtp:
-                    smtp.starttls()
-                    smtp.login(self.user, self.password)
+                with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as smtp:
+                    smtp.ehlo()
+                    if self.use_tls:
+                        smtp.starttls()
+                        smtp.ehlo()
+                    if self.user:
+                        smtp.login(self.user, self.password)
                     smtp.sendmail(self.from_addr, [to_email], msg.as_string())
         except Exception as exc:
             logger.error("[SMTP ERROR] Không gửi được email đến %s: %s", to_email, type(exc).__name__)
@@ -96,16 +106,19 @@ class SmtpEmailAdapter(EmailSender):
 
 
 def get_email_sender(app_env: str = "development") -> EmailSender:
-    """Factory: trả adapter phù hợp với môi trường."""
-    if app_env.lower() == "production":
+    """Factory: trả adapter phù hợp với môi trường (bật SMTP ở staging/prod khi có cấu hình)."""
+    env = app_env.strip().lower()
+    if env in ("staging", "production"):
         from app.config import settings as s
 
-        return SmtpEmailAdapter(
-            host=s.smtp_host,
-            port=int(s.smtp_port),
-            user=s.smtp_user,
-            password=s.smtp_password,
-            from_addr=s.smtp_from,
-            use_tls=s.smtp_use_tls,
-        )
+        if s.smtp_host.strip() and s.smtp_user.strip():
+            return SmtpEmailAdapter(
+                host=s.smtp_host.strip(),
+                port=int(s.smtp_port),
+                user=s.smtp_user.strip(),
+                password=s.smtp_password,
+                from_addr=s.smtp_from.strip(),
+                use_tls=s.smtp_use_tls,
+                use_ssl=s.smtp_use_ssl,
+            )
     return ConsoleEmailAdapter()
