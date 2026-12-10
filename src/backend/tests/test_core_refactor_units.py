@@ -461,5 +461,100 @@ class TestAlembicChainAndCodebaseHygiene(unittest.TestCase):
                 self.assertNotIn("qr_storage_key", field_names)
 
 
+class TestSmtpEmailAdapter(unittest.TestCase):
+    def test_get_email_sender_selects_smtp_in_staging_and_production(self) -> None:
+        from app.config import settings
+        from app.features.auth.email_adapter import (
+            ConsoleEmailAdapter,
+            SmtpEmailAdapter,
+            get_email_sender,
+        )
+
+        with (
+            patch.object(settings, "smtp_host", "smtp.example.com"),
+            patch.object(settings, "smtp_user", "noreply@example.com"),
+            patch.object(settings, "smtp_port", 587),
+            patch.object(settings, "smtp_use_tls", True),
+            patch.object(settings, "smtp_use_ssl", None),
+        ):
+            self.assertIsInstance(get_email_sender("development"), ConsoleEmailAdapter)
+            self.assertIsInstance(get_email_sender("staging"), SmtpEmailAdapter)
+            self.assertIsInstance(get_email_sender("production"), SmtpEmailAdapter)
+
+        with (
+            patch.object(settings, "smtp_host", "smtp.example.com"),
+            patch.object(settings, "smtp_user", ""),
+        ):
+            self.assertIsInstance(get_email_sender("staging"), ConsoleEmailAdapter)
+
+    def test_smtp_port_465_uses_smtp_ssl(self) -> None:
+        from app.features.auth.email_adapter import SmtpEmailAdapter
+
+        adapter = SmtpEmailAdapter(
+            host="smtp.gmail.com",
+            port=465,
+            user="user@example.com",
+            password="secret",
+            from_addr="noreply@exma.app",
+            use_tls=True,
+        )
+        with (
+            patch("smtplib.SMTP_SSL") as mock_ssl,
+            patch("smtplib.SMTP") as mock_smtp,
+        ):
+            adapter.send_otp(to_email="an@example.com", otp_code="123456", purpose="LOGIN")
+            mock_ssl.assert_called_once_with("smtp.gmail.com", 465, timeout=15)
+            mock_smtp.assert_not_called()
+            client = mock_ssl.return_value.__enter__.return_value
+            client.login.assert_called_once_with("user@example.com", "secret")
+            client.sendmail.assert_called_once()
+
+    def test_smtp_port_587_uses_starttls(self) -> None:
+        from app.features.auth.email_adapter import SmtpEmailAdapter
+
+        adapter = SmtpEmailAdapter(
+            host="smtp.gmail.com",
+            port=587,
+            user="user@example.com",
+            password="secret",
+            from_addr="noreply@exma.app",
+            use_tls=True,
+        )
+        with (
+            patch("smtplib.SMTP_SSL") as mock_ssl,
+            patch("smtplib.SMTP") as mock_smtp,
+        ):
+            adapter.send_otp(to_email="an@example.com", otp_code="654321", purpose="REGISTER")
+            mock_smtp.assert_called_once_with("smtp.gmail.com", 587, timeout=15)
+            mock_ssl.assert_not_called()
+            client = mock_smtp.return_value.__enter__.return_value
+            client.starttls.assert_called_once()
+            client.login.assert_called_once_with("user@example.com", "secret")
+            client.sendmail.assert_called_once()
+
+    def test_smtp_plain_without_tls_skips_starttls(self) -> None:
+        from app.features.auth.email_adapter import SmtpEmailAdapter
+
+        adapter = SmtpEmailAdapter(
+            host="localhost",
+            port=1025,
+            user="",
+            password="",
+            from_addr="noreply@exma.app",
+            use_tls=False,
+        )
+        with (
+            patch("smtplib.SMTP_SSL") as mock_ssl,
+            patch("smtplib.SMTP") as mock_smtp,
+        ):
+            adapter.send_otp(to_email="an@example.com", otp_code="111222", purpose="LOGIN")
+            mock_smtp.assert_called_once_with("localhost", 1025, timeout=15)
+            mock_ssl.assert_not_called()
+            client = mock_smtp.return_value.__enter__.return_value
+            client.starttls.assert_not_called()
+            client.login.assert_not_called()
+            client.sendmail.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

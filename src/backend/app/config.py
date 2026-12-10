@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,13 +19,21 @@ class Settings(BaseSettings):
     jwt_secret: str = "exma_dev_only_jwt_secret_key_min_32_bytes_2026"
     cors_origins: str = "*"
 
-    # SMTP settings (used when app_env == "production")
+    # SMTP settings (active in staging/production when smtp_host & smtp_user are configured)
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 465
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = "noreply@exma.app"
     smtp_use_tls: bool = True
+    smtp_use_ssl: bool | None = None
+
+    @field_validator("smtp_use_ssl", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     # Dev-only fixed OTP for multi-account stage demo (ONLY active when app_env == "development")
     demo_fixed_otp: str = ""
