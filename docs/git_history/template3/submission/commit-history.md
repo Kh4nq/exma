@@ -18,18 +18,17 @@ pre code { font-size: 7.5pt; line-height: 1.25; white-space: pre-wrap; overflow-
 # 1 Phạm vi thống kê
 
 - **Đồ án:** ExMa — Personal and Collaborative Expense Management System.
-- **Đợt báo cáo:** Template 3 (Bản tổng hợp mốc tích hợp FE + AI `091c865`; sẽ làm mới lần cuối trước khi xuất `commit-history.pdf` sau khi BE và DP hoàn tất merge báo cáo vào `main`).
-- **Thời điểm tạo:** 10/12/2026 12:34:33 UTC+07:00.
-- **Branch đang làm việc:** `docs/24120219-fe12-sync-main` (tách trực tiếp từ `origin/main` `091c865`).
-- **HEAD tại thời điểm thống kê:** `091c865015f357fb1f934499d52a24f68c0d3e5f`.
-- **Đã cập nhật refs từ GitHub:** chạy thành công `git fetch --all` trước khi lấy lịch sử.
-- **Mốc `origin/main` tại thời điểm thống kê:** `091c865015f357fb1f934499d52a24f68c0d3e5f`; commit mới nhất có ngày tác giả `2026-12-10T01:34:56+07:00`.
-- **Số commit trên `origin/main`:** 180, gồm 149 commit không phải merge và 31 commit merge. Đây là phạm vi dùng để đối chiếu đóng góp đã tích hợp.
-- **Tổng số commit duy nhất của toàn bộ refs (`--all`):** 185. Phạm vi này bao gồm branch local, remote-tracking refs và `refs/stash`; lịch sử bao gồm Template 0, Template 1, Template 2 và Template 3.
+- **Đợt báo cáo:** Template 3 (**Bản làm mới `DP12` / `RP2`** sau khi hợp nhất đủ báo cáo `FE`/`AI`/`BE` và `DP`, sẵn sàng chạy `tools/docs/render.py` xuất `commit-history.pdf`).
+- **Thời điểm tạo:** 11/12/2026 16:14:31 UTC+07:00.
+- **Branch đang làm việc:** `docs/24120063-dp12-template3-report` (tách trực tiếp từ `origin/main` `e0cd279`, bổ sung 2 commit `DP12` (`RP1` + `RP2`)).
+- **HEAD tại thời điểm thống kê:** `c606ccfbf6113b7bf4bce42f840e4c72e6de2f76`; commit mới nhất có ngày tác giả `2026-12-11T16:14:02+07:00`.
+- **Mốc `origin/main` trước khi merge PR cuối (`DP12`):** `e0cd279bf2f2d3934bb87853aa4a6733dd469579` (`191` commits; ngày tác giả `2026-12-10T20:19:11+07:00`).
+- **Số commit trên nhánh nộp (`HEAD`):** 193, gồm 159 commit không phải merge và 34 commit merge. Đây là phạm vi dùng để đối chiếu toàn bộ đóng góp đã tích hợp tính tới bản `RP2`.
+- **Tổng số commit duy nhất của toàn bộ refs (`--all`):** 194. Phạm vi này bao gồm branch local, remote-tracking refs và `refs/stash`; lịch sử bao gồm Template 0, Template 1, Template 2 và Template 3.
 - **Mốc đối chiếu Template 2:** bản `docs/git_history/template2/submission/commit-history.md`, lập ngày 28/11/2026, ghi nhận 110 commit với `--all` và 105 commit trên `origin/main` tại `7919e42189e8a68a33822350a2b81f1e81aa1ad1` (kế ngay sau commit `5cfda0d` làm mới lịch sử Git Template 2).
-- **Phần tăng thêm so với snapshot Template 2:** 75 commit mới đã tích hợp vào `origin/main` chưa xuất hiện trong 110 hash của snapshot Template 2 (tương ứng 74 commit trong khoảng `5cfda0d..origin/main` trừ đi 1 commit chốt `7919e42` đã nằm trong snapshot Template 2; tổng cộng có thêm 2 commit làm rõ giữa hai mốc nhưng công thức hash bảo đảm không bỏ sót và không tính lặp). Bảng 2.2 thống kê chính xác 75 commit đã tích hợp mới này.
+- **Phần tăng thêm so với snapshot Template 2:** 88 commit mới trên nhánh `HEAD` hiện tại chưa xuất hiện trong 110 hash của snapshot Template 2 (tương ứng 86 commit mới đã merge trên `origin/main` `e0cd279` và +2 commit `DP12` trên nhánh hiện tại). Bảng 2.2 thống kê chính xác 88 commit mới này.
 
-**Quy tắc đếm:** mỗi hash chỉ tính một lần dù xuất hiện trên nhiều nhánh. Commit merge được tách riêng; các đối tượng do `git stash` tạo không tính vào bảng đóng góp đã tích hợp. Tài liệu này là ảnh chụp lịch sử tại mốc trên; các thay đổi chưa commit chưa được tính.
+**Quy tắc đếm:** mỗi hash chỉ tính một lần dù xuất hiện trên nhiều nhánh. Commit merge được tách riêng; các đối tượng do `git stash` tạo không tính vào bảng đóng góp đã tích hợp.
 
 # 2 Thống kê theo Git author
 
@@ -40,66 +39,48 @@ Nguồn: `git shortlog -sne --all`. Giữ nhất quán quy tắc gộp danh tín
 | Git author (tên và email trong commit) | Số commit |
 | :--- | ---: |
 | Kh4nq / Nguyễn Phước Khang &lt;nguyentuvt3112@gmail.com&gt; | 39 |
-| Wuandring / Nguyễn Lê Minh Quân &lt;24120219@student.hcmus.edu.vn; leminhquan0301@gmail.com&gt; | 83 |
-| Quii29 / Nguyễn Quốc Huy &lt;24120063@student.hcmus.edu.vn&gt; | 41 |
-| TruongVox656 &lt;tvo56140@gmail.com&gt; | 22 |
-| **Tổng cộng** | **185** |
+| Wuandring / Nguyễn Lê Minh Quân &lt;24120219@student.hcmus.edu.vn; leminhquan0301@gmail.com&gt; | 81 |
+| Quii29 / Nguyễn Quốc Huy &lt;24120063@student.hcmus.edu.vn&gt; | 49 |
+| TruongVox656 &lt;tvo56140@gmail.com&gt; | 25 |
+| **Tổng cộng** | **194** |
 
-Đối chiếu cùng phạm vi `--all`: Template 0 ghi nhận **23 commit**, Template 1 ghi nhận **44 commit**, Template 2 ghi nhận **110 commit**, và snapshot Template 3 hiện tại ghi nhận **185 commit**. Đây là số lũy kế từ đầu đồ án. Trong 185 commit hiện tại, có **3 commit lưu tạm (`refs/stash`)** và **2 commit trên nhánh chưa thuộc `origin/main`**.
+Đối chiếu cùng phạm vi `--all`: Template 0 ghi nhận **23 commit**, Template 1 ghi nhận **44 commit**, Template 2 ghi nhận **110 commit**, và snapshot Template 3 cuối (`c606ccf`) ghi nhận **194 commit**. Đây là số lũy kế từ đầu đồ án.
 
 ## 2.2. Đóng góp đã tích hợp và phần tăng thêm sau Template 2
 
-Phạm vi lũy kế là toàn bộ commit đi tới được từ mốc `origin/main` nêu tại mục 1. Phần tăng thêm là các hash trong phạm vi đó nhưng **chưa xuất hiện trong danh sách 110 hash của snapshot Template 2**. Cách đếm này không tính lại lịch sử cũ và không cộng thêm commit stash.
+Phạm vi lũy kế là toàn bộ commit đi tới được từ mốc `HEAD` (`c606ccf`) nêu tại mục 1. Phần tăng thêm là các hash trong phạm vi đó nhưng **chưa xuất hiện trong danh sách 110 hash của snapshot Template 2**. Cách đếm này không tính lại lịch sử cũ và không cộng thêm commit stash.
 
-| Thành viên / MSSV | Lũy kế trên `origin/main` | Mới: không merge | Mới: merge | Tổng mới |
+| Thành viên / MSSV | Lũy kế trên `HEAD` | Mới: không merge | Mới: merge | Tổng mới |
 | :--- | ---: | ---: | ---: | ---: |
 | Nguyễn Phước Khang (24120189) | 38 | 12 | 2 | 14 |
-| Nguyễn Lê Minh Quân (24120219) | 79 | 32 | 9 | 41 |
-| Nguyễn Quốc Huy (24120063) | 41 | 11 | 1 | 12 |
-| Võ Đình Trường (24120234) | 22 | 7 | 1 | 8 |
-| **Tổng cộng** | **180** | **62** | **13** | **75** |
+| Nguyễn Lê Minh Quân (24120219) | 81 | 33 | 10 | 43 |
+| Nguyễn Quốc Huy (24120063) | 49 | 17 | 3 | 20 |
+| Võ Đình Trường (24120234) | 25 | 10 | 1 | 11 |
+| **Tổng cộng** | **193** | **72** | **16** | **88** |
 
 **Diễn giải số lượng:** cột “Mới: không merge” thể hiện các commit thay đổi mã nguồn, kiểm thử, cấu hình hoặc tài liệu trong giai đoạn Template 3; cột “Mới: merge” thể hiện commit tích hợp nhánh/PR vào `main`. Số commit là minh chứng hoạt động Git, không tự quy đổi thành tỷ lệ đóng góp hay khối lượng kỹ thuật của từng thành viên.
 
-Để tái lập số tăng thêm trên đúng mốc đã chụp, chạy PowerShell từ thư mục gốc repository:
-
-```powershell
-$baselineText = Get-Content -Raw -Encoding UTF8 docs/git_history/template2/submission/commit-history.md
-$baselineHashes = @([regex]::Matches($baselineText, '(?m)^[|*\\ /]*commit ([0-9a-f]{40})\r?$') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-$mainSnapshot = '091c865015f357fb1f934499d52a24f68c0d3e5f'
-$baselineHashes.Count
-git rev-list --count $mainSnapshot --not $baselineHashes
-git shortlog -sne --no-merges $mainSnapshot --not $baselineHashes
-git shortlog -sne --merges $mainSnapshot --not $baselineHashes
-```
-
-Kết quả hai lệnh đếm đầu lần lượt là **110** và **75**. Hai lệnh `shortlog` giữ nguyên từng tên/email, vì vậy cần gộp identity như mục 2.3 khi đối chiếu bảng thành viên.
-
-## 2.3. Đối chiếu Git identity và các commit ngoài `origin/main`
+## 2.3. Đối chiếu Git identity và các commit ngoài `HEAD`
 
 Bảng chi tiết tương ứng với đầu ra `git shortlog -sne --all`, trước khi gộp theo thành viên:
 
 | Tên Git author | Email | Số commit |
 | :--- | :--- | ---: |
-| Wuandring | leminhquan0301@gmail.com | 62 |
-| Quii29 | 24120063@student.hcmus.edu.vn | 36 |
+| Wuandring | leminhquan0301@gmail.com | 59 |
+| Quii29 | 24120063@student.hcmus.edu.vn | 42 |
 | Kh4nq | nguyentuvt3112@gmail.com | 35 |
-| TruongVox656 | tvo56140@gmail.com | 22 |
-| Nguyễn Lê Minh Quân | leminhquan0301@gmail.com | 14 |
+| TruongVox656 | tvo56140@gmail.com | 25 |
+| Nguyễn Lê Minh Quân | leminhquan0301@gmail.com | 15 |
 | Nguyễn Lê Minh Quân | 24120219@student.hcmus.edu.vn | 7 |
-| Nguyễn Quốc Huy | 24120063@student.hcmus.edu.vn | 5 |
+| Nguyễn Quốc Huy | 24120063@student.hcmus.edu.vn | 7 |
 | Nguyễn Phước Khang | nguyentuvt3112@gmail.com | 4 |
-| **Tổng cộng** | | **185** |
+| **Tổng cộng** | | **194** |
 
-Đối chiếu `git rev-list --count --branches --remotes` có **182 commit**. Chênh lệch giữa `--all` (185) và các nhánh (182) là **3 commit** do `git stash` tạo. Toàn bộ **5 commit ngoài `origin/main`** được liệt kê dưới đây để giải thích chênh lệch số lượng:
+Đối chiếu `git rev-list --count --branches --remotes` có **194 commit**. Chênh lệch giữa `--all` (194) và các nhánh (194) là **0 commit** do `git stash` tạo. Toàn bộ **1 commit ngoài `HEAD`** được liệt kê dưới đây để giải thích chênh lệch số lượng:
 
 | Hash | Git author | Loại / nội dung | Cách tính |
 | :--- | :--- | :--- | :--- |
-| `a86e6e0` | Wuandring | Lưu tạm `git stash`: On feat/24120219-fe8-trash-cancel: WIP FE8 trash/cancel and P2 fixes; parked for report review 2026-11-27 | Có trong `--all`; không tính ở bảng 2.2 |
-| `ded43d2` | Wuandring | Lưu tạm `git stash`: index on feat/24120219-fe8-trash-cancel: c1ac43c Merge pull request #7 from Kh4nq/docs/24120219-rp1-fe-report | Có trong `--all`; không tính ở bảng 2.2 |
-| `bb41d38` | Wuandring | Lưu tạm `git stash`: untracked files on feat/24120219-fe8-trash-cancel: c1ac43c Merge pull request #7 from Kh4nq/docs/24120219-rp1-fe-report | Có trong `--all`; không tính ở bảng 2.2 |
-| `9690547` | Kh4nq | docs: add ExMa Figma export pack (20 PNG at 2x, keep main files) | Đã có ở snapshot Template 2; chưa thuộc `origin/main` |
-| `1da8f11` | Wuandring | [Nguyen Le Minh Quan - 24120219] feat: initialize flutter android project and base navigation | Đã có ở snapshot Template 2; chưa thuộc `origin/main` |
+| `9690547` | Kh4nq | docs: add ExMa Figma export pack (20 PNG at 2x, keep main files) | Đã có ở snapshot Template 2; chưa thuộc nhánh `HEAD` hiện tại |
 
 # 3 Lịch sử commit đầy đủ
 
@@ -112,6 +93,142 @@ git log --graph --all --stat
 Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (chỉ bỏ khoảng trắng thừa cuối dòng khi lưu Markdown). Commit xuất hiện trong lịch sử không đồng nghĩa đã được merge vào `main`.
 
 ```text
+* commit c606ccfbf6113b7bf4bce42f840e4c72e6de2f76
+| Author: Quii29 <24120063@student.hcmus.edu.vn>
+| Date:   Fri Dec 11 16:14:02 2026 +0700
+|
+|     [Nguyen Quoc Huy - 24120063] docs(template3): merge RP2 report and AI usage report from all 4 drafts
+|
+|  .../template3/submission/ai_usage_report.md       | 538 ++++++++++++++++
+|  docs/reports/template3/submission/report.md       | 652 +++++++++++---------
+|  2 files changed, 892 insertions(+), 298 deletions(-)
+|
+* commit bfa3f266470739fbee855663ee8d58ceba3e8d82
+| Author: Quii29 <24120063@student.hcmus.edu.vn>
+| Date:   Fri Dec 11 14:14:25 2026 +0700
+|
+|     [Nguyen Quoc Huy - 24120063] docs(template3): add DP12 personal test report, AI log and README update
+|
+|  README.md                                         |  70 +-
+|  docs/ai_logs/template3/draft/NguyenQuocHuy_ai.md  |  32 +
+|  .../template3/draft/NguyenQuocHuy_report.md       | 672 ++++++++++++++++++++
+|  3 files changed, 753 insertions(+), 21 deletions(-)
+|
+*   commit e0cd279bf2f2d3934bb87853aa4a6733dd469579
+|\  Merge: b0f47e6 2cb5599
+| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Date:   Thu Dec 10 20:19:11 2026 +0700
+| |
+| |     Merge pull request #31 from Kh4nq/feat/24120234-be-smtp-qr-template3
+| |
+| |     [Vo Dinh Truong - 24120234] fix(backend): SmtpEmailAdapter staging/prod support & Template 3 drafts
+| |
+| * commit 2cb559952fbd2eb0d980310bbb1e98df25c6092a
+| | Author: TruongVox656 <tvo56140@gmail.com>
+| | Date:   Thu Dec 10 19:55:34 2026 +0700
+| |
+| |     [Vo Dinh Truong - 24120234] docs(template3): sync backend test count to 59/59 CI result and fix report cross-refs
+| |
+| |  .../template3/be_pytest_verification.md           | 10 ++++++++++
+| |  .../template3/draft/VoDinhTruong_report.md        | 19 ++++++++++---------
+| |  2 files changed, 20 insertions(+), 9 deletions(-)
+| |
+| * commit ea3023e3dc2f11fb1d9329640da62dbe54c282db
+| | Author: TruongVox656 <tvo56140@gmail.com>
+| | Date:   Thu Dec 10 19:35:11 2026 +0700
+| |
+| |     [Vo Dinh Truong - 24120234] docs(template3): add VoDinhTruong report and AI log drafts
+| |
+| |  docs/ai_logs/template3/draft/VoDinhTruong_ai.md  |  36 +++
+| |  .../template3/draft/VoDinhTruong_report.md       | 295 +++++++++++++++++++
+| |  2 files changed, 331 insertions(+)
+| |
+| * commit 6e80abe67080b7986ed0f88df3dbcac66da7c4b5
+|/  Author: TruongVox656 <tvo56140@gmail.com>
+|   Date:   Thu Dec 10 19:35:10 2026 +0700
+|
+|       [Vo Dinh Truong - 24120234] fix(backend): enable SmtpEmailAdapter on staging/prod with SMTP_SSL and STARTTLS support
+|
+|    src/backend/.env.example                       |  3 +-
+|    src/backend/app/config.py                      | 11 ++-
+|    src/backend/app/features/auth/email_adapter.py | 47 +++++++----
+|    src/backend/tests/test_core_refactor_units.py  | 95 ++++++++++++++++++++++
+|    4 files changed, 137 insertions(+), 19 deletions(-)
+|
+*   commit b0f47e6b3031f3ebbbd03c0c4988e13d4f74c200
+|\  Merge: 8eafb01 7598edf
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
+| | Date:   Thu Dec 10 18:08:52 2026 +0700
+| |
+| |     Merge pull request #29 from Kh4nq/docs/24120219-fe12-sync-main
+| |
+| |     [Nguyen Le Minh Quan - 24120219] docs(template3): sync FE12 verification/report/AI log on main (321/321) and draft commit-history
+| |
+| * commit 7598edf95068fe6f54bb6e27e77a5cb49f46aaf9
+| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Date:   Thu Dec 10 12:43:01 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] docs(template3): sync FE12 verification/report/AI log on main (321/321) and draft commit-history
+| |
+| |     - Refresh fe_widget_verification.md on main 091c865 (flutter analyze 0 issues, 321/321 tests across 38 files, web build pass)
+| |     - Sync NguyenLeMinhQuan_report.md and NguyenLeMinhQuan_ai.md through PR #26, #27, #28
+| |     - Generate docs/git_history/template3/submission/commit-history.md matching Template 2 format (180 commits on origin/main, 185 --all, +75 since Template 2 snapshot)
+| |     - Verified A4 PDF rendering via tools/docs/render.py (0 table overflow warnings)
+| |
+| |  .../template3/draft/NguyenLeMinhQuan_ai.md       |   14 +-
+| |  .../template3/fe_widget_verification.md          |  170 +-
+| |  .../template3/submission/commit-history.md       | 3185 ++++++++++++++++++
+| |  .../template3/draft/NguyenLeMinhQuan_report.md   |   12 +-
+| |  4 files changed, 3297 insertions(+), 84 deletions(-)
+| |
+* |   commit 8eafb01a498dd083a142d209359c5a38be30a3d6
+|\ \  Merge: 091c865 d862175
+| |/  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
+|/|   Date:   Thu Dec 10 18:07:26 2026 +0700
+| |
+| |       Merge pull request #30 from Kh4nq/feature/24120063-dp11-release-tests-e2e
+| |
+| |       [Nguyen Quoc Huy - 24120063] feat(mobile,docs): DP11 release network config, DP automated tests and E2E verification log
+| |
+| * commit d862175a44a0844bbabb1a938e220473894df4b0
+| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Date:   Thu Dec 10 17:19:53 2026 +0700
+| |
+| |     [Nguyen Quoc Huy - 24120063] docs(template3): align DP11 E2E log with all 7 demo scenes and GUI smoke test
+| |
+| |  .../template3/e2e_demo_verification.md           | 20 ++++++++++++--------
+| |  1 file changed, 12 insertions(+), 8 deletions(-)
+| |
+| * commit b2fc3d87a48801880c5ff8bee30a5a4b4063c2da
+| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Date:   Thu Dec 10 13:59:21 2026 +0700
+| |
+| |     [Nguyen Quoc Huy - 24120063] docs(template3): add DP11 E2E demo rehearsal and release APK verification log
+| |
+| |  .../template3/e2e_demo_verification.md           | 69 ++++++++++++++++++++
+| |  1 file changed, 69 insertions(+)
+| |
+| * commit 172acadbc910609623b4de94de0dfb0ad911b8ae
+| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Date:   Thu Dec 10 12:28:47 2026 +0700
+| |
+| |     [Nguyen Quoc Huy - 24120063] test(mobile): complete DP11 automated coverage for TC-01..TC-05 and TC-36..TC-37
+| |
+| |  .../test/features/auth/auth_flow_test.dart       | 78 ++++++++++++++++++
+| |  .../test/features/guest/guest_sqlite_test.dart   | 84 ++++++++++++++++++++
+| |  .../notifications/notifications_test.dart        | 39 +++++++++
+| |  3 files changed, 201 insertions(+)
+| |
+| * commit 378669ba133f0c7527199ed72b681e9d7396d5d2
+|/  Author: Quii29 <24120063@student.hcmus.edu.vn>
+|   Date:   Thu Dec 10 12:06:28 2026 +0700
+|
+|       [Nguyen Quoc Huy - 24120063] feat(mobile): add local-only network_security_config for Android release APK
+|
+|    src/mobile_app/android/app/src/main/AndroidManifest.xml   |  1 +
+|    .../app/src/main/res/xml/network_security_config.xml      | 11 +++++++++++
+|    2 files changed, 12 insertions(+)
+|
 *   commit 091c865015f357fb1f934499d52a24f68c0d3e5f
 |\  Merge: 44d09e7 39aa072
 | | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
@@ -2062,32 +2179,6 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  .../test/features/auth/auth_flow_test.dart      | 300 +++++++++++++++++
 | | |  15 files changed, 1653 insertions(+), 15 deletions(-)
 | | |
-| | | *   commit a86e6e060ef3ad8df6d83f732b759a6d84442259
-| |_|/|\  Merge: c1ac43c ded43d2 bb41d38
-|/| | | | Author: Wuandring <leminhquan0301@gmail.com>
-| | | | | Date:   Fri Nov 27 15:23:01 2026 +0700
-| | | | |
-| | | | |     On feat/24120219-fe8-trash-cancel: WIP FE8 trash/cancel and P2 fixes; parked for report review 2026-11-27
-| | | | |
-| | | | * commit bb41d3899250065b2d8aa2a97abce4f8215cb577
-| | | |   Author: Wuandring <leminhquan0301@gmail.com>
-| | | |   Date:   Fri Nov 27 15:23:01 2026 +0700
-| | | |
-| | | |       untracked files on feat/24120219-fe8-trash-cancel: c1ac43c Merge pull request #7 from Kh4nq/docs/24120219-rp1-fe-report
-| | | |
-| | | |    src/mobile_app/docs/FE8-plan.md              |  28 +
-| | | |    .../application/bill_cancel_controller.dart  | 290 +++++++
-| | | |    .../presentation/bill_cancel_screen.dart     | 280 +++++++
-| | | |    .../presentation/bill_trash_screen.dart      | 349 ++++++++
-| | | |    .../test/features/bills/fe8_flow_test.dart   | 700 +++++++++++++++++
-| | | |    5 files changed, 1647 insertions(+)
-| | | |
-| | | * commit ded43d215148b32640ac448d6715d21c333e3246
-| |_|/  Author: Wuandring <leminhquan0301@gmail.com>
-|/| |   Date:   Fri Nov 27 15:23:01 2026 +0700
-| | |
-| | |       index on feat/24120219-fe8-trash-cancel: c1ac43c Merge pull request #7 from Kh4nq/docs/24120219-rp1-fe-report
-| | |
 * | |   commit c1ac43ccb2c8ce4ac655ec86f699bc8b9d5581b6
 |\ \ \  Merge: f7ff315 fe80155
 | |/ /  Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
@@ -2964,67 +3055,25 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  tools/docs/theme.css                |  52 +++++++
 | |  12 files changed, 566 insertions(+)
 | |
-* | commit b7f11f6e9fe5e00cc358d0197a98b58d2b8d9598
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
-| | Date:   Sat Oct 31 00:21:24 2026 +0700
-| |
-| |     [Nguyen Phuoc Khang - 24120189] docs: add AI report render stylesheet
-| |
-| |  docs/ai_logs/template0/styles/exma-report.css    |  93 ++++++++++
-| |  .../template0/submission/ai_usage_report.md      | 171 +++++++++++++++++++
-| |  .../template0/submission/ai_usage_report.pdf     | Bin 0 -> 339568 bytes
-| |  3 files changed, 264 insertions(+)
-| |
-| | * commit 1da8f11ed494c3882fe7457ddbcc61b78f11a360
-| |/  Author: Wuandring <leminhquan0301@gmail.com>
-| |   Date:   Fri Oct 30 23:30:29 2026 +0700
-| |
-| |       [Nguyen Le Minh Quan - 24120219] feat: initialize flutter android project and base navigation
-| |
-| |    src/mobile_app/.gitignore                       |  48 ++
-| |    src/mobile_app/.metadata                        |  30 +
-| |    src/mobile_app/README.md                        |  17 +
-| |    src/mobile_app/analysis_options.yaml            |  33 +
-| |    src/mobile_app/android/.gitignore               |  14 +
-| |    src/mobile_app/android/app/build.gradle.kts     |  49 ++
-| |    .../android/app/src/debug/AndroidManifest.xml   |   7 +
-| |    .../android/app/src/main/AndroidManifest.xml    |  30 +
-| |    .../kotlin/com/exma/mobile_app/MainActivity.kt  |   5 +
-| |    .../main/res/drawable-v21/launch_background.xml |  12 +
-| |    .../src/main/res/drawable/launch_background.xml |  12 +
-| |    .../src/main/res/mipmap-hdpi/ic_launcher.png    | Bin 0 -> 544 bytes
-| |    .../src/main/res/mipmap-mdpi/ic_launcher.png    | Bin 0 -> 442 bytes
-| |    .../src/main/res/mipmap-xhdpi/ic_launcher.png   | Bin 0 -> 721 bytes
-| |    .../src/main/res/mipmap-xxhdpi/ic_launcher.png  | Bin 0 -> 1031 bytes
-| |    .../src/main/res/mipmap-xxxhdpi/ic_launcher.png | Bin 0 -> 1443 bytes
-| |    .../app/src/main/res/values-night/styles.xml    |  18 +
-| |    .../android/app/src/main/res/values/styles.xml  |  18 +
-| |    .../android/app/src/profile/AndroidManifest.xml |   7 +
-| |    src/mobile_app/android/build.gradle.kts         |  24 +
-| |    src/mobile_app/android/gradle.properties        |   6 +
-| |    .../gradle/wrapper/gradle-wrapper.properties    |   5 +
-| |    src/mobile_app/android/settings.gradle.kts      |  26 +
-| |    src/mobile_app/lib/core/constants/.gitkeep      |   0
-| |    src/mobile_app/lib/core/theme/.gitkeep          |   0
-| |    src/mobile_app/lib/core/utils/.gitkeep          |   0
-| |    .../features/bill/screens/bill_box_screen.dart  |  12 +
-| |    .../features/group/screens/group_screen.dart    |  12 +
-| |    .../personal/screens/personal_screen.dart       |  12 +
-| |    .../profile/screens/profile_screen.dart         |  12 +
-| |    src/mobile_app/lib/main.dart                    |  89 +++
-| |    src/mobile_app/pubspec.lock                     | 642 ++++++++++++++++++
-| |    src/mobile_app/pubspec.yaml                     |  26 +
-| |    src/mobile_app/test/widget_test.dart            |  14 +
-| |    34 files changed, 1180 insertions(+)
-| |
 | * commit 9bf5229c8c54e9f150e203bc84a58baaf6181773
-|/  Author: Wuandring <leminhquan0301@gmail.com>
-|   Date:   Fri Oct 30 22:49:47 2026 +0700
+| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Date:   Fri Oct 30 22:49:47 2026 +0700
+| |
+| |     chore: update root gitignore for docker and local db
+| |
+| |  .gitignore | 7 ++++++-
+| |  1 file changed, 6 insertions(+), 1 deletion(-)
+| |
+* | commit b7f11f6e9fe5e00cc358d0197a98b58d2b8d9598
+|/  Author: Kh4nq <nguyentuvt3112@gmail.com>
+|   Date:   Sat Oct 31 00:21:24 2026 +0700
 |
-|       chore: update root gitignore for docker and local db
+|       [Nguyen Phuoc Khang - 24120189] docs: add AI report render stylesheet
 |
-|    .gitignore | 7 ++++++-
-|    1 file changed, 6 insertions(+), 1 deletion(-)
+|    docs/ai_logs/template0/styles/exma-report.css    |  93 ++++++++++
+|    .../template0/submission/ai_usage_report.md      | 171 +++++++++++++++++++
+|    .../template0/submission/ai_usage_report.pdf     | Bin 0 -> 339568 bytes
+|    3 files changed, 264 insertions(+)
 |
 * commit 01f1eb4b9515aa3fb307c07195e31fb8bda61f16
 | Author: TruongVox656 <tvo56140@gmail.com>
