@@ -127,12 +127,63 @@ async def handle_app_error(request: Request, exc: AppError):
     )
 
 
+def _translate_validation_error(err: dict) -> str:
+    """Translate Pydantic v2 validation error items into concise Vietnamese messages."""
+    err_type = str(err.get("type") or "")
+    ctx = err.get("ctx") or {}
+    raw_msg = str(err.get("msg") or "").removeprefix("Value error, ")
+
+    if err_type == "missing":
+        return "Trường này là bắt buộc."
+    if err_type == "string_too_short":
+        return f"Phải có ít nhất {ctx.get('min_length', '')} ký tự.".replace("  ", " ").strip()
+    if err_type == "string_too_long":
+        return f"Không được vượt quá {ctx.get('max_length', '')} ký tự.".replace("  ", " ").strip()
+    if err_type == "too_short":
+        return f"Phải có ít nhất {ctx.get('min_length', '')} phần tử.".replace("  ", " ").strip()
+    if err_type == "too_long":
+        return f"Không được vượt quá {ctx.get('max_length', '')} phần tử.".replace("  ", " ").strip()
+    if err_type == "greater_than":
+        return f"Giá trị phải lớn hơn {ctx.get('gt', '')}.".strip()
+    if err_type == "greater_than_equal":
+        return f"Giá trị phải lớn hơn hoặc bằng {ctx.get('ge', '')}.".strip()
+    if err_type == "less_than":
+        return f"Giá trị phải nhỏ hơn {ctx.get('lt', '')}.".strip()
+    if err_type == "less_than_equal":
+        return f"Giá trị phải nhỏ hơn hoặc bằng {ctx.get('le', '')}.".strip()
+    if err_type in ("int_parsing", "int_type"):
+        return "Giá trị phải là số nguyên hợp lệ."
+    if err_type in ("float_parsing", "float_type", "decimal_parsing", "decimal_type"):
+        return "Giá trị phải là số hợp lệ."
+    if err_type in ("bool_parsing", "bool_type"):
+        return "Giá trị phải là true hoặc false."
+    if err_type in ("date_parsing", "date_from_datetime_parsing", "date_type"):
+        return "Ngày không đúng định dạng (YYYY-MM-DD)."
+    if err_type in ("string_pattern_mismatch", "uuid_parsing"):
+        return "Định dạng dữ liệu không hợp lệ."
+    if err_type == "json_invalid":
+        return "Nội dung JSON không hợp lệ."
+    if err_type == "value_error":
+        # Preserve custom Vietnamese validator messages; fallback if English
+        if any(ord(ch) > 127 for ch in raw_msg):
+            return raw_msg
+        return "Giá trị không hợp lệ."
+    return "Dữ liệu không hợp lệ."
+
+
 @app.exception_handler(RequestValidationError)
 async def handle_validation_error(request: Request, exc: RequestValidationError):
-    fields = [
-        {"field": ".".join(str(x) for x in err["loc"]), "message": err["msg"]}
-        for err in exc.errors()
-    ]
+    fields = []
+    for err in exc.errors():
+        loc = [str(x) for x in err.get("loc", ())]
+        if len(loc) > 1 and loc[0] == "body":
+            loc = loc[1:]
+        fields.append(
+            {
+                "field": ".".join(loc),
+                "message": _translate_validation_error(err),
+            }
+        )
     return error_response(
         request=request,
         status_code=422,

@@ -260,10 +260,8 @@ def compute_debts_summary_data(
         elif scope == "PAIR":
             if {ob.debtor_id, ob.creditor_id} != pair_set:
                 continue
-        else:  # PERSONAL
-            in_my_group = ob.group_id is not None and ob.group_id in my_group_ids
-            involves_me = current_user_id in (ob.debtor_id, ob.creditor_id)
-            if not (in_my_group or involves_me):
+        else:  # PERSONAL — only obligations involving current_user_id; never include 3rd-party group debts
+            if current_user_id not in (ob.debtor_id, ob.creditor_id):
                 continue
 
         user_ids.add(ob.debtor_id)
@@ -304,12 +302,8 @@ def compute_debts_summary_data(
         elif scope == "PAIR":
             if ia.batch_scope != "PAIR" or {ia.payer_id, ia.payee_id} != pair_set:
                 continue
-        else:  # PERSONAL
-            grp = ia.batch_group_id or ia.bill_group_id
-            if grp is not None:
-                if grp not in my_group_ids:
-                    continue
-            elif current_user_id not in (
+        else:  # PERSONAL — only allocations involving current_user_id
+            if current_user_id not in (
                 ia.payer_id,
                 ia.payee_id,
                 ia.debtor_id,

@@ -360,6 +360,16 @@ def test_owner_patch_group_and_close_claim_request(
     )
     assert closed["status"] == "CLOSED"
 
+    # Members must still read the DRAFT bill after the claim request is closed
+    # (needed to open CLAIM_APPROVED / CLAIM_REJECTED notifications).
+    detail = assert_ok_envelope(
+        client.get(f"/api/v1/bills/{bill['id']}", headers=auth_headers(chi_tok)),
+        200,
+    )
+    assert detail["claim_status"] == "CLOSED"
+    listing = assert_ok_envelope(client.get("/api/v1/bills", headers=auth_headers(chi_tok)), 200)
+    assert bill["id"] in {b["id"] for b in listing["items"]}
+
 
 def test_claim_proposals_and_review_dto_and_reject_with_reason(
     client: TestClient, db_session: Session
