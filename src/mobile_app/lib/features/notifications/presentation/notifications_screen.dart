@@ -178,6 +178,20 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             title: 'Không có thông báo nào.',
           )
         else ...[
+          if (state.errorMessage != null) ...[
+            ExmaCalloutCard(
+              backgroundColor: ExmaColors.dangerBg,
+              borderColor: ExmaColors.dangerInk.withValues(alpha: 0.25),
+              child: Text(
+                state.errorMessage!,
+                style: const TextStyle(
+                  color: ExmaColors.dangerInk,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (actionNeeded.isNotEmpty) ...[
             const ExmaSectionLabel('CẦN XỬ LÝ'),
             for (var i = 0; i < actionNeeded.length; i++) ...[

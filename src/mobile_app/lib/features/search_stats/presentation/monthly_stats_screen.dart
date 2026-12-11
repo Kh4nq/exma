@@ -45,12 +45,19 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
     final parts = currentMonth.split('-');
     final y = int.tryParse(parts.firstOrNull ?? '') ?? 2026;
     final m = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 11;
+    final now = DateTime.now();
+    final minMonth = DateTime(2000, 1, 1);
+    final maxMonth = DateTime(now.year, now.month, 1);
     final out = <String>[];
     for (var delta = -5; delta <= 1; delta++) {
       final dt = DateTime(y, m + delta, 1);
+      if (dt.isBefore(minMonth) || dt.isAfter(maxMonth)) continue;
       out.add(
         '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}',
       );
+    }
+    if (out.isEmpty) {
+      out.add(currentMonth);
     }
     return out.reversed.toList();
   }

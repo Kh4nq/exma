@@ -99,6 +99,8 @@ class AuthController extends StateNotifier<AuthState> {
     _ref.invalidate(billFilterProvider);
     _ref.invalidate(itemSearchQueryProvider);
     _ref.invalidate(selectedStatsMonthProvider);
+    _ref.invalidate(searchStatsVaultBillsProvider);
+    _ref.invalidate(monthlyStatsProvider);
     _ref.invalidate(billListProvider);
     _ref.invalidate(unfilteredBillListProvider);
     _ref.invalidate(billTrashListProvider);
@@ -106,6 +108,7 @@ class AuthController extends StateNotifier<AuthState> {
     _ref.invalidate(groupsListProvider);
     _ref.invalidate(incomingInvitationsProvider);
     _ref.invalidate(myPersonalDebtsProvider);
+    _ref.invalidate(debtsSummaryProvider);
     _ref.invalidate(settlementAllBillsProvider);
     _ref.invalidate(myPaymentProfileProvider);
   }
@@ -238,6 +241,7 @@ class AuthController extends StateNotifier<AuthState> {
         email: session.user.email,
         accessToken: session.accessToken,
       );
+      _invalidateAccountState();
       state = state.copyWith(
         isLoading: false,
         clearChallenge: true,

@@ -35,21 +35,17 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
     super.dispose();
   }
 
-  int? get _parsedUnitPrice {
-    final trimmed = price.text.trim();
-    if (!RegExp(r'^\d+$').hasMatch(trimmed)) return null;
-    return int.tryParse(trimmed);
-  }
+  int? get _parsedUnitPrice => parseVndInput(price.text);
 
   BillItemInput? get value {
     try {
-      final pRaw = price.text.trim();
-      if (!RegExp(r'^\d+$').hasMatch(pRaw)) return null;
+      final parsedPrice = _parsedUnitPrice;
+      if (parsedPrice == null) return null;
       return BillItemInput(
         name: name.text,
         unit: unit.text,
-        unitPriceVnd: int.parse(pRaw),
-        quantity: ExactQuantity.parse(quantity.text.trim()),
+        unitPriceVnd: parsedPrice,
+        quantity: ExactQuantity.parse(normalizeDecimalInput(quantity.text)),
         categoryCode: category,
       );
     } catch (_) {
@@ -98,7 +94,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
           'ocr-price',
           'Đơn giá (VND nguyên)',
           price,
-          keyboard: const TextInputType.numberWithOptions(signed: true),
+          keyboard: TextInputType.number,
           helperText:
               parsedPrice != null ? 'Hiển thị: ${formatVnd(parsedPrice)}' : null,
         ),

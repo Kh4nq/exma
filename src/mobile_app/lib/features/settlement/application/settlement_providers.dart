@@ -39,7 +39,68 @@ const _vietQrBankCodeMap = <String, String>{
   'vib': 'VIB',
   'hdbank': 'HDB',
   'hdb': 'HDB',
+  'eximbank': 'EIB',
+  'eib': 'EIB',
+  'lpbank': 'LPB',
+  'lienvietpostbank': 'LPB',
+  'lpb': 'LPB',
+  'seabank': 'SEAB',
+  'seab': 'SEAB',
+  'ocb': 'OCB',
+  'msb': 'MSB',
+  'shb': 'SHB',
+  'namabank': 'NAB',
+  'nab': 'NAB',
+  'abbank': 'ABB',
+  'abb': 'ABB',
+  'pvcombank': 'PVCB',
+  'pvcb': 'PVCB',
+  'scb': 'SCB',
+  'bacabank': 'BAB',
+  'bab': 'BAB',
+  'kienlongbank': 'KLB',
+  'klb': 'KLB',
+  'cake': 'CAKE',
+  'timo': 'TIMO',
 };
+
+const _viCasePreservingMap = <String, String>{
+  'à': 'a', 'á': 'a', 'ả': 'a', 'ã': 'a', 'ạ': 'a',
+  'ă': 'a', 'ằ': 'a', 'ắ': 'a', 'ẳ': 'a', 'ẵ': 'a', 'ặ': 'a',
+  'â': 'a', 'ầ': 'a', 'ấ': 'a', 'ẩ': 'a', 'ẫ': 'a', 'ậ': 'a',
+  'À': 'A', 'Á': 'A', 'Ả': 'A', 'Ã': 'A', 'Ạ': 'A',
+  'Ă': 'A', 'Ằ': 'A', 'Ắ': 'A', 'Ẳ': 'A', 'Ẵ': 'A', 'Ặ': 'A',
+  'Â': 'A', 'Ầ': 'A', 'Ấ': 'A', 'Ẩ': 'A', 'Ẫ': 'A', 'Ậ': 'A',
+  'đ': 'd', 'Đ': 'D',
+  'è': 'e', 'é': 'e', 'ẻ': 'e', 'ẽ': 'e', 'ẹ': 'e',
+  'ê': 'e', 'ề': 'e', 'ế': 'e', 'ể': 'e', 'ễ': 'e', 'ệ': 'e',
+  'È': 'E', 'É': 'E', 'Ẻ': 'E', 'Ẽ': 'E', 'Ẹ': 'E',
+  'Ê': 'E', 'Ề': 'E', 'Ế': 'E', 'Ể': 'E', 'Ễ': 'E', 'Ệ': 'E',
+  'ì': 'i', 'í': 'i', 'ỉ': 'i', 'ĩ': 'i', 'ị': 'i',
+  'Ì': 'I', 'Í': 'I', 'Ỉ': 'I', 'Ĩ': 'I', 'Ị': 'I',
+  'ò': 'o', 'ó': 'o', 'ỏ': 'o', 'õ': 'o', 'ọ': 'o',
+  'ô': 'o', 'ồ': 'o', 'ố': 'o', 'ổ': 'o', 'ỗ': 'o', 'ộ': 'o',
+  'ơ': 'o', 'ờ': 'o', 'ớ': 'o', 'ở': 'o', 'ỡ': 'o', 'ợ': 'o',
+  'Ò': 'O', 'Ó': 'O', 'Ỏ': 'O', 'Õ': 'O', 'Ọ': 'O',
+  'Ô': 'O', 'Ồ': 'O', 'Ố': 'O', 'Ổ': 'O', 'Ỗ': 'O', 'Ộ': 'O',
+  'Ơ': 'O', 'Ờ': 'O', 'Ớ': 'O', 'Ở': 'O', 'Ỡ': 'O', 'Ợ': 'O',
+  'ù': 'u', 'ú': 'u', 'ủ': 'u', 'ũ': 'u', 'ụ': 'u',
+  'ư': 'u', 'ừ': 'u', 'ứ': 'u', 'ử': 'u', 'ữ': 'u', 'ự': 'u',
+  'Ù': 'U', 'Ú': 'U', 'Ủ': 'U', 'Ũ': 'U', 'Ụ': 'U',
+  'Ư': 'U', 'Ừ': 'U', 'Ứ': 'U', 'Ử': 'U', 'Ữ': 'U', 'Ự': 'U',
+  'ỳ': 'y', 'ý': 'y', 'ỷ': 'y', 'ỹ': 'y', 'ỵ': 'y',
+  'Ỳ': 'Y', 'Ý': 'Y', 'Ỷ': 'Y', 'Ỹ': 'Y', 'Ỵ': 'Y',
+};
+
+String _stripDiacriticsPreservingCase(String raw) {
+  final buf = StringBuffer();
+  for (final rune in raw.runes) {
+    if (rune >= 0x0300 && rune <= 0x036f) continue;
+    final ch = String.fromCharCode(rune);
+    buf.write(_viCasePreservingMap[ch] ?? ch);
+  }
+  return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
 
 String? _resolveVietQrBankCode(String? bankName) {
   if (bankName == null || bankName.trim().isEmpty) return null;
@@ -64,8 +125,10 @@ Uri buildVietQrQuickLinkUri({
   String? memo,
 }) {
   final cleanAccount = accountNumber.replaceAll(RegExp(r'\s+'), '');
-  final cleanMemo = memo?.trim();
-  final cleanHolder = accountHolder?.trim();
+  final cleanMemo =
+      memo == null ? null : _stripDiacriticsPreservingCase(memo);
+  final cleanHolder =
+      accountHolder == null ? null : _stripDiacriticsPreservingCase(accountHolder);
   final bankCode = _resolveVietQrBankCode(bankName);
 
   if (bankCode != null && cleanAccount.isNotEmpty) {

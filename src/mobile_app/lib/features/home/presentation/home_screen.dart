@@ -5,6 +5,7 @@ import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_models.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../groups/application/group_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
 
 /// Authenticated home screen matching Figma `UI-04` (`node-id=102-5942`).
@@ -53,9 +54,22 @@ class HomeScreen extends ConsumerWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-                  child: Column(
+                child: RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(unfilteredBillListProvider);
+                    ref.invalidate(myPersonalDebtsProvider);
+                    ref.invalidate(groupsListProvider);
+                    try {
+                      await Future.wait([
+                        ref.read(unfilteredBillListProvider.future),
+                        ref.read(myPersonalDebtsProvider.future),
+                      ]);
+                    } catch (_) {}
+                  },
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                     // Pill search entry matching Figma UI-04 top search bar
@@ -443,6 +457,7 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
               ),
+                ),
             ),
           ),
         ],

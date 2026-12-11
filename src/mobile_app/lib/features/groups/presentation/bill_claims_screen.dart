@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
+import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_editor_controller.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
@@ -69,13 +70,15 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
     final cameFromEditor =
         prevLoc == '/bills/${bill.id}/edit' || prevLoc == '/bills/new';
 
-    if (prevLoc != '/bills/new') {
-      ref.invalidate(billEditorProvider(bill.id));
-    }
-
     if (cameFromEditor && Navigator.of(context).canPop()) {
       context.pop();
+      if (prevLoc != '/bills/new') {
+        ref.invalidate(billEditorProvider(bill.id));
+      }
     } else {
+      if (prevLoc != '/bills/new') {
+        ref.invalidate(billEditorProvider(bill.id));
+      }
       context.push('/bills/${bill.id}/edit');
     }
   }
@@ -96,8 +99,8 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
             idempotencyKey: key,
           );
       _pendingOpenKey = null;
+      await _refreshAllAsync();
       if (!mounted) return;
-      _refreshAll();
       setState(() {
         _busy = false;
         _feedback =
@@ -152,8 +155,8 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
             idempotencyKey: key,
           );
       _pendingCloseKey = null;
+      await _refreshAllAsync();
       if (!mounted) return;
-      _refreshAll();
       setState(() {
         _busy = false;
         _feedback =
@@ -232,9 +235,9 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
       _pendingReviewKey = null;
       _pendingReviewSubId = null;
       _pendingReviewAction = null;
-      if (!mounted) return;
       _rejectReasonCtrl.clear();
-      _refreshAll();
+      await _refreshAllAsync();
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _rejectMode = false;
@@ -363,35 +366,34 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
         // Non-owner group member visiting /bills/:id/claims -> delegate to member claim view!
         if (!isBillOwner) {
           if (ctx.claimRequest == null) {
-            return RefreshIndicator(
+            return BillPage(
+              title: 'Khai phần',
               onRefresh: _refreshAllAsync,
-              child: BillPage(
-                title: 'Khai phần',
-                actions: _buildAppBarActions(context, canPop),
-                bottom: !canPop
-                    ? ExmaSecondaryPillButton(
-                        key: const Key('claims-go-bill-detail'),
-                        onPressed: () => context.go('/bills/${bill.id}'),
-                        child: const Text(
-                          'Xem hóa đơn',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )
-                    : null,
-                children: const [
-                  Text(
-                    'Chủ hóa đơn chưa mở đợt chọn món cho hóa đơn nhóm này.',
-                  ),
-                ],
-              ),
+              actions: _buildAppBarActions(context, canPop),
+              bottom: !canPop
+                  ? ExmaSecondaryPillButton(
+                      key: const Key('claims-go-bill-detail'),
+                      onPressed: () => context.go('/bills/${bill.id}'),
+                      child: const Text(
+                        'Xem hóa đơn',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  : null,
+              children: [
+                OfflineBanner(isOffline: ctx.isFromStaleCache),
+                const Text(
+                  'Chủ hóa đơn chưa mở đợt chọn món cho hóa đơn nhóm này.',
+                ),
+              ],
             );
           }
           return ClaimSubmissionBody(
             bill: bill,
             group: ctx.group,
             claimRequest: ctx.claimRequest!,
-            onSubmitted: _refreshAll,
+            onSubmitted: _refreshAllAsync,
           );
         }
 
@@ -418,45 +420,46 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
 
         // UI-42: No claim request opened yet -> prompt owner to open collection.
         if (cr == null) {
-          return RefreshIndicator(
+          return BillPage(
+            title: 'Khai phần',
             onRefresh: _refreshAllAsync,
-            child: BillPage(
-              title: 'Khai phần',
-              actions: _buildAppBarActions(context, canPop),
-              bottom: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FilledButton(
-                    key: const Key('open-claim-request-cta'),
-                    onPressed: _busy ||
-                            bill.items.isEmpty ||
-                            bill.status != BillStatus.draft
-                        ? null
-                        : () => _openClaimRequest(bill),
-                    child: Text(
-                      _busy ? 'Đang gửi…' : 'Gửi yêu cầu chọn món',
+            actions: _buildAppBarActions(context, canPop),
+            bottom: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  key: const Key('open-claim-request-cta'),
+                  onPressed: _busy ||
+                          ctx.isFromStaleCache ||
+                          bill.items.isEmpty ||
+                          bill.status != BillStatus.draft
+                      ? null
+                      : () => _openClaimRequest(bill),
+                  child: Text(
+                    _busy ? 'Đang gửi…' : 'Gửi yêu cầu chọn món',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (!canPop &&
+                    (bill.items.isEmpty || bill.status != BillStatus.draft)) ...[
+                  const SizedBox(height: 8),
+                  ExmaSecondaryPillButton(
+                    key: const Key('claims-go-bill-detail'),
+                    onPressed: () => context.go('/bills/${bill.id}'),
+                    child: const Text(
+                      'Xem hóa đơn',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (!canPop &&
-                      (bill.items.isEmpty || bill.status != BillStatus.draft)) ...[
-                    const SizedBox(height: 8),
-                    ExmaSecondaryPillButton(
-                      key: const Key('claims-go-bill-detail'),
-                      onPressed: () => context.go('/bills/${bill.id}'),
-                      child: const Text(
-                        'Xem hóa đơn',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
-              children: [
-                Text(
+              ],
+            ),
+            children: [
+              OfflineBanner(isOffline: ctx.isFromStaleCache),
+              Text(
                   'Gửi để mọi người chọn món',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
@@ -507,8 +510,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                   ),
                 ],
               ],
-            ),
-          );
+            );
         }
 
         // UI-43 / UI-16 / UI-17 / UI-66: Active or closed claim request review dashboard.
@@ -599,7 +601,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
             children: [
               FilledButton(
                 key: const Key('close-and-go-edit-bill'),
-                onPressed: _busy
+                onPressed: _busy || ctx.isFromStaleCache
                     ? null
                     : () => _closeClaimRequest(
                           bill,
@@ -623,7 +625,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
               ),
             ],
           );
-        } else {
+        } else if (bill.status == BillStatus.draft) {
           bottomBar = FilledButton(
             key: const Key('claims-go-edit-bill'),
             onPressed: _busy ? null : () => _navigateToEditor(bill),
@@ -633,16 +635,34 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           );
+        } else {
+          bottomBar = ExmaSecondaryPillButton(
+            key: const Key('claims-go-bill-detail'),
+            onPressed: _busy
+                ? null
+                : () {
+                    if (canPop) {
+                      context.pop();
+                    } else {
+                      context.go('/bills/${bill.id}');
+                    }
+                  },
+            child: const Text(
+              'Xem chi tiết hóa đơn',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          );
         }
 
-        return RefreshIndicator(
+        return BillPage(
+          title: 'Khai phần',
           onRefresh: _refreshAllAsync,
-          child: BillPage(
-            title: 'Khai phần',
-            actions: _buildAppBarActions(context, canPop),
-            bottom: bottomBar,
-            children: [
-              Text(
+          actions: _buildAppBarActions(context, canPop),
+          bottom: bottomBar,
+          children: [
+            OfflineBanner(isOffline: ctx.isFromStaleCache),
+            Text(
                 _rejectMode && activePending != null
                     ? 'Từ chối phần của ${activePending.memberName}'
                     : 'Duyệt phần sử dụng',
@@ -826,6 +846,8 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                           ? () => setState(() {
                                 _selectedProposalId = latestSub.id;
                                 _rejectMode = false;
+                                _rejectReasonCtrl.clear();
+                                _feedback = null;
                               })
                           : null,
                       leading: ExmaAvatar(m.displayName),
@@ -877,8 +899,7 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
                   ),
                 ),
             ],
-          ),
-        );
+          );
       },
     );
   }

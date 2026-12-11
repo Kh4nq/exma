@@ -62,6 +62,7 @@ class _SettlementCreateScreenState
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(settlementAllBillsProvider);
+    ref.invalidate(billDetailProvider);
   }
 
   void _navigateToIssuedBatch(String batchId) {
@@ -255,11 +256,14 @@ class _SettlementCreateScreenState
   Widget build(BuildContext context) {
     final session = ref.watch(billSessionProvider);
     final groups = ref.watch(billGroupsProvider);
-    final groupDetails =
-        ref.watch(groupsListProvider).valueOrNull?.data ?? const [];
+    final groupsAsync = ref.watch(groupsListProvider);
+    final groupDetails = groupsAsync.valueOrNull?.data ?? const [];
     if (_scope == 'GROUP' && _groupId == null && groups.isNotEmpty) {
       _groupId = groups.first.id;
-    } else if (_scope == 'GROUP' && _groupId == null && groups.isEmpty) {
+    } else if (_scope == 'GROUP' &&
+        _groupId == null &&
+        groups.isEmpty &&
+        !groupsAsync.isLoading) {
       _scope = 'PAIR';
     }
 
@@ -415,7 +419,10 @@ class _SettlementCreateScreenState
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop || _busy) return;
-          setState(() => _step = 0);
+          setState(() {
+            _step = 0;
+            _error = null;
+          });
         },
         child: BillPage(
           title: 'Cách thanh toán',
@@ -435,7 +442,12 @@ class _SettlementCreateScreenState
               const SizedBox(height: 8),
               ExmaSecondaryPillButton(
                 key: const Key('settlement-back-to-select'),
-                onPressed: _busy ? null : () => setState(() => _step = 0),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                          _step = 0;
+                          _error = null;
+                        }),
                 child: const Text('Chọn lại hóa đơn'),
               ),
             ],
@@ -459,37 +471,46 @@ class _SettlementCreateScreenState
             ],
             if (!p.canIssue) ...[
               const SizedBox(height: 6),
-              ExmaCalloutCard(
-                backgroundColor: ExmaColors.dangerBg,
-                borderColor: const Color(0xFFF3C8C2),
-                child: Column(
-                  key: const Key('cannot-issue-group-banner'),
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.',
-                      style: TextStyle(
-                        color: ExmaColors.dangerInk,
-                        fontWeight: FontWeight.w700,
+              if (p.scope == 'GROUP' && p.sourceSnapshots.isNotEmpty)
+                ExmaCalloutCard(
+                  backgroundColor: ExmaColors.dangerBg,
+                  borderColor: const Color(0xFFF3C8C2),
+                  child: Column(
+                    key: const Key('cannot-issue-group-banner'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Chỉ chủ nhóm mới có quyền phát hành đợt tất toán nhóm.',
+                        style: TextStyle(
+                          color: ExmaColors.dangerInk,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Thành viên có thể tất toán trực tiếp 1-1 ngay với từng người trong nhóm.',
-                      style: TextStyle(color: ExmaColors.dangerInk),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      key: const Key('switch-to-pair-settlement-button'),
-                      onPressed: _busy
-                          ? null
-                          : () => _switchToPairScope(counterparties),
-                      icon: const Icon(Icons.people_outline_rounded, size: 18),
-                      label: const Text('Chuyển sang Theo cặp trực tiếp'),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Thành viên có thể tất toán trực tiếp 1-1 ngay với từng người trong nhóm.',
+                        style: TextStyle(color: ExmaColors.dangerInk),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: const Key('switch-to-pair-settlement-button'),
+                        onPressed: _busy
+                            ? null
+                            : () => _switchToPairScope(counterparties),
+                        icon: const Icon(Icons.people_outline_rounded, size: 18),
+                        label: const Text('Chuyển sang Theo cặp trực tiếp'),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                const ExmaCalloutCard(
+                  accentBar: true,
+                  child: Text(
+                    'Chưa có công nợ mở cần tất toán trong phạm vi này.',
+                    style: TextStyle(color: ExmaColors.pastelInk),
+                  ),
                 ),
-              ),
             ],
             const SizedBox(height: 8),
             Card(
@@ -636,6 +657,7 @@ class _SettlementCreateScreenState
                     _groupId ??= groups.first.id;
                     _initializedBills = false;
                     _selectedBillIds.clear();
+                    _error = null;
                   }),
                 ),
               ChoiceChip(
@@ -647,6 +669,7 @@ class _SettlementCreateScreenState
                   _counterpartyId ??= counterparties.firstOrNull?.userId;
                   _initializedBills = false;
                   _selectedBillIds.clear();
+                  _error = null;
                 }),
               ),
             ],
@@ -656,7 +679,9 @@ class _SettlementCreateScreenState
             ExmaFieldCard(
               child: DropdownButtonFormField<String>(
                 key: ValueKey('group-$_groupId'),
-                initialValue: _groupId,
+                initialValue: groups.any((g) => g.id == _groupId)
+                    ? _groupId
+                    : groups.first.id,
                 isExpanded: true,
                 decoration: exmaEmbeddedDecoration(labelText: 'Nhóm'),
                 items: [
@@ -670,6 +695,7 @@ class _SettlementCreateScreenState
                   _groupId = v;
                   _initializedBills = false;
                   _selectedBillIds.clear();
+                  _error = null;
                 }),
               ),
             ),
@@ -723,6 +749,7 @@ class _SettlementCreateScreenState
                   _counterpartyId = v;
                   _initializedBills = false;
                   _selectedBillIds.clear();
+                  _error = null;
                 }),
               ),
             ),

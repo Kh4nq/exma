@@ -119,7 +119,10 @@ class NotificationController extends StateNotifier<NotificationsState> {
       final page = await _repo.listNotifications(unreadOnly: state.unreadOnly);
       if (mounted &&
           _ref.read(billSessionProvider).scopeNamespace == scope) {
-        state = state.copyWith(items: page.items, clearError: true);
+        final items = state.unreadOnly
+            ? page.items.where((i) => !i.isRead).toList()
+            : page.items;
+        state = state.copyWith(items: items, clearError: true);
       }
     } catch (_) {
       // Keep existing state intact on transient/offline failures.
@@ -138,7 +141,10 @@ class NotificationController extends StateNotifier<NotificationsState> {
     );
     try {
       final page = await _repo.listNotifications(unreadOnly: filterUnread);
-      state = state.copyWith(isLoading: false, items: page.items);
+      final items = filterUnread
+          ? page.items.where((i) => !i.isRead).toList()
+          : page.items;
+      state = state.copyWith(isLoading: false, items: items);
     } on ApiError catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.message);
     } catch (_) {
@@ -164,8 +170,8 @@ class NotificationController extends StateNotifier<NotificationsState> {
                     item,
               ],
       );
-    } on ApiError {
-      // Non-fatal: keep UI responsive.
+    } catch (_) {
+      // Non-fatal: keep UI responsive even on timeout/network failure.
     }
   }
 
@@ -179,6 +185,10 @@ class NotificationController extends StateNotifier<NotificationsState> {
       );
     } on ApiError catch (e) {
       state = state.copyWith(errorMessage: e.message);
+    } catch (_) {
+      state = state.copyWith(
+        errorMessage: 'Không thể đánh dấu đã đọc lúc này. Vui lòng thử lại.',
+      );
     }
   }
 

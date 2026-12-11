@@ -6,13 +6,20 @@ import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../groups/application/group_providers.dart';
 import '../application/settlement_providers.dart';
 
 /// `/debts` screen (`UI-22` / `UC-13`): displays `Cần nhận` / `Cần trả`,
 /// open obligation sources, active batches, group/pair settlement shortcuts,
 /// creditor payment-profile setup nudge, and `OfflineBanner` when offline.
 class DebtsScreen extends ConsumerStatefulWidget {
-  const DebtsScreen({super.key});
+  final String? initialScope;
+  final String? initialGroupId;
+  const DebtsScreen({
+    super.key,
+    this.initialScope,
+    this.initialGroupId,
+  });
 
   @override
   ConsumerState<DebtsScreen> createState() => _DebtsScreenState();
@@ -23,18 +30,37 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
   String? _selectedGroupId;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.initialScope?.toUpperCase() == 'GROUP' &&
+        widget.initialGroupId != null &&
+        widget.initialGroupId!.isNotEmpty) {
+      _scope = 'GROUP';
+      _selectedGroupId = widget.initialGroupId;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final session = ref.watch(billSessionProvider);
     final groups = ref.watch(billGroupsProvider);
+    final groupsAsync = ref.watch(groupsListProvider);
     final allBills = ref.watch(settlementAllBillsProvider).valueOrNull?.data ??
         const <BillSummaryDto>[];
     final billsMap = {
       for (final b in allBills) b.id: b,
     };
 
+    final groupValid = _scope == 'GROUP' &&
+        _selectedGroupId != null &&
+        (groupsAsync.isLoading ||
+            groups.any((g) => g.id == _selectedGroupId));
+    final effectiveScope = _scope == 'GROUP' && !groupValid ? 'PERSONAL' : _scope;
+    final effectiveGroupId = effectiveScope == 'GROUP' ? _selectedGroupId : null;
+
     final queryArgs = (
-      scope: _scope,
-      groupId: _scope == 'GROUP' ? _selectedGroupId : null,
+      scope: effectiveScope,
+      groupId: effectiveGroupId,
       counterpartyId: null,
     );
     final summaryAsync = ref.watch(debtsSummaryProvider(queryArgs));
@@ -46,6 +72,15 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
 
     return BillPage(
       title: 'Công nợ',
+      onRefresh: () async {
+        ref.invalidate(debtsSummaryProvider(queryArgs));
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(settlementAllBillsProvider);
+        ref.invalidate(groupsListProvider);
+        try {
+          await ref.read(debtsSummaryProvider(queryArgs).future);
+        } catch (_) {}
+      },
       actions: [
         IconButton(
           key: const Key('debts-go-bills-action'),
@@ -310,7 +345,8 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                 for (final mb in summary.memberBalances)
                   Builder(builder: (context) {
                     final isSelf = mb.userId == session.userId;
-                    final canTapPair = !isSelf && !isOffline;
+                    final canTapPair =
+                        !isSelf && !isOffline && mb.netBalanceVnd != 0;
                     final baseStatus = mb.netBalanceVnd > 0
                         ? 'Cần nhận ròng'
                         : mb.netBalanceVnd < 0

@@ -15,15 +15,20 @@ class GuestHomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(billSessionProvider);
     final vaultBills =
         ref.watch(unfilteredBillListProvider).valueOrNull?.data ??
             const <BillSummaryDto>[];
     final confirmedBills =
         vaultBills.where((b) => b.status == BillStatus.confirmed).toList();
     final selectedMonth = ref.watch(selectedStatsMonthProvider);
-    final monthlyStats =
-        ref.watch(monthlyStatsProvider(selectedMonth)).valueOrNull?.data;
+    final monthlyStats = session.mode == AppMode.unauthenticated
+        ? null
+        : ref.watch(monthlyStatsProvider(selectedMonth)).valueOrNull?.data;
     final totalSpentVnd = monthlyStats?.totalSpentVnd ?? 0;
+    final formattedMonth = selectedMonth.length >= 7
+        ? '${selectedMonth.substring(5, 7)}/${selectedMonth.substring(0, 4)}'
+        : selectedMonth;
 
     return Scaffold(
       backgroundColor: ExmaColors.cream,
@@ -48,6 +53,7 @@ class GuestHomeScreen extends ConsumerWidget {
                               key: const Key('guest-home-back'),
                               borderRadius: BorderRadius.circular(999),
                               onTap: () async {
+                                ref.invalidate(billFilterProvider);
                                 await ref
                                     .read(sessionProvider.notifier)
                                     .logout();
@@ -163,8 +169,8 @@ class GuestHomeScreen extends ConsumerWidget {
                                           const SizedBox(height: 4),
                                           Text(
                                             confirmedBills.isEmpty
-                                                ? 'Chưa có hóa đơn đã xác nhận · Chạm xem thống kê'
-                                                : '${confirmedBills.length} hóa đơn đã xác nhận · Chạm xem thống kê',
+                                                ? 'Tháng $formattedMonth · Chưa có hóa đơn đã xác nhận · Chạm xem thống kê'
+                                                : 'Tháng $formattedMonth · ${confirmedBills.length} hóa đơn đã xác nhận · Chạm xem thống kê',
                                             style: const TextStyle(
                                               fontSize: 13,
                                               color: ExmaColors.oliveSoft,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../search_stats/application/search_stats_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_cancel_controller.dart';
 import '../application/bill_providers.dart';
@@ -56,6 +57,11 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
     ref.invalidate(billDetailProvider(widget.billId));
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
+    ref.invalidate(settlementAllBillsProvider);
+    ref.invalidate(searchStatsVaultBillsProvider);
+    ref.invalidate(monthlyStatsProvider);
+    ref.invalidate(itemSearchResultsProvider);
+    ref.invalidate(priceHistoryProvider);
     _returnToBillDetail();
   }
 
@@ -122,6 +128,7 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
       return BillPage(
         title: 'Không thể hủy hóa đơn',
         fallbackRoute: '/bills/${widget.billId}',
+        onRefresh: c.load,
         bottom: OutlinedButton(
           onPressed: _returnToBillDetail,
           child: const Text('Quay lại hóa đơn'),
@@ -147,8 +154,10 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                   const SizedBox(height: 16),
                   FilledButton.tonal(
                     key: const Key('open-blocking-batch'),
-                    onPressed: () =>
-                        context.push('/settlements/${b.blockingBatchId}'),
+                    onPressed: () async {
+                      await context.push('/settlements/${b.blockingBatchId}');
+                      if (mounted) await c.load();
+                    },
                     child: const Text('Mở đợt tất toán liên quan'),
                   ),
                 ],
@@ -156,8 +165,10 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                   const SizedBox(height: 16),
                   FilledButton.tonal(
                     key: const Key('open-blocking-transfer'),
-                    onPressed: () =>
-                        context.push('/transfers/${b.blockingTransferId}'),
+                    onPressed: () async {
+                      await context.push('/transfers/${b.blockingTransferId}');
+                      if (mounted) await c.load();
+                    },
                     child: const Text('Xem khoản chuyển cần đối chiếu'),
                   ),
                 ],
@@ -288,6 +299,8 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                   controller: _reasonController,
                   enabled: !c.busy,
                   maxLines: 3,
+                  maxLength: 500,
+                  onChanged: (_) => c.clearError(),
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Lý do hủy hóa đơn (bắt buộc)',
                     hintText: 'Ví dụ: Hóa đơn nhập trùng',

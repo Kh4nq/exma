@@ -145,9 +145,9 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     final db = await _localDb.database;
     final where = <String>["b.status = 'CONFIRMED'", 'i.normalized_name = ?'];
     final args = <Object?>[normalizeVietnameseText(normalizedName)];
-    if (unit != null) {
-      where.add('i.unit = ?');
-      args.add(unit);
+    if (unit != null && unit.trim().isNotEmpty) {
+      where.add('LOWER(TRIM(i.unit)) = ?');
+      args.add(unit.trim().toLowerCase());
     }
 
     final rows = await db.rawQuery('''
@@ -161,18 +161,24 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     ''', args);
 
     final byUnit = <String, List<PriceHistoryEntryDto>>{};
+    final unitLabels = <String, String>{};
     final displayName =
         rows.isNotEmpty ? (rows.first['name'] as String) : normalizedName;
     for (final r in rows) {
-      final u = r['unit'] as String;
-      byUnit.putIfAbsent(u, () => []).add(PriceHistoryEntryDto(
+      final rawUnit = (r['unit'] as String? ?? '').trim();
+      final key = rawUnit.toLowerCase();
+      final label = unitLabels.putIfAbsent(
+        key,
+        () => rawUnit.isEmpty ? 'phần' : rawUnit,
+      );
+      byUnit.putIfAbsent(key, () => []).add(PriceHistoryEntryDto(
             billItemId: r['bill_item_id'] as String,
             billId: r['bill_id'] as String,
             billTitle: r['bill_title'] as String,
             purchaseDate: r['purchase_date'] as String,
             merchantName: r['merchant_name'] as String?,
             quantity: r['quantity'] as String,
-            unit: u,
+            unit: label,
             unitPriceVnd: r['unit_price_vnd'] as int,
             lineTotalVnd: r['line_total_vnd'] as int,
           ));
@@ -181,7 +187,7 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     final unitGroups = byUnit.entries.map((e) {
       final latest = e.value.first;
       return PriceHistoryUnitGroupDto(
-        unit: e.key,
+        unit: unitLabels[e.key] ?? e.key,
         latestUnitPriceVnd: latest.unitPriceVnd,
         latestPurchaseDate: latest.purchaseDate,
         latestMerchantName: latest.merchantName,
@@ -297,7 +303,7 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
       SELECT b.id AS bill_id, b.title, b.purchase_date, b.total_amount_vnd,
              b.payer_id,
              COALESCE(SUM(CASE WHEN a.beneficiary_id = ? THEN a.share_amount_vnd ELSE 0 END), 0) AS user_consumed_vnd,
-             GROUP_CONCAT(DISTINCT i.category_code) AS cat_csv
+             GROUP_CONCAT(DISTINCT CASE WHEN a.beneficiary_id = ? THEN i.category_code END) AS cat_csv
       FROM guest_bills b
       LEFT JOIN guest_bill_items i ON i.bill_id = b.id
       LEFT JOIN guest_item_allocations a ON a.bill_item_id = i.id
@@ -305,7 +311,7 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
         AND substr(b.purchase_date, 1, 7) = ?
       GROUP BY b.id
       ORDER BY b.purchase_date DESC, b.id ASC
-    ''', [_guestOwnerId, yearMonth]);
+    ''', [_guestOwnerId, _guestOwnerId, yearMonth]);
 
     final sourceBills = <SourceBillStatsDto>[];
     for (final r in billRows) {

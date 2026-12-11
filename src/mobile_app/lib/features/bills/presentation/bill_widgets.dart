@@ -564,7 +564,8 @@ class BillPage extends StatelessWidget {
     String? effectiveFallback;
     if (!canPopRoute && allowsPop && router != null) {
       final currentPath = _resolveCurrentPath(context, router);
-      if (currentPath != '/bills' &&
+      final isGuest = _resolveIsGuest(context);
+      if ((currentPath != '/bills' || isGuest) &&
           currentPath != '/guest-home' &&
           currentPath != '/home' &&
           currentPath != '/profile' &&
@@ -572,7 +573,7 @@ class BillPage extends StatelessWidget {
         effectiveFallback = fallbackRoute ??
             resolveLogicalParentRoute(
               currentPath,
-              isGuest: _resolveIsGuest(context),
+              isGuest: isGuest,
             );
       }
     }

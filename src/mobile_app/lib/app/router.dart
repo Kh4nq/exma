@@ -201,7 +201,10 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/debts',
-          builder: (_, __) => const DebtsScreen(),
+          builder: (_, s) => DebtsScreen(
+            initialScope: s.uri.queryParameters['scope'],
+            initialGroupId: s.uri.queryParameters['groupId'],
+          ),
         ),
         GoRoute(
           path: '/settlements/new',

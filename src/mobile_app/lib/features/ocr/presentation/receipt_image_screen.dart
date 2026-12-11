@@ -84,11 +84,13 @@ class ReceiptImageScreen extends StatelessWidget {
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: ExmaColors.border),
             ),
-            child: Center(
+            child: SizedBox(
+              width: double.infinity,
+              height: 440,
               child: InteractiveViewer(
                 minScale: 0.5,
                 maxScale: 5,
-                child: _buildImageContent(),
+                child: Center(child: _buildImageContent()),
               ),
             ),
           ),

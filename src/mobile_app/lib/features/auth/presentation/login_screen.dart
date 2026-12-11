@@ -311,7 +311,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             key: const Key('login-to-register'),
                             onPressed: authState.isLoading
                                 ? null
-                                : () => context.go('/register'),
+                                : () {
+                                    ref
+                                        .read(authControllerProvider.notifier)
+                                        .clearError();
+                                    context.go('/register');
+                                  },
                             child: const Text('Chưa có tài khoản? Đăng ký'),
                           ),
                         ],

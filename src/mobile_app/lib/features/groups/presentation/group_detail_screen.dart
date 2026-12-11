@@ -7,6 +7,7 @@ import '../../../core/network/api_error.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
 
@@ -156,6 +157,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (!mounted) return;
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(groupsListProvider);
+      ref.invalidate(billListProvider);
+      ref.invalidate(unfilteredBillListProvider);
+      ref.invalidate(myPersonalDebtsProvider);
+      ref.invalidate(debtsSummaryProvider);
       setState(() {
         _savingInfo = false;
         _showEditForm = false;
@@ -457,11 +462,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         );
         final groupDebtsBtn = OutlinedButton.icon(
           key: const Key('group-open-debts'),
-          onPressed: () => context.push(
-            isOwner
-                ? '/settlements/new?scope=GROUP&groupId=${group.id}'
-                : '/debts',
-          ),
+          onPressed: () => context.push('/debts?scope=GROUP&groupId=${group.id}'),
           icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
           label: const Text(
             'Công nợ nhóm',
@@ -470,11 +471,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
           ),
         );
 
-        return RefreshIndicator(
+        return BillPage(
+          title: 'Thành viên ${group.name}',
           onRefresh: _refreshGroup,
-          child: BillPage(
-            title: 'Thành viên ${group.name}',
-            actions: [
+          actions: [
               IconButton(
                 key: const Key('refresh-group-detail'),
                 tooltip: 'Làm mới',
@@ -595,8 +595,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 ],
               ],
             ],
-          ),
-        );
+          );
       },
     );
   }

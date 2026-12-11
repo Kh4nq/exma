@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,6 +22,7 @@ class ItemSearchScreen extends ConsumerStatefulWidget {
 
 class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
   final _queryCtrl = TextEditingController();
+  Timer? _debounce;
 
   @override
   void initState() {
@@ -33,11 +35,22 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _queryCtrl.dispose();
     super.dispose();
   }
 
+  void _onQueryChanged(String raw) {
+    setState(() {});
+    _debounce?.cancel();
+    _debounce = Timer(
+      const Duration(milliseconds: 200),
+      () => _applyQueryText(raw),
+    );
+  }
+
   void _applyQueryText(String raw) {
+    _debounce?.cancel();
     final prev = ref.read(itemSearchQueryProvider);
     ref.read(itemSearchQueryProvider.notifier).state = ItemSearchQuery(
       q: raw.trim().isEmpty ? null : raw.trim(),
@@ -48,7 +61,7 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
       minUnitPriceVnd: prev.minUnitPriceVnd,
       maxUnitPriceVnd: prev.maxUnitPriceVnd,
     );
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void _clearFiltersOnly() {
@@ -111,7 +124,7 @@ class _ItemSearchScreenState extends ConsumerState<ItemSearchScreen> {
             key: const Key('search-query-field'),
             controller: _queryCtrl,
             textInputAction: TextInputAction.search,
-            onChanged: _applyQueryText,
+            onChanged: _onQueryChanged,
             onSubmitted: _applyQueryText,
             decoration: exmaEmbeddedDecoration(
               labelText: 'Tìm món',
@@ -561,13 +574,17 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
   }
 
   Future<void> _pickDate(TextEditingController target) async {
-    final parsed = DateTime.tryParse(target.text.trim());
-    final now = DateTime.now();
+    final minDate = DateTime(2000);
+    final maxDate = DateTime(2100, 12, 31);
+    final rawInitial = DateTime.tryParse(target.text.trim()) ?? DateTime.now();
+    final initialDate = rawInitial.isBefore(minDate)
+        ? minDate
+        : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
     final picked = await showDatePicker(
       context: context,
-      initialDate: parsed ?? now,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
+      initialDate: initialDate,
+      firstDate: minDate,
+      lastDate: maxDate,
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -591,7 +608,7 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
   String? _priceHelperText(String raw) {
     final s = raw.trim();
     if (s.isEmpty) return null;
-    final parsed = int.tryParse(s);
+    final parsed = parseVndInput(s);
     if (parsed == null || parsed < 0) return 'Nhập số nguyên ≥ 0';
     return formatVnd(parsed);
   }
@@ -608,8 +625,8 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
 
     final minStr = _minPriceCtrl.text.trim();
     final maxStr = _maxPriceCtrl.text.trim();
-    final minPrice = minStr.isEmpty ? null : int.tryParse(minStr);
-    final maxPrice = maxStr.isEmpty ? null : int.tryParse(maxStr);
+    final minPrice = minStr.isEmpty ? null : parseVndInput(minStr);
+    final maxPrice = maxStr.isEmpty ? null : parseVndInput(maxStr);
     if ((minStr.isNotEmpty && (minPrice == null || minPrice < 0)) ||
         (maxStr.isNotEmpty && (maxPrice == null || maxPrice < 0)) ||
         (minPrice != null && maxPrice != null && minPrice > maxPrice)) {
@@ -766,8 +783,10 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                       child: Text(categoryLabel(c)),
                     ),
                 ],
-                onChanged: (v) =>
-                    _categoryCode = (v == null || v.isEmpty) ? null : v,
+                onChanged: (v) => setState(() {
+                  _categoryCode = (v == null || v.isEmpty) ? null : v;
+                  _error = null;
+                }),
               ),
             ),
             Row(

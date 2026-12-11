@@ -8,6 +8,7 @@ import '../../../core/storage/storage_providers.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/data/receipt_image_memory_store.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
+import '../../search_stats/application/search_stats_providers.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -274,6 +275,10 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billDetailProvider(widget.billId));
+    ref.invalidate(searchStatsVaultBillsProvider);
+    ref.invalidate(monthlyStatsProvider);
+    ref.invalidate(itemSearchResultsProvider);
+    ref.invalidate(priceHistoryProvider);
     if (action == _DetailPendingAction.trash) {
       if (context.canPop()) {
         context.pushReplacement('/bills/trash');
@@ -294,6 +299,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
       _uncertain = null;
       _actionError = null;
     });
+    ref.invalidate(billDetailProvider(widget.billId));
   }
 
   @override
@@ -410,6 +416,10 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                 onRefresh: _busy
                     ? null
                     : () async {
+                        setState(() {
+                          _localImageCacheKey = null;
+                          _localImageFuture = null;
+                        });
                         ref.invalidate(billDetailProvider(widget.billId));
                         try {
                           await ref
@@ -598,7 +608,15 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                     FilledButton(
                       onPressed: _busy
                           ? null
-                          : () => context.push('/bills/${b.id}/edit'),
+                          : () async {
+                              await context.push('/bills/${b.id}/edit');
+                              if (!mounted) return;
+                              setState(() {
+                                _localImageCacheKey = null;
+                                _localImageFuture = null;
+                              });
+                              ref.invalidate(billDetailProvider(widget.billId));
+                            },
                       child: const Text('Sửa bản nháp'),
                     ),
                   ],
@@ -847,12 +865,21 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                           const Text('Không phát sinh nợ'),
                         for (final o in b.obligations)
                           amountRow(
-                            o.status == ObligationStatus.voided
-                                ? '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (Đã vô hiệu)'
-                                : '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
-                            o.status == ObligationStatus.voided
-                                ? 0
-                                : o.remainingAmountVnd,
+                            switch (o.status) {
+                              ObligationStatus.voided =>
+                                '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (Đã vô hiệu)',
+                              ObligationStatus.settled =>
+                                '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (Đã tất toán)',
+                              ObligationStatus.reserved =>
+                                '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId} (Đang tất toán)',
+                              ObligationStatus.open =>
+                                '${names[o.debtorId] ?? o.debtorId} trả ${names[o.creditorId] ?? o.creditorId}',
+                            },
+                            switch (o.status) {
+                              ObligationStatus.voided => 0,
+                              ObligationStatus.settled => o.originalAmountVnd,
+                              _ => o.remainingAmountVnd,
+                            },
                           ),
                       ],
                     ),

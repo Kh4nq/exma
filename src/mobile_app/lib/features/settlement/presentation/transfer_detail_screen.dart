@@ -52,6 +52,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
   void _invalidateAll(String batchId) {
     ref.invalidate(transferDetailProvider(widget.transferId));
     ref.invalidate(settlementBatchProvider(batchId));
+    ref.invalidate(billDetailProvider);
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
     ref.invalidate(billListProvider);
@@ -153,6 +154,11 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
           );
       }
       _clearPending();
+      if (mutation == _PendingTransferMutation.reportPaid) {
+        _noteCtrl.clear();
+      } else if (mutation == _PendingTransferMutation.dispute) {
+        _disputeCtrl.clear();
+      }
       if (!mounted) return;
       _invalidateAll(t.batchId);
       setState(() {
@@ -364,6 +370,11 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                         ref.invalidate(
                           transferDetailProvider(widget.transferId),
                         );
+                        ref.invalidate(settlementBatchProvider);
+                        ref.invalidate(billDetailProvider);
+                        ref.invalidate(billListProvider);
+                        ref.invalidate(unfilteredBillListProvider);
+                        ref.invalidate(settlementAllBillsProvider);
                         ref.invalidate(myPersonalDebtsProvider);
                         ref.invalidate(debtsSummaryProvider);
                         if (context.canPop()) {
@@ -501,13 +512,14 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    ExmaSecondaryPillButton(
-                      key: const Key('dispute-transfer-button'),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => _disputeMode = true),
-                      child: const Text('Chưa thấy tiền'),
-                    ),
+                    if (t.status == 'PENDING_CONFIRMATION')
+                      ExmaSecondaryPillButton(
+                        key: const Key('dispute-transfer-button'),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _disputeMode = true),
+                        child: const Text('Chưa thấy tiền'),
+                      ),
                   ],
                 );
         } else {
@@ -531,6 +543,16 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
           canPop: !_busy,
           child: BillPage(
             title: titleText,
+            onRefresh: _busy
+                ? null
+                : () async {
+                    ref.invalidate(transferDetailProvider(widget.transferId));
+                    try {
+                      await ref.read(
+                        transferDetailProvider(widget.transferId).future,
+                      );
+                    } catch (_) {}
+                  },
             bottom: bottomActions,
             children: [
               Row(

@@ -198,6 +198,18 @@ class ProfileScreen extends ConsumerWidget {
     return BillPage(
       title: 'Hồ sơ cá nhân',
       waveVariant: ExmaWaveVariant.bottomRings,
+      onRefresh: () async {
+        ref.invalidate(settlementAllBillsProvider);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(monthlyStatsProvider(selectedMonth));
+        ref.invalidate(searchStatsVaultBillsProvider);
+        try {
+          await Future.wait([
+            ref.read(settlementAllBillsProvider.future),
+            ref.read(monthlyStatsProvider(selectedMonth).future),
+          ]);
+        } catch (_) {}
+      },
       actions: [
         IconButton(
           key: const Key('profile-search-action'),
