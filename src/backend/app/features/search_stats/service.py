@@ -42,13 +42,13 @@ __all__ = ["FUZZY_MATCH_THRESHOLD", "score_search_match", "trigram_similarity"]
 
 CATEGORY_DISPLAY_NAMES: dict[str, str] = {
     "FOOD_DRINK": "Ăn uống",
-    "GROCERIES": "Đi chợ & Tạp hóa",
+    "GROCERIES": "Đi chợ",
     "TRANSPORT": "Di chuyển",
-    "UTILITIES": "Hóa đơn & Tiện ích",
+    "UTILITIES": "Sinh hoạt",
     "ENTERTAINMENT": "Giải trí",
     "SHOPPING": "Mua sắm",
     "HEALTH": "Sức khỏe",
-    "TRAVEL": "Chuyến đi",
+    "TRAVEL": "Du lịch",
     "UNCATEGORIZED": "Chưa phân loại",
 }
 
@@ -153,6 +153,10 @@ def search_items(
     raw_query = (q or "").strip()
     norm_q = normalize_text(raw_query)
     scored: list[tuple[tuple, ItemSearchHitOut]] = []
+
+    # Punctuation-only queries (e.g. "!!!" or "---") normalize to "" — return 0 hits instead of all items.
+    if raw_query and not norm_q:
+        rows = []
 
     for item, bill in rows:
         if clean_merchant is not None:

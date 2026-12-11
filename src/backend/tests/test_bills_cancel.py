@@ -546,3 +546,46 @@ def test_lookup_user_by_email_and_update_draft_preserves_content_version_on_titl
     )
     assert upd["version"] == draft["version"] + 1
     assert upd["content_version"] == draft["content_version"]
+
+
+def test_list_bills_participant_id_filters_by_actual_beneficiaries(
+    client: TestClient, db_session: Session
+) -> None:
+    an, an_tok = create_verified_user(db_session, email="an.part@example.com", display_name="An")
+    binh, _ = create_verified_user(db_session, email="binh.part@example.com", display_name="Bình")
+
+    bill = assert_ok_envelope(
+        client.post(
+            "/api/v1/bills",
+            headers=auth_headers(an_tok),
+            json={
+                "title": "Trả hộ Bình",
+                "purchase_date": "2026-11-08",
+                "scope": "DIRECT",
+                "items": [
+                    {
+                        "name": "Cà phê",
+                        "unit": "ly",
+                        "unit_price_vnd": 45000,
+                        "quantity": "1",
+                        "category_code": "FOOD_DRINK",
+                        "beneficiary_ids": [binh.id],
+                    }
+                ],
+            },
+        ),
+        201,
+    )
+
+    by_binh = assert_ok_envelope(
+        client.get(f"/api/v1/bills?participant_id={binh.id}", headers=auth_headers(an_tok)),
+        200,
+    )
+    assert [b["id"] for b in by_binh["items"]] == [bill["id"]]
+
+    # An is owner/payer with 0 allocations -> must NOT match participant_id=an.id
+    by_an = assert_ok_envelope(
+        client.get(f"/api/v1/bills?participant_id={an.id}", headers=auth_headers(an_tok)),
+        200,
+    )
+    assert by_an["items"] == []

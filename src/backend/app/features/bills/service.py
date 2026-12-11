@@ -462,8 +462,12 @@ def list_bills(
             continue
         detail = _build_bill_detail(db, bill)
         if participant_id:
-            p_ids = {p["user_id"] for p in detail["participant_summaries"]}
-            if participant_id not in p_ids:
+            beneficiary_ids = {
+                al["beneficiary_id"]
+                for it in detail["items"]
+                for al in it["allocations"]
+            }
+            if participant_id not in beneficiary_ids:
                 continue
         if payment_status and detail["payment_status"] != payment_status.upper():
             continue

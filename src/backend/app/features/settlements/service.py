@@ -276,7 +276,7 @@ def get_debts_summary(
                 & (ObligationLedger.creditor_id == current_user_id),
             )
         )
-    else:  # PERSONAL
+    else:  # PERSONAL — only obligations involving current_user_id (exclude 3rd-party group debts)
         my_group_ids = set(
             db.scalars(
                 select(GroupMember.group_id).where(
@@ -284,21 +284,12 @@ def get_debts_summary(
                 )
             ).all()
         )
-        if my_group_ids:
-            stmt = stmt.where(
-                or_(
-                    ObligationLedger.debtor_id == current_user_id,
-                    ObligationLedger.creditor_id == current_user_id,
-                    Bill.group_id.in_(my_group_ids),
-                )
+        stmt = stmt.where(
+            or_(
+                ObligationLedger.debtor_id == current_user_id,
+                ObligationLedger.creditor_id == current_user_id,
             )
-        else:
-            stmt = stmt.where(
-                or_(
-                    ObligationLedger.debtor_id == current_user_id,
-                    ObligationLedger.creditor_id == current_user_id,
-                )
-            )
+        )
 
     rows = db.execute(stmt.order_by(ObligationLedger.id.asc())).all()
     ob_rows = [
@@ -346,27 +337,15 @@ def get_debts_summary(
                 & (TransferItem.payee_id == current_user_id),
             ),
         )
-    else:  # PERSONAL — strictly restrict to user's own groups or direct party involvement
-        if my_group_ids:
-            issued_alloc_stmt = issued_alloc_stmt.where(
-                or_(
-                    SettlementBatch.group_id.in_(my_group_ids),
-                    Bill.group_id.in_(my_group_ids),
-                    TransferItem.payer_id == current_user_id,
-                    TransferItem.payee_id == current_user_id,
-                    ObligationLedger.debtor_id == current_user_id,
-                    ObligationLedger.creditor_id == current_user_id,
-                )
+    else:  # PERSONAL — strictly restrict to allocations involving current_user_id
+        issued_alloc_stmt = issued_alloc_stmt.where(
+            or_(
+                TransferItem.payer_id == current_user_id,
+                TransferItem.payee_id == current_user_id,
+                ObligationLedger.debtor_id == current_user_id,
+                ObligationLedger.creditor_id == current_user_id,
             )
-        else:
-            issued_alloc_stmt = issued_alloc_stmt.where(
-                or_(
-                    TransferItem.payer_id == current_user_id,
-                    TransferItem.payee_id == current_user_id,
-                    ObligationLedger.debtor_id == current_user_id,
-                    ObligationLedger.creditor_id == current_user_id,
-                )
-            )
+        )
 
     alloc_rows = [
         IssuedConfirmedAllocationRow(

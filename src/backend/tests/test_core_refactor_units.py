@@ -255,11 +255,14 @@ class TestCrossNettingCalculator(unittest.TestCase):
         self.assertNotIn("stranger_x", res.user_ids)
         self.assertNotIn("stranger_y", res.user_ids)
         self.assertNotIn("stranger_z", res.user_ids)
-        self.assertEqual(res.user_ids, ["an", "binh", "chi", "mai"])
+        # Debts solely between other members in the same group (O2: binh->chi, O4: mai->chi)
+        # must NOT be added to member_balances in PERSONAL mode.
+        self.assertNotIn("mai", res.user_ids)
+        self.assertEqual(res.user_ids, ["an", "binh", "chi"])
 
-        # Zero-sum invariant across all returned users in PERSONAL mode:
-        # g_nha_chung after T1: An=0, Binh=0, Chi=+20k, Mai=-20k; plus direct O5 An->Binh 15k: An=-15k, Binh=+15k
-        self.assertEqual(res.net_by_user, {"an": -15_000, "binh": 15_000, "chi": 20_000, "mai": -20_000})
+        # Zero-sum invariant across all returned users in PERSONAL mode (only obligations/allocs involving An):
+        # O1 (An->Binh 40k) + O3 (Chi->An 40k) + O5 (An->Binh 15k) + T1 (An->Chi 60k on O1: An->Binh)
+        self.assertEqual(res.net_by_user, {"an": -15_000, "binh": 115_000, "chi": -100_000})
         self.assertEqual(sum(res.net_by_user.values()), 0)
         self.assertEqual(res.my_to_pay_vnd, 15_000)
         self.assertEqual(res.my_to_receive_vnd, 0)
@@ -554,6 +557,30 @@ class TestSmtpEmailAdapter(unittest.TestCase):
             client.starttls.assert_not_called()
             client.login.assert_not_called()
             client.sendmail.assert_called_once()
+
+
+class TestValidationErrorFormatting(unittest.TestCase):
+    def test_validation_error_strips_body_prefix_and_uses_vietnamese(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/v1/auth/register",
+            json={"email": "not-an-email", "password": "123"},
+        )
+        self.assertEqual(resp.status_code, 422)
+        err = resp.json()["error"]
+        self.assertEqual(err["code"], "VALIDATION_ERROR")
+        self.assertEqual(err["message"], "Dữ liệu đầu vào không hợp lệ.")
+        fields = {item["field"]: item["message"] for item in err["field_errors"]}
+        self.assertIn("password", fields)
+        self.assertNotIn("body.password", fields)
+        self.assertIn("ít nhất 8 ký tự", fields["password"])
+        self.assertIn("display_name", fields)
+        self.assertNotIn("body.display_name", fields)
+        self.assertEqual(fields["display_name"], "Trường này là bắt buộc.")
 
 
 if __name__ == "__main__":
