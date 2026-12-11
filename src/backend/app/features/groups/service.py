@@ -259,8 +259,8 @@ def _assert_member_can_leave_or_be_removed(
             SettlementBatch.status == "ISSUED",
             TransferItem.status != "CONFIRMED",
             or_(
-                TransferItem.from_user_id == target_user_id,
-                TransferItem.to_user_id == target_user_id,
+                TransferItem.payer_id == target_user_id,
+                TransferItem.payee_id == target_user_id,
             ),
         )
         .limit(1)
