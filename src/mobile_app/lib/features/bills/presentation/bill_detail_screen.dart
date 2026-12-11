@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
 import '../../../core/storage/storage_providers.dart';
+import '../../../shared/currency_format.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/data/receipt_image_memory_store.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
@@ -598,6 +599,12 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                                   b.scope == BillScopeType.group &&
                                   b.claimStatus != BillClaimStatus.none)
                                 ExmaPillBadge(claimStatusLabel(b.claimStatus)),
+                              if (b.currencyCode != 'VND')
+                                ExmaPillBadge(
+                                  'Tiền tệ: ${b.currencyCode} (1 ${b.currencyCode} = ${formatVnd(b.exchangeRateToVnd)}) • ~${formatForeignApprox(b.totalAmountVnd, b.currencyCode, b.exchangeRateToVnd)}',
+                                  backgroundColor: ExmaColors.pastel,
+                                  textColor: ExmaColors.pastelInk,
+                                ),
                             ],
                           ),
                         ],
@@ -832,8 +839,28 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                           ),
                           if (i.allocations.isNotEmpty) ...[
                             const Divider(height: 16),
+                            if (i.splitMode != 'EQUAL')
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  i.splitMode == 'PERCENT'
+                                      ? 'Chia theo phần trăm (%)'
+                                      : 'Chia theo tỷ lệ',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(color: ExmaColors.mutedInk),
+                                ),
+                              ),
                             for (final a in i.allocations)
-                              amountRow(a.displayName, a.shareAmountVnd),
+                              amountRow(
+                                a.splitWeight == null
+                                    ? a.displayName
+                                    : i.splitMode == 'PERCENT'
+                                        ? '${a.displayName} (${a.splitWeight}%)'
+                                        : '${a.displayName} (${a.splitWeight} phần)',
+                                a.shareAmountVnd,
+                              ),
                           ],
                         ],
                       ),

@@ -7,20 +7,24 @@ class BillItemShare {
   final String beneficiaryId;
   final String displayName;
   final int shareAmountVnd;
+  final int? splitWeight;
   BillItemShare({
     required this.beneficiaryId,
     required this.displayName,
     required this.shareAmountVnd,
+    this.splitWeight,
   });
   factory BillItemShare.fromJson(Map<String, dynamic> j) => BillItemShare(
         beneficiaryId: j['beneficiary_id'] as String,
         displayName: j['display_name'] as String,
         shareAmountVnd: j['share_amount_vnd'] as int,
+        splitWeight: j['split_weight'] as int?,
       );
   Map<String, dynamic> toJson() => {
         'beneficiary_id': beneficiaryId,
         'display_name': displayName,
         'share_amount_vnd': shareAmountVnd,
+        if (splitWeight != null) 'split_weight': splitWeight,
       };
 }
 
@@ -111,6 +115,7 @@ class BillItem {
   final ExactQuantity quantity;
   final int lineTotalVnd;
   final ItemCategory categoryCode;
+  final String splitMode;
   final List<BillItemShare> allocations;
   BillItem({
     required this.id,
@@ -120,6 +125,7 @@ class BillItem {
     required this.quantity,
     required this.lineTotalVnd,
     required this.categoryCode,
+    this.splitMode = 'EQUAL',
     required this.allocations,
   });
   factory BillItem.fromJson(Map<String, dynamic> j) => BillItem(
@@ -130,6 +136,7 @@ class BillItem {
         quantity: ExactQuantity.parse(j['quantity'] as String),
         lineTotalVnd: j['line_total_vnd'] as int,
         categoryCode: ItemCategory.fromJson(j['category_code'] as String),
+        splitMode: (j['split_mode'] as String? ?? 'EQUAL').toUpperCase(),
         allocations: (j['allocations'] as List)
             .map((e) => BillItemShare.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -142,6 +149,7 @@ class BillItem {
         'quantity': quantity.toString(),
         'line_total_vnd': lineTotalVnd,
         'category_code': categoryCode.toJson(),
+        if (splitMode != 'EQUAL') 'split_mode': splitMode,
         'allocations': allocations.map((e) => e.toJson()).toList(),
       };
 }
@@ -157,6 +165,8 @@ class BillDetail {
   final String? merchantName;
   final String purchaseDate;
   final int totalAmountVnd;
+  final String currencyCode;
+  final int exchangeRateToVnd;
   final BillStatus status;
   final BillClaimStatus claimStatus;
   final BillPaymentStatus paymentStatus;
@@ -182,6 +192,8 @@ class BillDetail {
     this.merchantName,
     required this.purchaseDate,
     required this.totalAmountVnd,
+    this.currencyCode = 'VND',
+    this.exchangeRateToVnd = 1,
     required this.status,
     required this.claimStatus,
     required this.paymentStatus,
@@ -208,6 +220,8 @@ class BillDetail {
         merchantName: j['merchant_name'] as String?,
         purchaseDate: j['purchase_date'] as String,
         totalAmountVnd: j['total_amount_vnd'] as int,
+        currencyCode: (j['currency_code'] as String? ?? 'VND').toUpperCase(),
+        exchangeRateToVnd: j['exchange_rate_to_vnd'] as int? ?? 1,
         status: BillStatus.fromJson(j['status'] as String),
         claimStatus: BillClaimStatus.fromJson(j['claim_status'] as String),
         paymentStatus:
@@ -241,6 +255,10 @@ class BillDetail {
         'merchant_name': merchantName,
         'purchase_date': purchaseDate,
         'total_amount_vnd': totalAmountVnd,
+        if (currencyCode != 'VND' || exchangeRateToVnd != 1) ...{
+          'currency_code': currencyCode,
+          'exchange_rate_to_vnd': exchangeRateToVnd,
+        },
         'status': status.toJson(),
         'claim_status': claimStatus.toJson(),
         'payment_status': paymentStatus.toJson(),

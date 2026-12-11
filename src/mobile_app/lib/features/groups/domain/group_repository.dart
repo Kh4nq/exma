@@ -70,4 +70,15 @@ abstract class GroupRepository {
     String? rejectReason,
     required String idempotencyKey,
   });
+
+  Future<void> leaveGroup(
+    String groupId, {
+    required String idempotencyKey,
+  });
+
+  Future<void> removeMember(
+    String groupId,
+    String memberUserId, {
+    required String idempotencyKey,
+  });
 }

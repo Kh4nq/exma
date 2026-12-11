@@ -94,11 +94,19 @@ def compute_line_total_vnd(unit_price_vnd: int, scaled_qty: int) -> int:
     return total
 
 
-def split_amount_vnd(line_total_vnd: int, beneficiary_ids: list[str]) -> dict[str, int]:
-    """Split line_total_vnd deterministically across sorted ASCII beneficiary IDs (BR-02).
+def split_amount_vnd(
+    line_total_vnd: int,
+    beneficiary_ids: list[str],
+    *,
+    split_mode: str = "EQUAL",
+    beneficiary_weights: dict[str, int] | None = None,
+) -> dict[str, int]:
+    """Split line_total_vnd deterministically across sorted ASCII beneficiary IDs.
 
-    Remainder r (line_total_vnd % n) is distributed +1 VND to the first r IDs
-    sorted in ascending ASCII order, matching splitAmountVnd() in bill_splitter.dart.
+    Modes:
+    - EQUAL (BR-02): remainder (line_total_vnd % n) goes +1 VND to first r ascending IDs.
+    - PERCENT: positive integer weights summing to exactly 100, Largest Remainder + ASCII ID tie-breaker.
+    - RATIO: positive integer weights (sum >= 1), Largest Remainder + ASCII ID tie-breaker.
     """
     if line_total_vnd < 0:
         raise AppError(
@@ -117,9 +125,59 @@ def split_amount_vnd(line_total_vnd: int, beneficiary_ids: list[str]) -> dict[st
             message="Danh sách người hưởng trong một dòng bị trùng lặp.",
         )
 
-    n = len(ids)
-    base, rem = divmod(line_total_vnd, n)
-    return {
-        bid: base + (1 if idx < rem else 0)
-        for idx, bid in enumerate(ids)
-    }
+    mode = split_mode.strip().upper()
+    if mode == "EQUAL":
+        n = len(ids)
+        base, rem = divmod(line_total_vnd, n)
+        return {
+            bid: base + (1 if idx < rem else 0)
+            for idx, bid in enumerate(ids)
+        }
+
+    if mode not in ("PERCENT", "RATIO"):
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=f"Kiểu chia tiền không hợp lệ: {split_mode}",
+        )
+
+    raw_weights = beneficiary_weights or {}
+    norm_weights: dict[str, int] = {}
+    for k, v in raw_weights.items():
+        nk = normalize_beneficiary_id(k)
+        if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Tỷ lệ / phần trăm của mỗi người hưởng phải là số nguyên dương.",
+            )
+        norm_weights[nk] = v
+
+    if set(norm_weights.keys()) != set(ids):
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Cần nhập đầy đủ tỷ lệ / phần trăm dương cho đúng danh sách người hưởng.",
+        )
+
+    total_weight = sum(norm_weights[bid] for bid in ids)
+    if mode == "PERCENT" and total_weight != 100:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=f"Tổng phần trăm chia phải bằng 100% (hiện tại là {total_weight}%).",
+        )
+
+    floors: dict[str, int] = {}
+    remainders: dict[str, int] = {}
+    for bid in ids:
+        num = line_total_vnd * norm_weights[bid]
+        floors[bid] = num // total_weight
+        remainders[bid] = num % total_weight
+
+    leftover = line_total_vnd - sum(floors.values())
+    ranked = sorted(ids, key=lambda bid: (-remainders[bid], bid))
+    for bid in ranked[:leftover]:
+        floors[bid] += 1
+
+    return {bid: floors[bid] for bid in ids}

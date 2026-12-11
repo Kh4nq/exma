@@ -29,6 +29,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   final Map<String, String> _invitedEmailsByUserId = {};
   bool _sendingInvite = false;
   bool _savingInfo = false;
+  bool _leavingGroup = false;
+  String? _removingMemberId;
   bool _showEditForm = false;
   String? _pendingInviteKey;
   String? _pendingSaveInfoKey;
@@ -37,7 +39,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   String? _statusMessage;
   bool _isError = false;
 
-  bool get _anyBusy => _sendingInvite || _savingInfo;
+  bool get _anyBusy =>
+      _sendingInvite ||
+      _savingInfo ||
+      _leavingGroup ||
+      _removingMemberId != null;
 
   bool _shouldRetainIdempotencyKey(ApiError e) =>
       e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
@@ -219,6 +225,156 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       return displayName;
     }
     return 'Thành viên được mời';
+  }
+
+  Future<void> _confirmRemoveMember(
+    GroupDetailDto group,
+    GroupMemberDto member,
+  ) async {
+    if (_anyBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Gỡ thành viên khỏi nhóm?'),
+        content: Text(
+          'Gỡ ${member.displayName} khỏi "${group.name}"? Chỉ có thể gỡ khi thành viên không còn công nợ mở hoặc tất toán đang chờ.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            key: const Key('confirm-remove-member'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Gỡ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _removingMemberId = member.userId;
+      _statusMessage = null;
+      _isError = false;
+    });
+    try {
+      await ref.read(groupRepositoryProvider).removeMember(
+            group.id,
+            member.userId,
+            idempotencyKey: const Uuid().v4(),
+          );
+      if (!mounted) return;
+      ref.invalidate(groupDetailProvider(widget.groupId));
+      ref.invalidate(groupsListProvider);
+      ref.invalidate(billListProvider);
+      ref.invalidate(debtsSummaryProvider);
+      ref.invalidate(myPersonalDebtsProvider);
+      setState(() {
+        _removingMemberId = null;
+        _statusMessage = 'Đã gỡ ${member.displayName} khỏi nhóm.';
+        _isError = false;
+      });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _removingMemberId = null;
+        _statusMessage = e.message;
+        _isError = true;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _removingMemberId = null;
+        _statusMessage = e.message.trim().isNotEmpty
+            ? e.message
+            : formatGroupApiError(
+                e,
+                fallback: 'Không thể gỡ thành viên lúc này.',
+              );
+        _isError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _removingMemberId = null;
+        _statusMessage = 'Không thể gỡ thành viên lúc này.';
+        _isError = true;
+      });
+    }
+  }
+
+  Future<void> _confirmLeaveGroup(GroupDetailDto group) async {
+    if (_anyBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rời khỏi nhóm?'),
+        content: Text(
+          'Bạn có chắc chắn muốn rời nhóm "${group.name}"? Chỉ có thể rời khi bạn không còn công nợ mở hoặc tất toán đang chờ.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            key: const Key('confirm-leave-group'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Rời nhóm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _leavingGroup = true;
+      _statusMessage = null;
+      _isError = false;
+    });
+    try {
+      await ref.read(groupRepositoryProvider).leaveGroup(
+            group.id,
+            idempotencyKey: const Uuid().v4(),
+          );
+      if (!mounted) return;
+      ref.invalidate(groupsListProvider);
+      ref.invalidate(groupDetailProvider(widget.groupId));
+      ref.invalidate(billListProvider);
+      ref.invalidate(debtsSummaryProvider);
+      ref.invalidate(myPersonalDebtsProvider);
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/groups');
+      }
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _leavingGroup = false;
+        _statusMessage = e.message;
+        _isError = true;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _leavingGroup = false;
+        _statusMessage = e.message.trim().isNotEmpty
+            ? e.message
+            : formatGroupApiError(
+                e,
+                fallback: 'Không thể rời nhóm lúc này.',
+              );
+        _isError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _leavingGroup = false;
+        _statusMessage = 'Không thể rời nhóm lúc này.';
+        _isError = true;
+      });
+    }
   }
 
   Widget _buildManageCard(GroupDetailDto group) {
@@ -579,7 +735,26 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                         ),
                         trailing: member.isOwner
                             ? const ExmaPillBadge('Chủ nhóm')
-                            : null,
+                            : (isOwner && !env.isFromStaleCache)
+                                ? OutlinedButton(
+                                    key: Key('remove-member-${member.userId}'),
+                                    onPressed: _anyBusy
+                                        ? null
+                                        : () => _confirmRemoveMember(
+                                              group,
+                                              member,
+                                            ),
+                                    child: _removingMemberId == member.userId
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Text('Gỡ'),
+                                  )
+                                : null,
                       ),
                     );
                   },
@@ -593,6 +768,24 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                   _buildManageCard(group),
                   _buildInviteCard(context, group),
                 ],
+              ] else if (!env.isFromStaleCache) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  key: const Key('leave-group-button'),
+                  onPressed:
+                      _anyBusy ? null : () => _confirmLeaveGroup(group),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ExmaColors.dangerInk,
+                  ),
+                  icon: _leavingGroup
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.logout_rounded),
+                  label: Text(_leavingGroup ? 'Đang rời nhóm…' : 'Rời nhóm'),
+                ),
               ],
             ],
           );

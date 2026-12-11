@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
@@ -31,6 +31,9 @@ from app.models import (
     GroupInvitation,
     GroupMember,
     ItemAllocation,
+    ObligationLedger,
+    SettlementBatch,
+    TransferItem,
     User,
 )
 
@@ -219,6 +222,212 @@ def list_my_groups(db: Session, *, current_user_id: str) -> list[dict]:
         ).all()
     )
     return [_serialize_group(db, g, viewer_id=current_user_id) for g in groups]
+
+
+def _assert_member_can_leave_or_be_removed(
+    db: Session,
+    *,
+    group_id: str,
+    target_user_id: str,
+) -> None:
+    """Prevent leaving/removing a member who still has open debts or unsettled transfers in the group."""
+    open_debt_id = db.scalar(
+        select(ObligationLedger.id)
+        .join(Bill, Bill.id == ObligationLedger.bill_id)
+        .where(
+            Bill.group_id == group_id,
+            ObligationLedger.status.in_(("OPEN", "RESERVED")),
+            or_(
+                ObligationLedger.debtor_id == target_user_id,
+                ObligationLedger.creditor_id == target_user_id,
+            ),
+        )
+        .limit(1)
+    )
+    if open_debt_id is not None:
+        raise AppError(
+            status_code=409,
+            code="MEMBER_HAS_OPEN_DEBT",
+            message="Không thể rời/gỡ thành viên khi vẫn còn công nợ mở trong nhóm.",
+        )
+
+    active_transfer_id = db.scalar(
+        select(TransferItem.id)
+        .join(SettlementBatch, SettlementBatch.id == TransferItem.batch_id)
+        .where(
+            SettlementBatch.group_id == group_id,
+            SettlementBatch.status == "ISSUED",
+            TransferItem.status != "CONFIRMED",
+            or_(
+                TransferItem.from_user_id == target_user_id,
+                TransferItem.to_user_id == target_user_id,
+            ),
+        )
+        .limit(1)
+    )
+    if active_transfer_id is not None:
+        raise AppError(
+            status_code=409,
+            code="MEMBER_IN_ACTIVE_SETTLEMENT",
+            message="Thành viên đang có khoản chuyển chưa hoàn tất trong đợt tất toán của nhóm.",
+        )
+
+
+def _supersede_member_pending_claims(
+    db: Session,
+    *,
+    group_id: str,
+    target_user_id: str,
+) -> None:
+    """Supersede any pending claim submissions by the departing member on DRAFT bills in this group."""
+    draft_bill_ids = list(
+        db.scalars(
+            select(Bill.id).where(
+                Bill.group_id == group_id,
+                Bill.status == "DRAFT",
+            )
+        ).all()
+    )
+    if not draft_bill_ids:
+        return
+    pending = list(
+        db.scalars(
+            select(ClaimSubmission).where(
+                ClaimSubmission.bill_id.in_(draft_bill_ids),
+                ClaimSubmission.member_id == target_user_id,
+                ClaimSubmission.status == "PENDING",
+            )
+        ).all()
+    )
+    for sub in pending:
+        sub.status = "SUPERSEDED"
+
+
+def leave_group(
+    db: Session,
+    *,
+    group_id: str,
+    current_user_id: str,
+) -> dict:
+    group = db.scalar(
+        select(Group)
+        .where(Group.id == group_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if group is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
+
+    membership = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == current_user_id,
+        )
+    )
+    if membership is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không phải thành viên của nhóm này.",
+        )
+
+    member_count = db.scalar(
+        select(func.count(GroupMember.id)).where(GroupMember.group_id == group_id)
+    ) or 0
+    if group.owner_id == current_user_id and member_count > 1:
+        raise AppError(
+            status_code=409,
+            code="OWNER_CANNOT_LEAVE",
+            message="Chủ nhóm không thể tự rời khi nhóm vẫn còn thành viên khác. Hãy gỡ các thành viên trước.",
+        )
+
+    _assert_member_can_leave_or_be_removed(
+        db,
+        group_id=group_id,
+        target_user_id=current_user_id,
+    )
+    _supersede_member_pending_claims(
+        db,
+        group_id=group_id,
+        target_user_id=current_user_id,
+    )
+
+    db.delete(membership)
+    if group.owner_id == current_user_id:
+        group.is_archived = True
+    group.version += 1
+    group.updated_at = utc_now()
+    db.flush()
+
+    return {
+        "group_id": group.id,
+        "group_name": group.name,
+        "owner_id": group.owner_id,
+        "left_user_id": current_user_id,
+        "group_archived": group.is_archived,
+        "group_version": group.version,
+    }
+
+
+def remove_member(
+    db: Session,
+    *,
+    group_id: str,
+    current_user_id: str,
+    member_user_id: str,
+) -> dict:
+    group = db.scalar(
+        select(Group)
+        .where(Group.id == group_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if group is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
+
+    if group.owner_id != current_user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ chủ nhóm mới có quyền gỡ thành viên.",
+        )
+
+    if member_user_id == group.owner_id:
+        raise AppError(
+            status_code=409,
+            code="CANNOT_REMOVE_OWNER",
+            message="Không thể gỡ chủ nhóm.",
+        )
+
+    membership = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == member_user_id,
+        )
+    )
+    if membership is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Thành viên không thuộc nhóm này.",
+        )
+
+    _assert_member_can_leave_or_be_removed(
+        db,
+        group_id=group_id,
+        target_user_id=member_user_id,
+    )
+    _supersede_member_pending_claims(
+        db,
+        group_id=group_id,
+        target_user_id=member_user_id,
+    )
+
+    db.delete(membership)
+    group.version += 1
+    group.updated_at = utc_now()
+    db.flush()
+    return _serialize_group(db, group, viewer_id=current_user_id)
 
 
 def get_group(db: Session, *, group_id: str, current_user_id: str) -> dict:

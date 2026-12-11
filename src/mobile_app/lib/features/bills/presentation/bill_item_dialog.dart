@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
 import '../../../core/domain/bill_splitter.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
+import '../../../shared/currency_format.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../smart_ai/domain/suggestions.dart';
 import '../application/bill_editor_controller.dart';
@@ -195,17 +196,52 @@ class BillItemDialog extends ConsumerStatefulWidget {
 class _BillItemDialogState extends ConsumerState<BillItemDialog> {
   final name = TextEditingController(),
       price = TextEditingController(),
+      foreignPrice = TextEditingController(),
       quantity = TextEditingController(text: '1'),
       unit = TextEditingController(text: 'phần');
   ItemCategory category = ItemCategory.uncategorized;
   bool manualCategory = false, suggesting = false;
   List<String> ids = [];
+  String splitMode = 'EQUAL';
+  final Map<String, int> weights = {};
+  final Map<String, TextEditingController> _weightCtrls = {};
   BeneficiarySuggestion? suggestion;
   String? suggestionMessage;
   int revision = 0;
   bool attempted = false;
 
   String? _submitError;
+
+  TextEditingController _weightCtrlFor(String id) {
+    return _weightCtrls.putIfAbsent(
+      id,
+      () => TextEditingController(text: (weights[id] ?? 1).toString()),
+    );
+  }
+
+  void _syncWeightCtrl(String id, int value) {
+    weights[id] = value;
+    final ctrl = _weightCtrlFor(id);
+    final str = value.toString();
+    if (ctrl.text != str) {
+      ctrl.text = str;
+    }
+  }
+
+  void _seedWeightsForMode(String nextMode, List<String> targetIds) {
+    if (nextMode == 'EQUAL' || targetIds.isEmpty) return;
+    if (nextMode == 'PERCENT') {
+      final base = 100 ~/ targetIds.length;
+      final rem = 100 % targetIds.length;
+      for (var i = 0; i < targetIds.length; i++) {
+        _syncWeightCtrl(targetIds[i], base + (i < rem ? 1 : 0));
+      }
+    } else if (nextMode == 'RATIO') {
+      for (final id in targetIds) {
+        _syncWeightCtrl(id, (weights[id] ?? 0) > 0 ? weights[id]! : 1);
+      }
+    }
+  }
 
   int? get _parsedUnitPrice => parseVndInput(price.text);
 
@@ -236,13 +272,33 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     try {
       final parsedPrice = _parsedUnitPrice;
       if (parsedPrice == null) return null;
+      final effectiveMode =
+          widget.editor.scope == 'PERSONAL' ? 'EQUAL' : splitMode;
+      final effectiveIds = _effectiveIds;
+      final effectiveWeights = effectiveMode == 'EQUAL' || effectiveIds.isEmpty
+          ? const <String, int>{}
+          : {
+              for (final id in effectiveIds)
+                if ((weights[id] ?? 0) > 0) id: weights[id]!,
+            };
+      if (effectiveMode != 'EQUAL' && effectiveIds.isNotEmpty) {
+        if (effectiveIds.any((id) => (effectiveWeights[id] ?? 0) <= 0)) {
+          return null;
+        }
+        if (effectiveMode == 'PERCENT') {
+          final sumW = effectiveWeights.values.fold<int>(0, (a, b) => a + b);
+          if (sumW != 100) return null;
+        }
+      }
       return BillItemInput(
         name: name.text,
         unit: unit.text,
         unitPriceVnd: parsedPrice,
         quantity: ExactQuantity.parse(normalizeDecimalInput(quantity.text)),
         categoryCode: category,
-        beneficiaryIds: _effectiveIds,
+        beneficiaryIds: effectiveIds,
+        splitMode: effectiveMode,
+        beneficiaryWeights: effectiveWeights,
       );
     } catch (_) {
       return null;
@@ -256,6 +312,14 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     if (i != null) {
       name.text = i.name;
       price.text = i.unitPriceVnd.toString();
+      if (widget.editor.currencyCode != 'VND' &&
+          widget.editor.exchangeRateToVnd > 0 &&
+          i.unitPriceVnd > 0) {
+        final raw = (i.unitPriceVnd / widget.editor.exchangeRateToVnd)
+            .toStringAsFixed(2)
+            .replaceFirst(RegExp(r'\.?0+$'), '');
+        foreignPrice.text = raw;
+      }
       quantity.text = i.quantity.toString();
       unit.text = i.unit;
       category = i.categoryCode;
@@ -264,6 +328,11 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
       ids = allowedSet.isEmpty
           ? [...i.beneficiaryIds]
           : i.beneficiaryIds.where(allowedSet.contains).toList();
+      splitMode = widget.editor.scope == 'PERSONAL' ? 'EQUAL' : i.splitMode;
+      weights.addAll(i.beneficiaryWeights);
+      for (final entry in weights.entries) {
+        _syncWeightCtrl(entry.key, entry.value);
+      }
       manualCategory = true;
     } else if (widget.editor.scope == 'PERSONAL') {
       ids = [widget.editor.ownerId];
@@ -274,8 +343,12 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
   void dispose() {
     name.dispose();
     price.dispose();
+    foreignPrice.dispose();
     quantity.dispose();
     unit.dispose();
+    for (final ctrl in _weightCtrls.values) {
+      ctrl.dispose();
+    }
     super.dispose();
   }
 
@@ -337,14 +410,30 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     final allowed = widget.editor.allowedParticipants;
     final allowedSet = allowed.map((p) => p.id).toSet();
     final effectiveIds = ids.where(allowedSet.contains).toList();
+    final effectiveMode =
+        widget.editor.scope == 'PERSONAL' ? 'EQUAL' : splitMode;
     final allSelected =
         allowed.isNotEmpty && allowed.every((p) => effectiveIds.contains(p.id));
-    final shares = item == null || effectiveIds.isEmpty
-        ? <String, int>{}
-        : splitAmountVnd(
-            lineTotalVnd: item.lineTotalVnd,
-            beneficiaryIds: effectiveIds,
-          );
+    Map<String, int> shares = const {};
+    String? splitValidationError;
+    if (item != null && effectiveIds.isNotEmpty) {
+      shares = splitAmountVnd(
+        lineTotalVnd: item.lineTotalVnd,
+        beneficiaryIds: effectiveIds,
+        splitMode: item.splitMode,
+        beneficiaryWeights: item.beneficiaryWeights,
+      );
+    } else if (effectiveMode != 'EQUAL' && effectiveIds.isNotEmpty) {
+      final missingPositive =
+          effectiveIds.any((id) => (weights[id] ?? 0) <= 0);
+      final sumW = effectiveIds.fold<int>(0, (s, id) => s + (weights[id] ?? 0));
+      if (missingPositive) {
+        splitValidationError = 'Mỗi người hưởng cần nhập giá trị > 0.';
+      } else if (effectiveMode == 'PERCENT' && sumW != 100) {
+        splitValidationError =
+            'Tổng phần trăm hiện tại là $sumW% (cần đúng 100%).';
+      }
+    }
 
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -399,6 +488,33 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   },
                 ),
               ),
+              if (widget.editor.currencyCode != 'VND')
+                ExmaFieldCard(
+                  child: TextField(
+                    key: const Key('item-foreign-price'),
+                    controller: foreignPrice,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: exmaEmbeddedDecoration(
+                      labelText: 'Đơn giá (${widget.editor.currencyCode})',
+                      helperText:
+                          'Tỷ giá: 1 ${widget.editor.currencyCode} = ${formatVnd(widget.editor.exchangeRateToVnd)}',
+                    ),
+                    onChanged: (v) {
+                      final parsedForeign = parseForeignDecimal(v);
+                      if (parsedForeign != null && parsedForeign >= 0) {
+                        final vnd =
+                            (parsedForeign * widget.editor.exchangeRateToVnd)
+                                .round();
+                        price.text = vnd.toString();
+                      }
+                      setState(() {
+                        _submitError = null;
+                      });
+                    },
+                  ),
+                ),
               ExmaFieldCard(
                 child: TextField(
                   key: const Key('item-price'),
@@ -499,7 +615,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                 ExmaCalloutCard(
                   child: amountRow('Thành tiền', item.lineTotalVnd),
                 ),
-              const Divider(),
+              const Divider(height: 10),
               Row(
                 children: [
                   const Expanded(
@@ -524,10 +640,45 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                 const Text(
                   'Cá nhân: chỉ chủ hóa đơn sử dụng, không tạo nợ.',
                 ),
-              for (final p in allowed)
+              if (widget.editor.scope != 'PERSONAL') ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final mode in const [
+                        ('EQUAL', 'Chia đều'),
+                        ('PERCENT', 'Theo %'),
+                        ('RATIO', 'Theo tỷ lệ'),
+                      ])
+                        ChoiceChip(
+                          key: Key('split-mode-${mode.$1}'),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          label: Text(
+                            mode.$2,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: splitMode == mode.$1,
+                          onSelected: (_) => setState(() {
+                            splitMode = mode.$1;
+                            if (splitMode != 'EQUAL') {
+                              _seedWeightsForMode(splitMode, effectiveIds);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              for (final p in allowed) ...[
                 CheckboxListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
                   contentPadding: EdgeInsets.zero,
-                  secondary: ExmaAvatar(p.name, size: 28),
+                  secondary: ExmaAvatar(p.name, size: 26),
                   title: Text(p.name),
                   subtitle: shares.containsKey(p.id)
                       ? Text(formatVnd(shares[p.id]!))
@@ -538,11 +689,52 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                       : (v) => setState(() {
                             ids = [...ids];
                             if (v == true) {
-                              if (!ids.contains(p.id)) ids.add(p.id);
+                              if (!ids.contains(p.id)) {
+                                ids.add(p.id);
+                                if (splitMode != 'EQUAL' &&
+                                    (weights[p.id] ?? 0) <= 0) {
+                                  _syncWeightCtrl(p.id, 1);
+                                }
+                              }
                             } else {
                               ids.remove(p.id);
                             }
                           }),
+                ),
+                if (widget.editor.scope != 'PERSONAL' &&
+                    splitMode != 'EQUAL' &&
+                    ids.contains(p.id))
+                  Padding(
+                    padding: const EdgeInsets.only(left: 44, bottom: 8),
+                    child: TextField(
+                      key: Key('item-weight-${p.id}'),
+                      controller: _weightCtrlFor(p.id),
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: splitMode == 'PERCENT'
+                            ? 'Phần trăm (%) của ${p.name}'
+                            : 'Tỷ lệ (phần) của ${p.name}',
+                      ),
+                      onChanged: (v) {
+                        final parsed = int.tryParse(v.trim());
+                        setState(() {
+                          weights[p.id] = parsed ?? 0;
+                        });
+                      },
+                    ),
+                  ),
+              ],
+              if (splitValidationError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    splitValidationError,
+                    style: const TextStyle(
+                      color: ExmaColors.dangerInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               if (widget.editor.scope == 'DIRECT')
                 DirectParticipantAdder(
@@ -555,6 +747,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                 ),
               if (item != null &&
                   ids.isNotEmpty &&
+                  effectiveMode == 'EQUAL' &&
                   item.lineTotalVnd % ids.length != 0)
                 const Text(
                   'Đồng dư 1 đ được phân bổ cố định để tổng phần chia khớp tuyệt đối.',

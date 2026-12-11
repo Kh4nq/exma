@@ -7,6 +7,8 @@ class BillItemInput {
   final ExactQuantity quantity;
   final ItemCategory categoryCode;
   final List<String> beneficiaryIds;
+  final String splitMode;
+  final Map<String, int> beneficiaryWeights;
   BillItemInput({
     required this.name,
     required this.unit,
@@ -14,9 +16,16 @@ class BillItemInput {
     required this.quantity,
     this.categoryCode = ItemCategory.uncategorized,
     List<String> beneficiaryIds = const [],
-  }) : beneficiaryIds = List.unmodifiable(
+    String splitMode = 'EQUAL',
+    Map<String, int> beneficiaryWeights = const {},
+  })  : beneficiaryIds = List.unmodifiable(
           beneficiaryIds.map(normalizeBeneficiaryId),
-        ) {
+        ),
+        splitMode = splitMode.trim().toUpperCase(),
+        beneficiaryWeights = Map.unmodifiable({
+          for (final entry in beneficiaryWeights.entries)
+            normalizeBeneficiaryId(entry.key): entry.value,
+        }) {
     if (name.trim().isEmpty ||
         name.trim().length > 200 ||
         unit.trim().isEmpty ||
@@ -24,6 +33,25 @@ class BillItemInput {
     quantity.lineTotalVnd(unitPriceVnd);
     if (this.beneficiaryIds.toSet().length != this.beneficiaryIds.length)
       throw ArgumentError('Duplicate beneficiary');
+    if (this.splitMode != 'EQUAL' &&
+        this.splitMode != 'PERCENT' &&
+        this.splitMode != 'RATIO') {
+      throw ArgumentError('Invalid split mode');
+    }
+    if (this.splitMode != 'EQUAL' && this.beneficiaryIds.isNotEmpty) {
+      if (this.beneficiaryWeights.values.any((w) => w <= 0) ||
+          !this.beneficiaryIds.every(this.beneficiaryWeights.containsKey)) {
+        throw ArgumentError('Invalid split weights');
+      }
+      if (this.splitMode == 'PERCENT') {
+        final totalPct = this
+            .beneficiaryIds
+            .fold<int>(0, (s, id) => s + this.beneficiaryWeights[id]!);
+        if (totalPct != 100) {
+          throw ArgumentError('Percent weights must sum to 100');
+        }
+      }
+    }
   }
   int get lineTotalVnd => quantity.lineTotalVnd(unitPriceVnd);
   factory BillItemInput.fromJson(Map<String, dynamic> j) => BillItemInput(
@@ -35,6 +63,12 @@ class BillItemInput {
           j['category_code'] as String? ?? 'UNCATEGORIZED',
         ),
         beneficiaryIds: (j['beneficiary_ids'] as List? ?? []).cast<String>(),
+        splitMode: (j['split_mode'] as String? ?? 'EQUAL').toUpperCase(),
+        beneficiaryWeights: {
+          for (final e
+              in (j['beneficiary_weights'] as Map? ?? const {}).entries)
+            e.key as String: (e.value as num).toInt(),
+        },
       );
   Map<String, dynamic> toJson() => {
         'name': name.trim(),
@@ -43,6 +77,13 @@ class BillItemInput {
         'quantity': quantity.toString(),
         'category_code': categoryCode.toJson(),
         'beneficiary_ids': beneficiaryIds,
+        if (splitMode != 'EQUAL') ...{
+          'split_mode': splitMode,
+          'beneficiary_weights': {
+            for (final id in beneficiaryIds)
+              if (beneficiaryWeights.containsKey(id)) id: beneficiaryWeights[id]!,
+          },
+        },
       };
 }
 
@@ -50,6 +91,8 @@ class CreateBillInput {
   final String title, purchaseDate;
   final String? merchantName, groupId;
   final String scope;
+  final String currencyCode;
+  final int exchangeRateToVnd;
   final List<BillItemInput> items;
   const CreateBillInput({
     required this.title,
@@ -57,6 +100,8 @@ class CreateBillInput {
     required this.purchaseDate,
     required this.scope,
     this.groupId,
+    this.currencyCode = 'VND',
+    this.exchangeRateToVnd = 1,
     required this.items,
   });
 
@@ -68,6 +113,9 @@ class CreateBillInput {
   }) {
     BillScopeType.fromJson(scope);
     if (title.trim().isEmpty) throw ArgumentError('Empty title');
+    if (currencyCode.trim().isEmpty || exchangeRateToVnd < 1) {
+      throw ArgumentError('Invalid currency or exchange rate');
+    }
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(purchaseDate) ||
         DateTime.tryParse(purchaseDate)?.toIso8601String().substring(0, 10) !=
             purchaseDate) throw ArgumentError('Invalid purchase date');
@@ -96,6 +144,11 @@ class CreateBillInput {
         'purchase_date': purchaseDate,
         'scope': scope,
         'group_id': groupId,
+        if (currencyCode != 'VND' || exchangeRateToVnd != 1) ...{
+          'currency_code': currencyCode.trim().toUpperCase(),
+          'exchange_rate_to_vnd':
+              currencyCode.trim().toUpperCase() == 'VND' ? 1 : exchangeRateToVnd,
+        },
         'items': items.map((e) => e.toJson()).toList(),
       };
   factory CreateBillInput.fromJson(Map<String, dynamic> j) => CreateBillInput(
@@ -104,6 +157,8 @@ class CreateBillInput {
         purchaseDate: j['purchase_date'] as String,
         scope: j['scope'] as String,
         groupId: j['group_id'] as String?,
+        currencyCode: (j['currency_code'] as String? ?? 'VND').toUpperCase(),
+        exchangeRateToVnd: j['exchange_rate_to_vnd'] as int? ?? 1,
         items: (j['items'] as List)
             .map((e) => BillItemInput.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -119,6 +174,8 @@ class UpdateBillInput extends CreateBillInput {
     required super.purchaseDate,
     required super.scope,
     super.groupId,
+    super.currencyCode = 'VND',
+    super.exchangeRateToVnd = 1,
     required super.items,
   });
   @override
@@ -133,6 +190,8 @@ class UpdateBillInput extends CreateBillInput {
         purchaseDate: j['purchase_date'] as String,
         scope: j['scope'] as String,
         groupId: j['group_id'] as String?,
+        currencyCode: (j['currency_code'] as String? ?? 'VND').toUpperCase(),
+        exchangeRateToVnd: j['exchange_rate_to_vnd'] as int? ?? 1,
         items: (j['items'] as List)
             .map((e) => BillItemInput.fromJson(e as Map<String, dynamic>))
             .toList(),

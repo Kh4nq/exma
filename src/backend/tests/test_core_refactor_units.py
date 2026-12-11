@@ -380,7 +380,7 @@ class TestAlembicChainAndCodebaseHygiene(unittest.TestCase):
     def test_alembic_0001_to_0005_linear_revision_chain(self) -> None:
         versions_dir = BACKEND_ROOT / "alembic" / "versions"
         migration_files = sorted(versions_dir.glob("*.py"))
-        self.assertEqual(len(migration_files), 5)
+        self.assertEqual(len(migration_files), 6)
 
         revisions: dict[str, str | None] = {}
         for mf in migration_files:
@@ -425,6 +425,7 @@ class TestAlembicChainAndCodebaseHygiene(unittest.TestCase):
                 "0003_search_indexes": "0002_add_group_description",
                 "0004_device_tokens": "0003_search_indexes",
                 "0005_ledger_qr_claims_hardening": "0004_device_tokens",
+                "0006_ratio_currency_support": "0005_ledger_qr_claims_hardening",
             },
         )
 
@@ -434,6 +435,14 @@ class TestAlembicChainAndCodebaseHygiene(unittest.TestCase):
         self.assertIn("netted_amount_vnd", m0005_src)
         self.assertIn("report_note", m0005_src)
         self.assertIn("dispute_reason", m0005_src)
+
+        m0006_src = (versions_dir / "0006_ratio_currency_support.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("currency_code", m0006_src)
+        self.assertIn("exchange_rate_to_vnd", m0006_src)
+        self.assertIn("split_mode", m0006_src)
+        self.assertIn("split_weight", m0006_src)
 
     def test_no_copy_pasted_iso_or_uuid4_or_qr_key_update_vulnerability(self) -> None:
         app_dir = BACKEND_ROOT / "app"

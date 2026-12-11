@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../../shared/currency_format.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
@@ -40,6 +41,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   final _titleCtrl = TextEditingController();
   final _merchantCtrl = TextEditingController();
   final _dateCtrl = TextEditingController();
+  final _rateCtrl = TextEditingController();
   bool _guestParticipantsLoaded = false;
   bool _seededInitialQuery = false;
   bool _didAutoStartOcr = false;
@@ -49,6 +51,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     _titleCtrl.dispose();
     _merchantCtrl.dispose();
     _dateCtrl.dispose();
+    _rateCtrl.dispose();
     super.dispose();
   }
 
@@ -61,6 +64,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     }
     if (_dateCtrl.text != c.purchaseDate) {
       _dateCtrl.text = c.purchaseDate;
+    }
+    if (c.currencyCode == 'VND') {
+      if (_rateCtrl.text != '1') {
+        _rateCtrl.text = '1';
+      }
+    } else if (int.tryParse(_rateCtrl.text.trim()) != c.exchangeRateToVnd) {
+      _rateCtrl.text = c.exchangeRateToVnd.toString();
     }
   }
 
@@ -600,6 +610,69 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
+                      const ExmaSectionLabel('TIỀN TỆ HÓA ĐƠN'),
+                      const SizedBox(height: 4),
+                      ExmaFieldCard(
+                        child: DropdownButtonFormField<String>(
+                          key: const Key('bill-currency'),
+                          initialValue: supportedCurrencies
+                                  .any((cur) => cur.code == c.currencyCode)
+                              ? c.currencyCode
+                              : 'VND',
+                          isExpanded: true,
+                          decoration: exmaEmbeddedDecoration(labelText: 'Tiền tệ'),
+                          items: [
+                            for (final cur in supportedCurrencies)
+                              DropdownMenuItem(
+                                value: cur.code,
+                                child: Text('${cur.code} — ${cur.label}'),
+                              ),
+                          ],
+                          onChanged: c.locked
+                              ? null
+                              : (v) {
+                                  if (v == null) return;
+                                  final cur = currencyByCode(v);
+                                  c.setCurrency(
+                                    v,
+                                    defaultRate: cur.defaultRateVnd,
+                                  );
+                                  _rateCtrl.text = c.exchangeRateToVnd.toString();
+                                },
+                        ),
+                      ),
+                      if (c.currencyCode != 'VND') ...[
+                        const SizedBox(height: 8),
+                        ExmaFieldCard(
+                          child: TextFormField(
+                            key: const Key('bill-exchange-rate'),
+                            controller: _rateCtrl,
+                            enabled: !c.locked,
+                            keyboardType: TextInputType.number,
+                            decoration: exmaEmbeddedDecoration(
+                              labelText:
+                                  'Tỷ giá cố định (1 ${c.currencyCode} = ? đ)',
+                              helperText:
+                                  'Số tiền trên món và công nợ sẽ lưu theo VNĐ với tỷ giá này',
+                            ),
+                            validator: (v) {
+                              if (c.currencyCode == 'VND') return null;
+                              final parsed = int.tryParse((v ?? '').trim());
+                              if (parsed == null || parsed < 1) {
+                                return 'Nhập tỷ giá >= 1 đ';
+                              }
+                              return null;
+                            },
+                            onChanged: (v) {
+                              final parsed = int.tryParse(v.trim());
+                              if (parsed != null && parsed >= 1) {
+                                c.setExchangeRate(parsed);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 6),
                       ExmaCalloutCard(
                         accentBar: true,
                         child: Row(
@@ -837,9 +910,24 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 Text(
                                   c.items[i].beneficiaryIds.isEmpty
                                       ? 'Chưa gán người hưởng'
-                                      : c.items[i].beneficiaryIds
-                                          .map(c.nameOf)
-                                          .join(', '),
+                                      : [
+                                          for (final bid
+                                              in c.items[i].beneficiaryIds)
+                                            if (c.items[i].splitMode ==
+                                                    'PERCENT' &&
+                                                c.items[i].beneficiaryWeights[
+                                                        bid] !=
+                                                    null)
+                                              '${c.nameOf(bid)} (${c.items[i].beneficiaryWeights[bid]}%)'
+                                            else if (c.items[i].splitMode ==
+                                                    'RATIO' &&
+                                                c.items[i].beneficiaryWeights[
+                                                        bid] !=
+                                                    null)
+                                              '${c.nameOf(bid)} (${c.items[i].beneficiaryWeights[bid]} phần)'
+                                            else
+                                              c.nameOf(bid),
+                                        ].join(', '),
                                   style: TextStyle(
                                     color: c.items[i].beneficiaryIds.isEmpty
                                         ? ExmaColors.dangerInk
@@ -847,6 +935,19 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                                if (c.items[i].splitMode != 'EQUAL')
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      c.items[i].splitMode == 'PERCENT'
+                                          ? 'Kiểu chia: Theo phần trăm (%)'
+                                          : 'Kiểu chia: Theo tỷ lệ',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: ExmaColors.mutedInk,
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -883,6 +984,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           Text(
                             'Người ứng: ${c.ownerName} • ${scopeLabel(c.scope)}',
                           ),
+                          if (c.currencyCode != 'VND') ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Tiền tệ gốc: ${c.currencyCode} (1 ${c.currencyCode} = ${formatVnd(c.exchangeRateToVnd)}) • ~${formatForeignApprox(c.total, c.currencyCode, c.exchangeRateToVnd)}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: ExmaColors.olive,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                           const Divider(height: 18),
                           amountRow('Tổng hóa đơn', c.total),
                         ],

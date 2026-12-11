@@ -517,24 +517,37 @@ class MockBillRepository implements BillRepository {
       final ids = input.scope == 'PERSONAL' && item.beneficiaryIds.isEmpty
           ? [ownerId]
           : item.beneficiaryIds;
+      final effectiveSplitMode =
+          input.scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+      final effectiveWeights =
+          input.scope == 'PERSONAL' || effectiveSplitMode == 'EQUAL'
+              ? null
+              : item.beneficiaryWeights;
       final shares = ids.isEmpty
           ? <String, int>{}
           : splitAmountVnd(
               lineTotalVnd: item.lineTotalVnd,
               beneficiaryIds: ids,
+              splitMode: effectiveSplitMode,
+              beneficiaryWeights: effectiveWeights,
             );
       items.add({
-        ...item.toJson()..remove('beneficiary_ids'),
+        ...item.toJson()
+          ..remove('beneficiary_ids')
+          ..remove('beneficiary_weights'),
         'id': old != null && n < old.items.length
             ? old.items[n].id
             : 'guest_item_${_sequence++}',
         'line_total_vnd': item.lineTotalVnd,
+        if (effectiveSplitMode != 'EQUAL') 'split_mode': effectiveSplitMode,
         'allocations': [
           for (final e in shares.entries)
             {
               'beneficiary_id': e.key,
               'display_name': _name(e.key),
               'share_amount_vnd': e.value,
+              if (effectiveWeights?[e.key] != null)
+                'split_weight': effectiveWeights![e.key],
             },
         ],
       });
@@ -647,6 +660,12 @@ class MockBillRepository implements BillRepository {
                       ...i.toJson(),
                       'beneficiary_ids':
                           i.allocations.map((a) => a.beneficiaryId).toList(),
+                      if (i.splitMode != 'EQUAL')
+                        'beneficiary_weights': {
+                          for (final a in i.allocations)
+                            if (a.splitWeight != null)
+                              a.beneficiaryId: a.splitWeight!,
+                        },
                     },
                   )
                   .toList(),

@@ -56,6 +56,24 @@ def _authorize_group_owner(db: Session, group_id: str, user_id: str) -> None:
         )
 
 
+def _authorize_group_member(db: Session, group_id: str, user_id: str) -> None:
+    exists = db.scalar(select(Group.id).where(Group.id == group_id))
+    if exists is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
+    is_member = db.scalar(
+        select(GroupMember.id).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == user_id,
+        )
+    )
+    if is_member is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không phải thành viên của nhóm này.",
+        )
+
+
 def _authorize_invitee(db: Session, invitation_id: str, user_id: str) -> None:
     invitee_id = db.scalar(
         select(GroupInvitation.invitee_user_id).where(
@@ -273,6 +291,123 @@ def invite_member(
         )
     ]
     saved_events = persist_notifications(db, events)
+    db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
+    return resp
+
+
+@groups_router.post("/{group_id}/leave")
+def leave_group(
+    group_id: str,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = {"group_id": group_id, "action": "LEAVE"}
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+        authorize=lambda: _authorize_group_member(db, group_id, current_user.id),
+    )
+    if cached is not None:
+        return cached
+
+    data = service.leave_group(
+        db,
+        group_id=group_id,
+        current_user_id=current_user.id,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    saved_events = []
+    if not data["group_archived"] and data["owner_id"] != current_user.id:
+        saved_events = persist_notifications(
+            db,
+            [
+                NotificationEvent(
+                    user_id=data["owner_id"],
+                    event_type="GROUP_MEMBER_LEFT",
+                    resource_type="GROUP",
+                    resource_id=group_id,
+                    event_dedup_key=(
+                        f"group_left:{group_id}:{current_user.id}:{data['group_version']}"
+                    ),
+                    title="Thành viên đã rời nhóm",
+                    body=(
+                        f"{current_user.display_name} đã rời nhóm {data['group_name']}."
+                    ),
+                )
+            ],
+        )
+    db.commit()
+    if saved_events:
+        dispatch_fcm_post_commit(db, saved_events)
+    return resp
+
+
+@groups_router.delete("/{group_id}/members/{member_user_id}")
+def remove_member(
+    group_id: str,
+    member_user_id: str,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = {"group_id": group_id, "member_user_id": member_user_id}
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+        authorize=lambda: _authorize_group_owner(db, group_id, current_user.id),
+    )
+    if cached is not None:
+        return cached
+
+    data = service.remove_member(
+        db,
+        group_id=group_id,
+        current_user_id=current_user.id,
+        member_user_id=member_user_id,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    saved_events = persist_notifications(
+        db,
+        [
+            NotificationEvent(
+                user_id=member_user_id,
+                event_type="GROUP_MEMBER_REMOVED",
+                resource_type="GROUP",
+                resource_id=group_id,
+                event_dedup_key=(
+                    f"group_removed:{group_id}:{member_user_id}:{data['version']}"
+                ),
+                title="Bạn đã được gỡ khỏi nhóm",
+                body=f"Chủ nhóm đã gỡ bạn khỏi nhóm {data['name']}.",
+            )
+        ],
+    )
     db.commit()
     dispatch_fcm_post_commit(db, saved_events)
     return resp

@@ -183,6 +183,7 @@ class Bill(Base):
         ),
         CheckConstraint("version >= 1", name="ck_bills_version"),
         CheckConstraint("content_version >= 1", name="ck_bills_content_version"),
+        CheckConstraint("exchange_rate_to_vnd >= 1", name="ck_bills_exchange_rate_pos"),
         Index("ix_bills_owner_status_date", "owner_id", "status", "purchase_date"),
         Index("ix_bills_group_status", "group_id", "status"),
         Index("ix_bills_status_purchase_date", "status", "purchase_date"),
@@ -204,6 +205,12 @@ class Bill(Base):
     purchase_date: Mapped[date] = mapped_column(Date, nullable=False)
     total_amount_vnd: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("0")
+    )
+    currency_code: Mapped[str] = mapped_column(
+        String(8), nullable=False, server_default=text("'VND'")
+    )
+    exchange_rate_to_vnd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("1")
     )
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default=text("'DRAFT'")
@@ -251,6 +258,10 @@ class BillItem(Base):
             ")",
             name="ck_bill_items_category",
         ),
+        CheckConstraint(
+            "split_mode IN ('EQUAL', 'PERCENT', 'RATIO')",
+            name="ck_bill_items_split_mode",
+        ),
         Index("ix_bill_items_bill_id_sort", "bill_id", "sort_order"),
         Index("ix_bill_items_category_price", "category_code", "unit_price_vnd"),
         Index(
@@ -277,6 +288,9 @@ class BillItem(Base):
     category_code: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default=text("'UNCATEGORIZED'")
     )
+    split_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'EQUAL'")
+    )
 
 
 class ItemAllocation(Base):
@@ -286,6 +300,10 @@ class ItemAllocation(Base):
             "bill_item_id", "beneficiary_id", name="uq_item_allocations_item_beneficiary"
         ),
         CheckConstraint("share_amount_vnd >= 0", name="ck_item_allocations_share"),
+        CheckConstraint(
+            "split_weight IS NULL OR split_weight > 0",
+            name="ck_item_allocations_split_weight",
+        ),
         Index("ix_item_allocations_beneficiary", "beneficiary_id"),
     )
 
@@ -297,6 +315,7 @@ class ItemAllocation(Base):
         UUID_COL, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     share_amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    split_weight: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class ClaimRequest(Base):
