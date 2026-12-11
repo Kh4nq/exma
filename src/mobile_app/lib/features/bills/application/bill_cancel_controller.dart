@@ -295,6 +295,12 @@ class BillCancelController extends ChangeNotifier {
     _pendingReason = null;
   }
 
+  void clearError() {
+    if (error == null) return;
+    error = null;
+    notifyListeners();
+  }
+
   void dismissUncertain() {
     uncertain = null;
     error = null;

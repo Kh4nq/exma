@@ -45,6 +45,33 @@ class ItemSearchQuery {
         'limit': limit,
         'offset': offset,
       };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ItemSearchQuery &&
+          q == other.q &&
+          fromDate == other.fromDate &&
+          toDate == other.toDate &&
+          merchant == other.merchant &&
+          categoryCode == other.categoryCode &&
+          minUnitPriceVnd == other.minUnitPriceVnd &&
+          maxUnitPriceVnd == other.maxUnitPriceVnd &&
+          limit == other.limit &&
+          offset == other.offset;
+
+  @override
+  int get hashCode => Object.hash(
+        q,
+        fromDate,
+        toDate,
+        merchant,
+        categoryCode,
+        minUnitPriceVnd,
+        maxUnitPriceVnd,
+        limit,
+        offset,
+      );
 }
 
 class ItemSearchHitDto {

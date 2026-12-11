@@ -68,9 +68,14 @@ class ClaimSubmissionScreen extends ConsumerWidget {
         bill: ctx.bill,
         group: ctx.group,
         claimRequest: ctx.claimRequest,
-        onSubmitted: () {
+        onSubmitted: () async {
           ref.invalidate(memberClaimRequestContextProvider(claimRequestId));
           ref.invalidate(billDetailProvider(ctx.bill.id));
+          try {
+            await ref.read(
+              memberClaimRequestContextProvider(claimRequestId).future,
+            );
+          } catch (_) {}
         },
       ),
     );
@@ -81,7 +86,7 @@ class ClaimSubmissionBody extends ConsumerStatefulWidget {
   final BillDetail bill;
   final GroupDetailDto? group;
   final ClaimRequestDto claimRequest;
-  final VoidCallback onSubmitted;
+  final Future<void> Function() onSubmitted;
 
   const ClaimSubmissionBody({
     super.key,
@@ -144,9 +149,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
     }
   }
 
-  Future<void> _handleRefresh() async {
-    widget.onSubmitted();
-  }
+  Future<void> _handleRefresh() => widget.onSubmitted();
 
   void _openBillDetail(BuildContext context) {
     final matches =
@@ -304,11 +307,10 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
     final canSubmit = isDraftAndOpen && !_busy;
     final showBottomBillExit = !isDraftAndOpen || (!canPop && latestMine != null);
 
-    return RefreshIndicator(
+    return BillPage(
+      title: 'Chọn món bạn dùng',
       onRefresh: _handleRefresh,
-      child: BillPage(
-        title: 'Chọn món bạn dùng',
-        actions: [
+      actions: [
           IconButton(
             key: const Key('claim-view-bill-action'),
             tooltip: 'Xem hóa đơn',
@@ -570,7 +572,6 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
             ),
           ),
         ],
-      ),
-    );
+      );
   }
 }

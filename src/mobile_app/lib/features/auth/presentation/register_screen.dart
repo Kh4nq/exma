@@ -69,7 +69,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               borderRadius: BorderRadius.circular(999),
                               onTap: authState.isLoading
                                   ? null
-                                  : () => context.go('/login'),
+                                  : () {
+                                      ref
+                                          .read(authControllerProvider.notifier)
+                                          .clearError();
+                                      context.go('/login');
+                                    },
                               child: Padding(
                                 padding: const EdgeInsets.only(
                                   right: 6,
@@ -288,7 +293,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             key: const Key('register-to-login'),
                             onPressed: authState.isLoading
                                 ? null
-                                : () => context.go('/login'),
+                                : () {
+                                    ref
+                                        .read(authControllerProvider.notifier)
+                                        .clearError();
+                                    context.go('/login');
+                                  },
                             child: const Text('Đã có tài khoản? Đăng nhập'),
                           ),
                         ],

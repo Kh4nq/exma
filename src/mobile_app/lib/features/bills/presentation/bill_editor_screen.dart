@@ -5,6 +5,7 @@ import '../../../app/theme.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
+import '../../search_stats/application/search_stats_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
@@ -99,13 +100,17 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   }
 
   Future<void> _pickPurchaseDate(BillEditorController c) async {
-    final parsed = DateTime.tryParse(c.purchaseDate.trim());
-    final now = DateTime.now();
+    final minDate = DateTime(2000);
+    final maxDate = DateTime(2100, 12, 31);
+    final rawInitial = DateTime.tryParse(c.purchaseDate.trim()) ?? DateTime.now();
+    final initialDate = rawInitial.isBefore(minDate)
+        ? minDate
+        : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
     final picked = await showDatePicker(
       context: context,
-      initialDate: parsed ?? now,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
+      initialDate: initialDate,
+      firstDate: minDate,
+      lastDate: maxDate,
     );
     if (picked == null || !mounted) return;
     _setQuickDate(c, picked);
@@ -141,7 +146,35 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     _syncControllers(c);
   }
 
+  void _invalidateAfterBillMutation({
+    required bool confirmed,
+    String? billId,
+  }) {
+    ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(searchStatsVaultBillsProvider);
+    ref.invalidate(monthlyStatsProvider);
+    ref.invalidate(itemSearchResultsProvider);
+    ref.invalidate(priceHistoryProvider);
+    if (billId != null && billId.isNotEmpty) {
+      ref.invalidate(billDetailProvider(billId));
+    }
+    if (confirmed) {
+      ref.invalidate(myPersonalDebtsProvider);
+      ref.invalidate(debtsSummaryProvider);
+      ref.invalidate(settlementAllBillsProvider);
+    }
+  }
+
   void _navigateToConfirmedBill(String billId) {
+    final matches =
+        GoRouter.of(context).routerDelegate.currentConfiguration.matches;
+    final prevLoc =
+        matches.length >= 2 ? matches[matches.length - 2].matchedLocation : null;
+    if (prevLoc == '/bills/$billId' && context.canPop()) {
+      context.pop();
+      return;
+    }
     if (context.canPop()) {
       context.pushReplacement('/bills/$billId');
     } else {
@@ -153,17 +186,46 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     await c.submit(confirm: confirm);
     if (!mounted) return;
     if (c.confirmed != null) {
-      ref.invalidate(billListProvider);
-      ref.invalidate(unfilteredBillListProvider);
-      ref.invalidate(myPersonalDebtsProvider);
-      ref.invalidate(debtsSummaryProvider);
-      _navigateToConfirmedBill(c.confirmed!.id);
-    } else if (c.uncertain == null && c.error == null && c.saved != null) {
-      ref.invalidate(billListProvider);
-      ref.invalidate(unfilteredBillListProvider);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã lưu bản nháp')),
+      _invalidateAfterBillMutation(
+        confirmed: true,
+        billId: c.confirmed!.id,
       );
+      _navigateToConfirmedBill(c.confirmed!.id);
+    } else if (c.saved != null) {
+      _invalidateAfterBillMutation(
+        confirmed: false,
+        billId: c.saved!.id,
+      );
+      if (c.uncertain == null && c.error == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Đã lưu bản nháp')),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmDiscardAndPop() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Thoát không lưu?'),
+        content: const Text(
+          'Các thay đổi chưa lưu trên hóa đơn này sẽ bị mất nếu bạn thoát ngay.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Ở lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Thoát'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -208,7 +270,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         children: [
           Text(c.error ?? 'Không tải được dữ liệu'),
           FilledButton(
-            onPressed: () => c.load(widget.draftId),
+            onPressed: () => c.load(c.saved?.id ?? widget.draftId),
             child: const Text('Tải lại bản nháp'),
           ),
         ],
@@ -249,11 +311,16 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         await c.checkStatus();
                         if (!context.mounted) return;
                         if (c.confirmed != null) {
-                          ref.invalidate(billListProvider);
-                          ref.invalidate(unfilteredBillListProvider);
-                          ref.invalidate(myPersonalDebtsProvider);
-                          ref.invalidate(debtsSummaryProvider);
+                          _invalidateAfterBillMutation(
+                            confirmed: true,
+                            billId: c.confirmed!.id,
+                          );
                           _navigateToConfirmedBill(c.confirmed!.id);
+                        } else if (c.uncertain == null && c.saved != null) {
+                          _invalidateAfterBillMutation(
+                            confirmed: false,
+                            billId: c.saved!.id,
+                          );
                         }
                       },
                 child: Text(c.busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
@@ -277,8 +344,25 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         ? 'Hiển thị: ${formatDateVi(c.purchaseDate.trim())}'
         : null;
 
+    final hasMeaningfulUnsaved = c.saved == null
+        ? (c.title.trim().isNotEmpty ||
+            c.merchantName.trim().isNotEmpty ||
+            c.items.isNotEmpty ||
+            c.pendingImagePath != null)
+        : c.hasUnsavedChanges;
+
     return PopScope(
-      canPop: !c.busy,
+      canPop: !c.busy && c.step == 0 && !hasMeaningfulUnsaved,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || c.busy) return;
+        if (c.step > 0) {
+          setState(() => c.step--);
+          return;
+        }
+        if (hasMeaningfulUnsaved) {
+          _confirmDiscardAndPop();
+        }
+      },
       child: BillPage(
         title: widget.draftId == 'new' ? 'Thêm hóa đơn' : 'Sửa bản nháp',
         showBackLabel: c.step == 0,
@@ -299,6 +383,14 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         : () {
                             if (c.step == 0 &&
                                 !(form.currentState?.validate() ?? false)) {
+                              return;
+                            }
+                            if (c.step == 0 &&
+                                c.scope == 'GROUP' &&
+                                (c.groupId == null || c.groupId!.isEmpty)) {
+                              c.error =
+                                  'Vui lòng tạo hoặc chọn nhóm trước khi tiếp tục.';
+                              c.changed();
                               return;
                             }
                             setState(() => c.step++);
@@ -460,16 +552,19 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               ),
                             ),
                           ),
-                          validator: (v) => v != null &&
-                                  RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v) &&
-                                  DateTime.tryParse(v)
-                                          ?.toIso8601String()
-                                          .substring(0, 10) ==
-                                      v
-                              ? null
-                              : 'Ngày không hợp lệ',
+                          validator: (v) {
+                            final trimmed = v?.trim() ?? '';
+                            return RegExp(r'^\d{4}-\d{2}-\d{2}$')
+                                        .hasMatch(trimmed) &&
+                                    DateTime.tryParse(trimmed)
+                                            ?.toIso8601String()
+                                            .substring(0, 10) ==
+                                        trimmed
+                                ? null
+                                : 'Ngày không hợp lệ';
+                          },
                           onChanged: (v) {
-                            c.purchaseDate = v;
+                            c.purchaseDate = v.trim();
                             c.purchaseDateEdited = true;
                             c.changed();
                           },

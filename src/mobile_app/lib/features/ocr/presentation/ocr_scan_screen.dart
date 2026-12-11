@@ -105,20 +105,32 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
             : ref.read(receiptParserProvider);
     final generation = ReceiptImageMemoryStore.generation;
     try {
-      await _releaseSelection();
-      _applied = false;
+      final prevSelection = _selection;
+      final prevPicker = _selectionPicker;
+      final prevPath = _lastPickedPath;
       final path =
           source == null ? 'mock://hd05' : await picker.pickImage(source);
+      if (path == null) {
+        return;
+      }
+      if (!_applied && prevPath != null && prevPath != path) {
+        ReceiptImageMemoryStore.releasePickedBytes(prevPath);
+      }
+      if (prevSelection != null && prevPicker != null) {
+        await prevPicker.discard(prevSelection, keepOriginal: _applied);
+      }
+      _selection = null;
+      _selectionPicker = null;
+      _lastPickedPath = null;
+      _applied = false;
       if (picker is CorrectingReceiptImagePicker) {
         _selectionPicker = picker;
         _selection = picker.lastSelection;
       }
-      if (path != null && source != null) {
+      if (source != null) {
         _lastPickedPath = _selection?.originalPath ?? path;
       }
-      if (!mounted ||
-          path == null ||
-          generation != ReceiptImageMemoryStore.generation) return;
+      if (!mounted || generation != ReceiptImageMemoryStore.generation) return;
       if (source != null && !ref.read(receiptPhotoOcrSupportedProvider)) {
         setState(() => _showPasteBox = true);
         return;
@@ -126,6 +138,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       final raw = await engine.recognizeImage(path);
       if (!mounted || generation != ReceiptImageMemoryStore.generation) return;
       if (!raw.success) {
+        if (raw.errorCode == OcrErrorCode.imageUnreadable) {
+          _lastPickedPath = null;
+        }
         setState(() {
           error = message(raw.errorCode);
           if (raw.errorCode == OcrErrorCode.engineUnavailable &&
@@ -216,11 +231,19 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   Widget build(BuildContext context) {
     ref.watch(receiptImageMemorySessionProvider);
     if (review != null) {
-      return OcrReviewScreen(
-        controller: review!,
-        onCancel: cancel,
-        onRetake: retake,
-        onApply: () => _applied = true,
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            retake();
+          }
+        },
+        child: OcrReviewScreen(
+          controller: review!,
+          onCancel: cancel,
+          onRetake: retake,
+          onApply: () => _applied = true,
+        ),
       );
     }
     final showSampleAction =

@@ -5,7 +5,9 @@ import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/widgets/offline_banner.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
 
@@ -60,6 +62,12 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
       if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
+      if (action == 'ACCEPT') {
+        ref.invalidate(billListProvider);
+        ref.invalidate(unfilteredBillListProvider);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(debtsSummaryProvider);
+      }
       setState(() {
         _busyInvitationId = null;
         _feedbackMessage = action == 'ACCEPT'
@@ -81,6 +89,12 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
       if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
+      if (action == 'ACCEPT') {
+        ref.invalidate(billListProvider);
+        ref.invalidate(unfilteredBillListProvider);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(debtsSummaryProvider);
+      }
       setState(() {
         _busyInvitationId = null;
         _feedbackMessage = formatGroupApiError(
@@ -129,6 +143,12 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
       if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
+      if (action == 'ACCEPT') {
+        ref.invalidate(billListProvider);
+        ref.invalidate(unfilteredBillListProvider);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(debtsSummaryProvider);
+      }
       setState(() {
         _busyInvitationId = null;
         _uncertain = null;
@@ -148,6 +168,12 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
       if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
+      if (action == 'ACCEPT') {
+        ref.invalidate(billListProvider);
+        ref.invalidate(unfilteredBillListProvider);
+        ref.invalidate(myPersonalDebtsProvider);
+        ref.invalidate(debtsSummaryProvider);
+      }
       setState(() {
         _busyInvitationId = null;
         _uncertain = null;
@@ -248,26 +274,25 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
       );
     }
 
-    return RefreshIndicator(
+    return BillPage(
+      title: 'Nhóm của bạn',
       onRefresh: _refreshAll,
-      child: BillPage(
-        title: 'Nhóm của bạn',
-        actions: [
-          if (!canPop)
-            IconButton(
-              key: const Key('groups-go-vault'),
-              tooltip: 'Về kho hóa đơn',
-              onPressed: () => context.go('/bills'),
-              icon: const Icon(Icons.receipt_long_outlined),
-            ),
+      actions: [
+        if (!canPop)
           IconButton(
-            key: const Key('refresh-groups-list'),
-            tooltip: 'Làm mới',
-            onPressed: _refreshAll,
-            icon: const Icon(Icons.refresh_rounded),
+            key: const Key('groups-go-vault'),
+            tooltip: 'Về kho hóa đơn',
+            onPressed: () => context.go('/bills'),
+            icon: const Icon(Icons.receipt_long_outlined),
           ),
-        ],
-        bottom: FilledButton(
+        IconButton(
+          key: const Key('refresh-groups-list'),
+          tooltip: 'Làm mới',
+          onPressed: _refreshAll,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
+      bottom: FilledButton(
           key: const Key('open-create-group'),
           onPressed: () => context.push('/groups/new'),
           child: const Text(
@@ -474,7 +499,6 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             },
           ),
         ],
-      ),
-    );
+      );
   }
 }

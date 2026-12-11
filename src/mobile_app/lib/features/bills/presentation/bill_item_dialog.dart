@@ -205,11 +205,9 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
   int revision = 0;
   bool attempted = false;
 
-  int? get _parsedUnitPrice {
-    final trimmed = price.text.trim();
-    if (!RegExp(r'^\d+$').hasMatch(trimmed)) return null;
-    return int.tryParse(trimmed);
-  }
+  String? _submitError;
+
+  int? get _parsedUnitPrice => parseVndInput(price.text);
 
   bool get _hasInvalidMathInput {
     final pRaw = price.text.trim();
@@ -217,7 +215,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     if (pRaw.isNotEmpty && _parsedUnitPrice == null) return true;
     if (qRaw.isNotEmpty) {
       try {
-        final q = ExactQuantity.parse(qRaw);
+        final q = ExactQuantity.parse(normalizeDecimalInput(qRaw));
         if (_parsedUnitPrice != null) {
           q.lineTotalVnd(_parsedUnitPrice!);
         }
@@ -228,17 +226,23 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     return false;
   }
 
+  List<String> get _effectiveIds {
+    final allowedSet =
+        widget.editor.allowedParticipants.map((p) => p.id).toSet();
+    return ids.where(allowedSet.contains).toList();
+  }
+
   BillItemInput? get value {
     try {
-      final pRaw = price.text.trim();
-      if (!RegExp(r'^\d+$').hasMatch(pRaw)) return null;
+      final parsedPrice = _parsedUnitPrice;
+      if (parsedPrice == null) return null;
       return BillItemInput(
         name: name.text,
         unit: unit.text,
-        unitPriceVnd: int.parse(pRaw),
-        quantity: ExactQuantity.parse(quantity.text.trim()),
+        unitPriceVnd: parsedPrice,
+        quantity: ExactQuantity.parse(normalizeDecimalInput(quantity.text)),
         categoryCode: category,
-        beneficiaryIds: ids,
+        beneficiaryIds: _effectiveIds,
       );
     } catch (_) {
       return null;
@@ -255,7 +259,11 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
       quantity.text = i.quantity.toString();
       unit.text = i.unit;
       category = i.categoryCode;
-      ids = [...i.beneficiaryIds];
+      final allowedSet =
+          widget.editor.allowedParticipants.map((p) => p.id).toSet();
+      ids = allowedSet.isEmpty
+          ? [...i.beneficiaryIds]
+          : i.beneficiaryIds.where(allowedSet.contains).toList();
       manualCategory = true;
     } else if (widget.editor.scope == 'PERSONAL') {
       ids = [widget.editor.ownerId];
@@ -327,11 +335,16 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     final item = value;
     final parsedPrice = _parsedUnitPrice;
     final allowed = widget.editor.allowedParticipants;
+    final allowedSet = allowed.map((p) => p.id).toSet();
+    final effectiveIds = ids.where(allowedSet.contains).toList();
     final allSelected =
-        allowed.isNotEmpty && allowed.every((p) => ids.contains(p.id));
-    final shares = item == null || ids.isEmpty
+        allowed.isNotEmpty && allowed.every((p) => effectiveIds.contains(p.id));
+    final shares = item == null || effectiveIds.isEmpty
         ? <String, int>{}
-        : splitAmountVnd(lineTotalVnd: item.lineTotalVnd, beneficiaryIds: ids);
+        : splitAmountVnd(
+            lineTotalVnd: item.lineTotalVnd,
+            beneficiaryIds: effectiveIds,
+          );
 
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -380,6 +393,8 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                         category = ItemCategory.uncategorized;
                       }
                     }
+                    if (v.trim().isEmpty) attempted = true;
+                    _submitError = null;
                     setState(() {});
                   },
                 ),
@@ -388,15 +403,16 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                 child: TextField(
                   key: const Key('item-price'),
                   controller: price,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(signed: true),
+                  keyboardType: TextInputType.number,
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Đơn giá (đ)',
                     helperText: parsedPrice != null
                         ? 'Hiển thị: ${formatVnd(parsedPrice)}'
                         : null,
                   ),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(() {
+                    _submitError = null;
+                  }),
                 ),
               ),
               Row(
@@ -411,7 +427,9 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                         ),
                         decoration:
                             exmaEmbeddedDecoration(labelText: 'Số lượng'),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(() {
+                          _submitError = null;
+                        }),
                       ),
                     ),
                   ),
@@ -422,7 +440,10 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                         key: const Key('item-unit'),
                         controller: unit,
                         decoration: exmaEmbeddedDecoration(labelText: 'Đơn vị'),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (v) => setState(() {
+                          if (v.trim().isEmpty) attempted = true;
+                          _submitError = null;
+                        }),
                       ),
                     ),
                   ),
@@ -547,10 +568,17 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                 ),
               if (suggestionMessage != null) Text(suggestionMessage!),
               if (suggestion != null) ...[
+                if (suggestion!.beneficiaryIds.any(allowedSet.contains))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 2),
+                    child: Text(
+                      'Gợi ý: ${suggestion!.beneficiaryIds.where(allowedSet.contains).map(widget.editor.nameOf).join(', ')}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 Text(suggestion!.reasonText),
                 TextButton(
                   onPressed: () {
-                    final allowedSet = allowed.map((p) => p.id).toSet();
                     setState(
                       () => ids = suggestion!.beneficiaryIds
                           .where(allowedSet.contains)
@@ -561,6 +589,14 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   child: const Text('Dùng gợi ý'),
                 ),
               ],
+              if (_submitError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _submitError!,
+                    style: const TextStyle(color: ExmaColors.dangerInk),
+                  ),
+                ),
             ],
           ),
         ),
@@ -575,8 +611,15 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
           onPressed: item == null
               ? null
               : () {
-                  widget.editor.putItem(item, index: widget.index);
-                  Navigator.pop(context);
+                  try {
+                    widget.editor.putItem(item, index: widget.index);
+                    Navigator.pop(context);
+                  } catch (e) {
+                    setState(() {
+                      _submitError =
+                          'Không thể lưu món với danh sách người hưởng hiện tại. Vui lòng thử lại.';
+                    });
+                  }
                 },
           child: const Text('Lưu món'),
         ),

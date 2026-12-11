@@ -475,13 +475,17 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
   }
 
   Future<void> _pickFilterDate(TextEditingController target) async {
-    final parsed = DateTime.tryParse(target.text.trim());
-    final now = DateTime.now();
+    final minDate = DateTime(2000);
+    final maxDate = DateTime(2100, 12, 31);
+    final rawInitial = DateTime.tryParse(target.text.trim()) ?? DateTime.now();
+    final initialDate = rawInitial.isBefore(minDate)
+        ? minDate
+        : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
     final picked = await showDatePicker(
       context: context,
-      initialDate: parsed ?? now,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
+      initialDate: initialDate,
+      firstDate: minDate,
+      lastDate: maxDate,
     );
     if (picked == null || !mounted) return;
     final yyyy = picked.year.toString().padLeft(4, '0');
@@ -495,9 +499,11 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isGuest = ref.watch(billSessionProvider).isGuest;
     final groups = ref.watch(billGroupsProvider);
     final participants = ref.watch(billParticipantsProvider);
-    final safeGroup = groups.any((g) => g.id == group) ? group : null;
+    final safeGroup =
+        !isGuest && groups.any((g) => g.id == group) ? group : null;
     final safePerson = participants.any((p) => p.id == person) ? person : null;
 
     return AlertDialog(
@@ -527,6 +533,7 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
               ExmaFieldCard(
                 child: TextField(
                   controller: from,
+                  onChanged: (_) => setState(() => error = null),
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Từ ngày',
                     hintText: '2026-11-01',
@@ -549,6 +556,7 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
               ExmaFieldCard(
                 child: TextField(
                   controller: to,
+                  onChanged: (_) => setState(() => error = null),
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Đến ngày',
                     hintText: '2026-11-30',
@@ -568,36 +576,37 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                   ),
                 ),
               ),
-              ExmaFieldCard(
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey('filter-group-${groups.length}-$safeGroup'),
-                  initialValue: safeGroup,
-                  isExpanded: true,
-                  decoration: exmaEmbeddedDecoration(labelText: 'Nhóm'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Tất cả nhóm'),
-                    ),
-                    for (final g in groups)
-                      DropdownMenuItem(
-                        value: g.id,
-                        child: Text(
-                          g.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+              if (!isGuest)
+                ExmaFieldCard(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('filter-group-${groups.length}-$safeGroup'),
+                    initialValue: safeGroup ?? '',
+                    isExpanded: true,
+                    decoration: exmaEmbeddedDecoration(labelText: 'Nhóm'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('Tất cả nhóm'),
                       ),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => group = v == '' ? null : v),
+                      for (final g in groups)
+                        DropdownMenuItem(
+                          value: g.id,
+                          child: Text(
+                            g.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => group = v == '' ? null : v),
+                  ),
                 ),
-              ),
               ExmaFieldCard(
                 child: DropdownButtonFormField<String>(
                   key: ValueKey(
                     'filter-person-${participants.length}-$safePerson',
                   ),
-                  initialValue: safePerson,
+                  initialValue: safePerson ?? '',
                   isExpanded: true,
                   decoration: exmaEmbeddedDecoration(labelText: 'Người hưởng'),
                   items: [
@@ -618,33 +627,35 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                       setState(() => person = v == '' ? null : v),
                 ),
               ),
-              ExmaFieldCard(
-                child: DropdownButtonFormField<String>(
-                  initialValue: payment,
-                  isExpanded: true,
-                  decoration: exmaEmbeddedDecoration(labelText: 'Thanh toán'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: '',
-                      child: Text('Tất cả trạng thái'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'UNPAID',
-                      child: Text('Chưa thanh toán'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'IN_PROGRESS',
-                      child: Text('Đang thanh toán'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'PAID',
-                      child: Text('Đã thanh toán'),
-                    ),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => payment = v == '' ? null : v),
+              if (!isGuest)
+                ExmaFieldCard(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('filter-payment-$payment'),
+                    initialValue: payment ?? '',
+                    isExpanded: true,
+                    decoration: exmaEmbeddedDecoration(labelText: 'Thanh toán'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: '',
+                        child: Text('Tất cả trạng thái'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'UNPAID',
+                        child: Text('Chưa thanh toán'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'IN_PROGRESS',
+                        child: Text('Đang thanh toán'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'PAID',
+                        child: Text('Đã thanh toán'),
+                      ),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => payment = v == '' ? null : v),
+                  ),
                 ),
-              ),
               if (error != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -667,25 +678,27 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
         ),
         FilledButton(
           onPressed: () {
+            final fromText = from.text.trim();
+            final toText = to.text.trim();
             bool valid(String s) =>
                 s.isEmpty ||
                 (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s) &&
                     DateTime.tryParse(s)?.toIso8601String().substring(0, 10) ==
                         s);
-            if (!valid(from.text) ||
-                !valid(to.text) ||
-                (from.text.isNotEmpty &&
-                    to.text.isNotEmpty &&
-                    from.text.compareTo(to.text) > 0)) {
+            if (!valid(fromText) ||
+                !valid(toText) ||
+                (fromText.isNotEmpty &&
+                    toText.isNotEmpty &&
+                    fromText.compareTo(toText) > 0)) {
               setState(() => error = 'Kiểm tra khoảng ngày');
               return;
             }
             ref.read(billFilterProvider.notifier).state = BillFilter(
-              fromDate: from.text.isEmpty ? null : from.text,
-              toDate: to.text.isEmpty ? null : to.text,
-              groupId: group,
-              participantId: person,
-              paymentStatus: payment,
+              fromDate: fromText.isEmpty ? null : fromText,
+              toDate: toText.isEmpty ? null : toText,
+              groupId: isGuest ? null : safeGroup,
+              participantId: safePerson,
+              paymentStatus: isGuest ? null : payment,
               limit: 100,
             );
             Navigator.pop(context);

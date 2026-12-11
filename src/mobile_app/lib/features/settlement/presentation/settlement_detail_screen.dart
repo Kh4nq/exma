@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/settlement_providers.dart';
@@ -22,7 +23,11 @@ class SettlementDetailScreen extends ConsumerWidget {
       };
 
   void _backToDebts(BuildContext context) {
-    if (context.canPop()) {
+    final matches =
+        GoRouter.of(context).routerDelegate.currentConfiguration.matches;
+    final prevLoc =
+        matches.length >= 2 ? matches[matches.length - 2].matchedLocation : null;
+    if (prevLoc == '/debts' && context.canPop()) {
       context.pop();
     } else {
       context.go('/debts');
@@ -31,6 +36,7 @@ class SettlementDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(billSessionProvider);
     final batchAsync = ref.watch(settlementBatchProvider(batchId));
 
     return batchAsync.when(
@@ -71,6 +77,12 @@ class SettlementDetailScreen extends ConsumerWidget {
           title: batch.scope == 'GROUP'
               ? 'Thanh toán nhóm'
               : 'Thanh toán trực tiếp',
+          onRefresh: () async {
+            ref.invalidate(settlementBatchProvider(batchId));
+            try {
+              await ref.read(settlementBatchProvider(batchId).future);
+            } catch (_) {}
+          },
           actions: [
             IconButton(
               key: const Key('batch-detail-go-bills-action'),
@@ -144,48 +156,56 @@ class SettlementDetailScreen extends ConsumerWidget {
               ),
             const SizedBox(height: 8),
             for (final tr in batch.transfers)
-              Card(
-                key: Key('batch-transfer-${tr.id}'),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.all(16),
-                  onTap: () => context.push('/transfers/${tr.id}'),
-                  leading: ExmaBadgeIcon(
-                    tr.status == 'CONFIRMED'
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.payments_outlined,
-                    backgroundColor: tr.status == 'DISPUTED'
-                        ? ExmaColors.dangerBg
-                        : ExmaColors.pastel,
-                    iconColor: tr.status == 'DISPUTED'
-                        ? ExmaColors.dangerInk
-                        : ExmaColors.olive,
-                  ),
-                  title: Text(
-                    'Khoản ${tr.fromDisplayName} trả ${tr.toDisplayName}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(_transferStatusLabel(tr.status)),
-                  trailing: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 132),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '${formatVnd(tr.amountVnd)} ›',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: tr.status == 'DISPUTED'
-                              ? ExmaColors.dangerInk
-                              : ExmaColors.olive,
+              Builder(builder: (context) {
+                final canOpenTransfer = session.userId == tr.fromUserId ||
+                    session.userId == tr.toUserId;
+                return Card(
+                  key: Key('batch-transfer-${tr.id}'),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    onTap: canOpenTransfer
+                        ? () => context.push('/transfers/${tr.id}')
+                        : null,
+                    leading: ExmaBadgeIcon(
+                      tr.status == 'CONFIRMED'
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.payments_outlined,
+                      backgroundColor: tr.status == 'DISPUTED'
+                          ? ExmaColors.dangerBg
+                          : ExmaColors.pastel,
+                      iconColor: tr.status == 'DISPUTED'
+                          ? ExmaColors.dangerInk
+                          : ExmaColors.olive,
+                    ),
+                    title: Text(
+                      'Khoản ${tr.fromDisplayName} trả ${tr.toDisplayName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(_transferStatusLabel(tr.status)),
+                    trailing: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 132),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          canOpenTransfer
+                              ? '${formatVnd(tr.amountVnd)} ›'
+                              : formatVnd(tr.amountVnd),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: tr.status == 'DISPUTED'
+                                ? ExmaColors.dangerInk
+                                : ExmaColors.olive,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
           ],
         );
       },

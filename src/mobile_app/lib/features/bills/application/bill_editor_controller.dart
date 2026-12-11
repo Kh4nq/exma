@@ -75,6 +75,7 @@ class BillEditorController extends ChangeNotifier {
   bool busy = false, loading = false, disposed = false, loadFailed = false;
   bool hasVersionConflict = false;
   bool _hasPendingClaimSubmissions = false;
+  bool _ocrAssignedPersonal = false;
   String? error;
   NetworkUncertainException? uncertain;
   String? saveKey, confirmKey;
@@ -334,6 +335,13 @@ class BillEditorController extends ChangeNotifier {
         value != 'PERSONAL' &&
         _stashedSharedBeneficiaries != null &&
         _stashedSharedBeneficiaries!.length == items.length;
+    final clearAutoPersonalOcr = previousScope == 'PERSONAL' &&
+        value != 'PERSONAL' &&
+        !canRestoreStashed &&
+        _ocrAssignedPersonal;
+    if (value != 'PERSONAL') {
+      _ocrAssignedPersonal = false;
+    }
 
     items = [
       for (var idx = 0; idx < items.length; idx++)
@@ -348,7 +356,12 @@ class BillEditorController extends ChangeNotifier {
                   ? _stashedSharedBeneficiaries![idx]
                       .where(allowed.contains)
                       .toList()
-                  : items[idx].beneficiaryIds.where(allowed.contains).toList()),
+                  : clearAutoPersonalOcr
+                      ? const []
+                      : items[idx]
+                          .beneficiaryIds
+                          .where(allowed.contains)
+                          .toList()),
         ),
     ];
     changed();
@@ -382,6 +395,9 @@ class BillEditorController extends ChangeNotifier {
   bool appendOcrItems(List<BillItemInput> incoming) {
     if (disposed || locked || incoming.isEmpty) return false;
     _stashedSharedBeneficiaries = null;
+    if (scope == 'PERSONAL') {
+      _ocrAssignedPersonal = true;
+    }
     final appended = incoming
         .map((i) => _withIds(i, scope == 'PERSONAL' ? [ownerId] : const []))
         .toList();
@@ -456,8 +472,14 @@ class BillEditorController extends ChangeNotifier {
         imageError =
             'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
       } else {
+        ReceiptImageMemoryStore.attachToBill(
+          session.scopeNamespace,
+          billId,
+          path,
+        );
         attachedImagePath = path;
         pendingImagePath = null;
+        imageError = null;
       }
     }
   }
@@ -496,6 +518,7 @@ class BillEditorController extends ChangeNotifier {
     notifyListeners();
     try {
       final result = await repository.getBillDetail(id);
+      if (disposed) return;
       if (result.isFromStaleCache) {
         throw StateError('Cần kết nối để sửa hóa đơn');
       }
@@ -512,6 +535,7 @@ class BillEditorController extends ChangeNotifier {
       groupId = b.groupId;
       _preferredGroupId = b.groupId;
       _stashedSharedBeneficiaries = null;
+      _ocrAssignedPersonal = false;
       if (kIsWeb) {
         attachedImagePath = ReceiptImageMemoryStore.getBillImagePath(
           session.scopeNamespace,
@@ -520,16 +544,24 @@ class BillEditorController extends ChangeNotifier {
         imageError = null;
       } else if (imageStore != null) {
         try {
-          attachedImagePath = await imageStore!.getImagePath(
+          final loadedPath = await imageStore!.getImagePath(
                   scopeNamespace: session.scopeNamespace, billId: b.id) ??
               ReceiptImageMemoryStore.getBillImagePath(
                 session.scopeNamespace,
                 b.id,
               );
+          if (disposed) return;
+          attachedImagePath = loadedPath;
           imageError = null;
         } catch (e) {
+          if (disposed) return;
           if (!_isUnsupportedPlatformStorageError(e)) {
             imageError = 'Chưa tải được ảnh hóa đơn cục bộ.';
+          } else {
+            attachedImagePath = ReceiptImageMemoryStore.getBillImagePath(
+              session.scopeNamespace,
+              b.id,
+            );
           }
         }
       }
@@ -553,12 +585,16 @@ class BillEditorController extends ChangeNotifier {
                   i.allocations.map((a) => a.beneficiaryId).toList()))
           .toList();
       await refreshClaimState();
+      if (disposed) return;
     } catch (e) {
+      if (disposed) return;
       loadFailed = true;
       error = 'Không mở được bản nháp. Kiểm tra kết nối hoặc quyền chỉnh sửa.';
     } finally {
-      loading = false;
-      notifyListeners();
+      if (!disposed) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -645,6 +681,8 @@ class BillEditorController extends ChangeNotifier {
     }
     busy = true;
     error = null;
+    confirmKey = null;
+    _confirmVersion = null;
     notifyListeners();
     try {
       _saveSnapshot = CreateBillInput.fromJson(
@@ -654,7 +692,9 @@ class BillEditorController extends ChangeNotifier {
       saved = await _sendSave();
       saveKey = null;
       _saveSnapshot = null;
+      _ocrAssignedPersonal = false;
       await _persistPendingImage();
+      await refreshClaimState();
       if (confirm) {
         _validateSavedTotals();
         confirmKey = const Uuid().v4();
@@ -692,6 +732,11 @@ class BillEditorController extends ChangeNotifier {
   void dismissUncertain() {
     uncertain = null;
     error = null;
+    saveKey = null;
+    confirmKey = null;
+    _saveSnapshot = null;
+    _saveVersion = null;
+    _confirmVersion = null;
     notifyListeners();
   }
 

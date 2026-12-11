@@ -34,6 +34,15 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
     _selectedUnit = widget.initialUnit;
   }
 
+  @override
+  void didUpdateWidget(covariant PriceHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.normalizedName != widget.normalizedName ||
+        oldWidget.initialUnit != widget.initialUnit) {
+      _selectedUnit = widget.initialUnit;
+    }
+  }
+
   List<Widget>? _vaultShortcutAction(BuildContext context, SessionState session) {
     if (canPopRoute(context)) return null;
     final homeRoute = searchStatsHomeRoute(session);
@@ -117,9 +126,15 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
       data: (env) {
         final dto = env.data;
         final allGroups = dto.unitGroups;
-        final visibleGroups = _selectedUnit == null
+        final selectedNorm = _selectedUnit?.trim().toLowerCase();
+        final visibleGroups = selectedNorm == null
             ? allGroups
-            : allGroups.where((g) => (g.unit ?? '') == _selectedUnit).toList();
+            : allGroups
+                .where(
+                  (g) => (g.unit ?? '').trim().toLowerCase() == selectedNorm,
+                )
+                .toList();
+        final singleUnit = allGroups.firstOrNull?.unit?.trim();
 
         return BillPage(
           title: dto.displayName.isNotEmpty
@@ -146,7 +161,7 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
             Text(
               allGroups.length > 1
                   ? 'Lịch sử giá · Tách riêng ${allGroups.length} đơn vị tính'
-                  : 'Lịch sử giá · ${allGroups.firstOrNull?.unit != null ? 'Đơn vị ${allGroups.first.unit}' : 'Theo lần mua'}',
+                  : 'Lịch sử giá · ${singleUnit != null && singleUnit.isNotEmpty ? 'Đơn vị $singleUnit' : 'Theo lần mua'}',
             ),
             if (allGroups.length > 1) ...[
               const SizedBox(height: 10),
@@ -163,8 +178,12 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
                   for (final g in allGroups)
                     ChoiceChip(
                       key: Key('unit-chip-${g.unit ?? 'none'}'),
-                      label: Text('Đơn vị ${g.unit ?? 'khác'}'),
-                      selected: _selectedUnit == (g.unit ?? ''),
+                      label: Text(
+                        g.unit != null && g.unit!.trim().isNotEmpty
+                            ? 'Đơn vị ${g.unit!.trim()}'
+                            : 'Đơn vị khác',
+                      ),
+                      selected: selectedNorm == (g.unit ?? '').trim().toLowerCase(),
                       onSelected: (_) =>
                           setState(() => _selectedUnit = g.unit ?? ''),
                     ),

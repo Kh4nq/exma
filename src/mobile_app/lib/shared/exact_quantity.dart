@@ -25,5 +25,12 @@ class ExactQuantity {
   }
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is ExactQuantity && _scaled == other._scaled;
+
+  @override
+  int get hashCode => _scaled.hashCode;
+
+  @override
   String toString() => value;
 }
