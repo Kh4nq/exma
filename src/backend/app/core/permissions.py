@@ -13,6 +13,9 @@ from app.models import (
     ObligationLedger,
 )
 
+# DRAFT group bills stay readable by members while claims are open or after they are closed.
+_MEMBER_VISIBLE_DRAFT_CLAIM_STATUSES = ("COLLECTING", "CLOSED")
+
 
 def can_view_bill(db: Session, bill: Bill, user_id: str) -> bool:
     """Evaluate HD03 §2 unified read visibility for a single Bill ORM instance.
@@ -21,7 +24,9 @@ def can_view_bill(db: Session, bill: Bill, user_id: str) -> bool:
       1. owner_id (or payer_id) sees bill in all statuses (DRAFT, TRASHED, CONFIRMED, CANCELLED).
       2. TRASHED is hidden from all non-owners.
       3. DRAFT is visible to non-owners ONLY when scope == 'GROUP',
-         claim_status == 'COLLECTING', and user_id is a current GroupMember.
+         claim_status in ('COLLECTING', 'CLOSED'), and user_id is a current GroupMember
+         (CLOSED keeps the draft readable so members can open CLAIM_APPROVED /
+         CLAIM_REJECTED notifications after the owner closes the claim request).
       4. CONFIRMED / CANCELLED is visible to current GroupMember, any ItemAllocation
          beneficiary, or any ObligationLedger debtor/creditor on the bill.
     """
@@ -32,7 +37,11 @@ def can_view_bill(db: Session, bill: Bill, user_id: str) -> bool:
         return False
 
     if bill.status == "DRAFT":
-        if bill.scope != "GROUP" or bill.claim_status != "COLLECTING" or not bill.group_id:
+        if (
+            bill.scope != "GROUP"
+            or bill.claim_status not in _MEMBER_VISIBLE_DRAFT_CLAIM_STATUSES
+            or not bill.group_id
+        ):
             return False
         is_member = db.scalar(
             select(GroupMember.id)
@@ -152,7 +161,7 @@ def visible_bills_clause(user_id: str, *, confirmed_only: bool = False):
         and_(
             Bill.status == "DRAFT",
             Bill.scope == "GROUP",
-            Bill.claim_status == "COLLECTING",
+            Bill.claim_status.in_(_MEMBER_VISIBLE_DRAFT_CLAIM_STATUSES),
             is_group_member,
         ),
         and_(

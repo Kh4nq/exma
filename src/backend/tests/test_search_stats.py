@@ -308,3 +308,18 @@ def test_search_merchant_category_and_price_filters(
     )
     assert len(res["items"]) == 1
     assert res["items"][0]["name"] == "Sữa tươi"
+
+    # Punctuation-only query must return 0 items instead of matching everything
+    punct_res = assert_ok_envelope(
+        client.get("/api/v1/items/search?q=!!!---", headers=auth_headers(an_tok)),
+        200,
+    )
+    assert punct_res["items"] == []
+    assert punct_res["pagination"]["total"] == 0
+
+    stats = assert_ok_envelope(
+        client.get("/api/v1/stats/monthly?month=2026-11", headers=auth_headers(an_tok)),
+        200,
+    )
+    by_cat = {c["category_code"]: c["display_name"] for c in stats["by_category"]}
+    assert by_cat.get("GROCERIES") == "Đi chợ"
