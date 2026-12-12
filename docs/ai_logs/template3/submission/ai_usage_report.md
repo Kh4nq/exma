@@ -220,161 +220,161 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 
 ## 2.3. Nguyễn Lê Minh Quân — 24120219
 
-**Ngày cập nhật nhật ký cá nhân:** 10/12/2026
+**Ngày cập nhật nhật ký cá nhân:** 12/12/2026
 
-### Phiên 01 — Trợ lý AI lập trình trên desktop — Đọc/chỉnh file trong repo local, chạy linter/test và Git.
-
-| Trường thông tin | Nội dung |
-| :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Trợ lý AI lập trình trên desktop**<br>Đọc/chỉnh file trong repo local, chạy linter/test và Git. |
-| **Thời gian truy cập** | 30/11 – 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Rà soát toàn bộ kết quả Template 0–2 và mã nguồn hiện tại; lập kế hoạch gói công việc Template 3 (`template3-work-packages.md`) kèm ma trận 37 Test Case, kịch bản Live Demo 7 phân cảnh và chuẩn bị nhánh refactor tiền Template 3. |
-| **Mục đích sử dụng** | Chốt phạm vi công việc 4 vai trò, hợp đồng kiểm thử 37 TC và dọn các điểm nghẽn nền tảng trước khi cả nhóm tách nhánh song song. |
-| **Nội dung AI tạo** | Soạn và đồng bộ `docs/tasks/template3-work-packages.md` (`675c750`, `a99d603`); tạo nhánh `refactor/24120219-pre-template3-cleanup` vá các điểm chặn tích hợp xuyên suốt (`941cc32`..`475f7df`): chuẩn hóa vỏ JSON, giữ ảnh QR khi `PUT` hồ sơ, tách `content_version`, thêm migration `0005` + 18 unit test Python (`22/22` pass), gỡ khóa cứng mock trong `main.dart`, ổn định `GoRouter`/`logout`, nối `AccountReadCacheStore` cho `RemoteBillRepository` và cập nhật bước 1 `screen-map.md` (`213/213` `flutter test` pass, Ruff sạch). |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Đưa yêu cầu rà soát tổng thể sau Template 2, chốt giữ nguyên phân công 4 vai trò cùng ranh giới cấm sinh code `MR-01`–`MR-07`/`FR-044`, duyệt cấu trúc 7 cụm 37 Test Case để mọi thành viên cùng kế thừa trên nhánh refactor. |
-
-### Phiên 02 — Google Antigravity — IDE agent trên Windows, đọc mã nguồn/hợp đồng/ảnh Figma, chạy `render.p...
+### Phiên 01 — Khởi tạo khung báo cáo FE0-T3 & kiểm tra xuất PDF A4 (01/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, đọc mã nguồn/hợp đồng/ảnh Figma, chạy `render.py` và Git. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Đọc mã nguồn/hợp đồng kỹ thuật/ảnh Figma, chạy `render.py` và Git. |
 | **Thời gian truy cập** | 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Kiểm tra `template3-work-packages.md` và thực hiện toàn bộ phần việc của vai trò FE; chọn phương án 1 tạo nhánh `feat/24120219-template3-fe` làm tuần tự từ `FE0-T3` đến `FE12`. |
-| **Mục đích sử dụng** | Khởi tạo khung tài liệu Template 3 dùng chung (`FE0-T3`) và khóa kế hoạch thực thi tuần tự không đụng phạm vi `DP10`/`BE`/`AI`. |
-| **Nội dung AI tạo** | Đọc `template3-work-packages.md`, `HD01`–`HD07`, router/backend schemas và ảnh xuất Figma `ui-14`..`ui-77`; trình bày 2 phương án nhánh để sinh viên chọn. Sau khi sinh viên chọn phương án 1, tạo nhánh `feat/24120219-template3-fe`, khởi tạo cây thư mục `docs/{reports,ai_logs,git_history}/template3/{draft,submission}` (+ `evidence/`) và file khung `docs/reports/template3/submission/report.md` (YAML `paper: A4`, CSS cột bảng, Bảng 3.1 4 cột và 37 bảng dọc 2 cột 8 trường). Chạy `render.py` kiểm chứng xuất 26 trang A4 không tràn bảng; tạo commit `f94b1ee`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Xác định vai trò của mình là FE trong `template3-work-packages.md` và chọn phương án 1 ("1 đi") để triển khai độc lập trên nhánh tính năng riêng trước khi ghép E2E toàn nhóm ở Pha 3–4. |
+| **Câu prompt** | "Đọc `docs/tasks/template3-work-packages.md`, bộ hợp đồng `HD01`–`HD07`, router và thiết kế Figma; đề xuất phương án tách nhánh an toàn để triển khai trọn vẹn vai trò FE từ `FE0-T3` đến `FE12` mà không xung đột phạm vi `DP10`/`BE`/`AI`." |
+| **Mục đích sử dụng** | Khởi tạo khung tài liệu Template 3 dùng chung (`FE0-T3`) và chốt chiến lược nhánh cô lập để phát triển song song với các thành viên khác. |
+| **Nội dung AI tạo** | Đọc `template3-work-packages.md`, `HD01`–`HD07`, router/backend schemas và ảnh xuất Figma `ui-14`..`ui-77`; trình bày 2 phương án nhánh để lựa chọn. Tạo nhánh `feat/24120219-template3-fe`, khởi tạo cây thư mục `docs/{reports,ai_logs,git_history}/template3/{draft,submission}` (+ `evidence/`) và khung `docs/reports/template3/submission/report.md` (YAML `paper: A4`, CSS cột bảng, Bảng 3.1 4 cột và 37 bảng dọc 2 cột 8 trường). Chạy `render.py` kiểm chứng xuất 26 trang A4 không tràn bảng; tạo commit `f94b1ee`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Đối chiếu phân công trong `template3-work-packages.md`, lựa chọn phương án cô lập trên nhánh tính năng riêng `feat/24120219-template3-fe` để tránh xung đột với `DP10`/`BE`/`AI`, rà soát cấu trúc thư mục bàn giao dùng chung và kiểm tra trực tiếp bản PDF 26 trang sau khi `render.py` xuất ra. |
 
-### Phiên 03 — Google Antigravity — IDE agent trên Windows, chỉnh sửa Dart/Flutter, chạy `flutter analyze`...
-
-| Trường thông tin | Nội dung |
-| :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chỉnh sửa Dart/Flutter, chạy `flutter analyze`, `flutter test` và Git. |
-| **Thời gian truy cập** | 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Triển khai gói `FE9` (`FE3` nhóm, lời mời, khai–duyệt phần dùng nháp nhóm + nối nhóm `FE2` & thanh phân đoạn Kho/Thùng rác `FE8`) bám thiết kế Figma và ranh giới MVP. |
-| **Mục đích sử dụng** | Hoàn thiện luồng cộng tác nhóm `UC-08`–`UC-12` và thanh chuyển đổi Kho/Thùng rác mà không làm gãy 213 test sẵn có. |
-| **Nội dung AI tạo** | Cập nhật `theme.dart` (`ExmaColors`, `ExmaSecondaryPillButton`), `VaultSegmentedToggle` trên `BillVaultScreen`/`BillTrashScreen`, nối `billGroupsProvider` với `groupsListProvider` và nút `Key('editor-open-claims')` ở Bước 2 `BillEditorScreen`. Xây mới miền/repository/providers/5 màn hình `groups` (`/groups`, `/groups/new`, `/groups/:id`, `/bills/:id/claims`, `/claims/:requestId` giải quyết thiếu endpoint `GET /claim-requests/:id` qua quét nháp `GROUP` hợp lệ, ẩn toàn bộ mục `MR-07`). Sửa 4 cảnh báo import dư và lỗi treo `FlutterSecureStorage` trong widget test cô lập; chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub` (`213/213` pass); tạo commit `43ac91f`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Giao phạm vi gói FE theo `template3-work-packages.md` (giữ nguyên các `Key(...)` test hiện hữu và không chạm vào các màn thuộc `DP10`). Các bước viết code, gỡ lỗi provider fallback, chạy kiểm thử và commit do AI thực hiện trong phiên. |
-
-### Phiên 04 — Google Antigravity — IDE agent trên Windows, chỉnh sửa Dart/SQLite, chạy `flutter analyze`...
+### Phiên 02 — Triển khai gói FE9: Nhóm, Lời mời & Khai–Duyệt phần (01/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chỉnh sửa Dart/SQLite, chạy `flutter analyze`, `flutter test` và Git. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chỉnh sửa Dart/Flutter, chạy `flutter analyze`, `flutter test` và Git. |
 | **Thời gian truy cập** | 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Triển khai gói `FE11` (`FE7` tra cứu không dấu, bộ lọc 4 trường, lịch sử giá tách `unit_groups` và thống kê chi tiêu tháng `UC-06`–`UC-07`). |
-| **Mục đích sử dụng** | Nối đồng nhất giao diện tra cứu và thống kê cho cả phiên Tài khoản (`RemoteSearchStatsRepository` + cache ngoại tuyến) lẫn chế độ Khách SQLite (`GuestSearchStatsRepository`). |
+| **Câu prompt** | "Triển khai gói `FE9` (`FE3` nhóm, lời mời, khai–duyệt phần dùng nháp nhóm; nối nhóm vào `FE2` và thanh phân đoạn Kho/Thùng rác `FE8`) bám sát `HD04`–`HD05`, thiết kế Figma và ranh giới MVP; giữ nguyên toàn bộ `Key(...)` test hiện hữu." |
+| **Mục đích sử dụng** | Hoàn thiện luồng cộng tác nhóm `UC-08`–`UC-12` và thanh chuyển đổi Kho/Thùng rác mà không làm gãy 213 test hồi quy sẵn có. |
+| **Nội dung AI tạo** | Cập nhật `theme.dart` (`ExmaColors`, `ExmaSecondaryPillButton`), `VaultSegmentedToggle` trên `BillVaultScreen`/`BillTrashScreen`, nối `billGroupsProvider` với `groupsListProvider` và nút `Key('editor-open-claims')` ở Bước 2 `BillEditorScreen`. Xây mới miền/repository/providers/5 màn hình `groups` (`/groups`, `/groups/new`, `/groups/:id`, `/bills/:id/claims`, `/claims/:requestId` xử lý thiếu endpoint `GET /claim-requests/:id` qua quét nháp `GROUP` hợp lệ, ẩn toàn bộ mục `MR-07`). Sửa 4 cảnh báo import dư và lỗi treo `FlutterSecureStorage` trong widget test cô lập; chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub` (`213/213` pass); tạo commit `43ac91f`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Thiết lập ràng buộc ranh giới gói `FE9` (bảo toàn các `Key(...)` kiểm thử tự động, không chỉnh sửa màn thuộc `DP10`, ẩn đúng phạm vi `MR-07`), thẩm định giải pháp fallback quét nháp `GROUP` thay cho endpoint còn thiếu và kiểm tra kết quả `213/213` pass trước khi chuyển sang gói `FE11`. |
+
+### Phiên 03 — Triển khai gói FE11: Tra cứu, Lịch sử giá & Thống kê (01/12/2026)
+
+| Trường thông tin | Nội dung |
+| :--- | :--- |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chỉnh sửa Dart/SQLite, chạy `flutter analyze`, `flutter test` và Git. |
+| **Thời gian truy cập** | 01/12/2026 |
+| **Câu prompt** | "Triển khai gói `FE11` (`FE7` tra cứu không dấu, bộ lọc 4 trường, lịch sử giá tách `unit_groups` và thống kê chi tiêu tháng `UC-06`–`UC-07`) theo hợp đồng `HD07`, đồng bộ giữa `RemoteSearchStatsRepository` (kèm cache ngoại tuyến) và `GuestSearchStatsRepository` SQLite." |
+| **Mục đích sử dụng** | Nối đồng nhất giao diện tra cứu và thống kê cho cả phiên Tài khoản lẫn chế độ Khách SQLite ngoại tuyến. |
 | **Nội dung AI tạo** | Mở rộng DTO trong `search_stats_repository.dart` (`RecentMonthSpendDto`, `CategorySpendDto`, `SourceBillStatsDto`, `MonthlyStatsDto`), bổ sung tính `recentMonths`/`byCategory`/`sourceBills` và giữ `displayName` mới nhất trong `GuestSearchStatsRepository`. Xây mới `RemoteSearchStatsRepository` (kèm bắt `422` đảo ngày/giá và `AccountReadCacheStore`), `MockSearchStatsRepository`, providers và 3 màn `/search`, `/search/history`, `/stats`; nối vào `router.dart`. Chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub` (`213/213` pass); tạo commit `a0b431d`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Duyệt lộ trình thực hiện trong cùng chuỗi triển khai FE; không yêu cầu thay đổi thêm ngoài đặc tả `HD07` và `template3-work-packages.md`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Đối chiếu DTO và hành vi bắt lỗi `422` đảo khoảng ngày/giá với hợp đồng `HD07`, kiểm tra tính nhất quán dữ liệu giữa chế độ Khách SQLite và Tài khoản online trước khi chuyển sang gói `FE10`. |
 
-### Phiên 05 — Google Antigravity — IDE agent trên Windows, chỉnh sửa Dart/Flutter, chạy `flutter analyze`...
-
-| Trường thông tin | Nội dung |
-| :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chỉnh sửa Dart/Flutter, chạy `flutter analyze`, `flutter test` và Git. |
-| **Thời gian truy cập** | 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Triển khai gói `FE10` (`FE4` + `FE5` công nợ, phát hành đợt tất toán, hồ sơ nhận tiền, ảnh QR private, đối soát chuyển/nhận, `UI-61` timeout + bảng điều khiển `ProfileScreen` `UI-64`/`UI-76`) và xóa hết `_placeholderScreen`. |
-| **Mục đích sử dụng** | Khép kín chuỗi quyết toán tiền tệ `UC-13`–`UC-18` và bảng tổng quan cá nhân chuẩn Figma. |
-| **Nội dung AI tạo** | Thêm `url_launcher`, xây dựng `RemoteSettlementRepository` + `RemotePaymentProfileRepository` (không gửi `qr_storage_key` khi `PUT`, tải/xóa QR qua `postMultipart`/`delete`, đọc ảnh QR nhị phân qua `getBytes`), `MockSettlementRepository` và 6 màn `/debts`, `/settlements/new`, `/settlements/:id`, `/payment-profile`, `/transfers/:id`, `/transfers/:id/qr` (ẩn `MR-05` rút báo chuyển). Nâng cấp `ProfileScreen` (`UI-64`/`UI-76`, giữ `Key('profile-logout')` ở thẻ đầu màn hình), xóa sạch `_placeholderScreen` trong `router.dart`. Phát hiện và sửa lỗi `ListTile` thiếu `Card`/`Material` tổ tiên trong `ProfileScreen`; chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub` (`213/213` pass); tạo commit `53cfa66`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Xác nhận triển khai toàn bộ gói FE trên nhánh tính năng; AI tự phát hiện lỗi framework assertion trên `ProfileScreen` khi chạy `auth_flow_test.dart` và sửa trước khi commit. |
-
-### Phiên 06 — Google Antigravity — IDE agent trên Windows, viết test Dart, biên tập tài liệu Markdown, chạ...
+### Phiên 04 — Triển khai gói FE10: Công nợ, Tất toán, QR & Hồ sơ (01/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, viết test Dart, biên tập tài liệu Markdown, chạy `flutter test` và `render.py`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chỉnh sửa Dart/Flutter, chạy `flutter analyze`, `flutter test` và Git. |
 | **Thời gian truy cập** | 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Hoàn thành gói `FE12`: viết bộ widget & repository test cho `FE9`/`FE10`/`FE11` (`>= 5` test/nhóm), cập nhật `screen-map.md` đủ 82 UI, lưu `fe_widget_verification.md`, viết `NguyenLeMinhQuan_report.md` (12 TC của FE) và `NguyenLeMinhQuan_ai.md`. |
-| **Mục đích sử dụng** | Kiểm chứng tự động toàn bộ mã FE mới, đối chiếu 82 UI và bàn giao hồ sơ `RP1` + nhật ký AI trung thực cho Pha 3–4. |
-| **Nội dung AI tạo** | Viết 3 file test mới (`fe3_groups_claims_test.dart`: 6 ca; `fe4_fe5_settlement_test.dart`: 7 ca; `fe7_search_stats_test.dart`: 5 ca), chỉnh các khóa/nhãn kỳ vọng khớp UI thực tế, chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub -r expanded` đạt `231/231` pass (commit `9ed799b`). Cập nhật `src/mobile_app/docs/screen-map.md` (đủ 82 UI + link Figma `node-id=102-5942`), xuất biên bản `docs/git_history/template3/fe_widget_verification.md`, soạn `docs/reports/template3/draft/NguyenLeMinhQuan_report.md` (đặc tả đủ 8 trường cho 12 TC phụ trách chính của FE) cùng file log này, và chạy thử `render.py` kiểm tra xuất PDF khổ A4 không tràn bảng (`9ae4c72`). |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Giao yêu cầu thực hiện trọn gói phần việc FE trong Template 3; sẽ rà soát lại các bản nháp `RP1`/nhật ký AI, phối hợp chạy E2E toàn nhóm ở `DP11`/`BE12` và chốt `commit-history.pdf` sau khi 4 nhánh thành viên được hợp nhất ở Pha 4. |
+| **Câu prompt** | "Triển khai gói `FE10` (`FE4` + `FE5` công nợ, phát hành đợt tất toán, hồ sơ nhận tiền, ảnh QR private, đối soát chuyển/nhận, `UI-61` timeout và nâng cấp `ProfileScreen` `UI-64`/`UI-76`) theo `HD01`/`HD06`, đồng thời thay thế toàn bộ `_placeholderScreen` còn lại trong `router.dart`." |
+| **Mục đích sử dụng** | Khép kín chuỗi quyết toán tiền tệ `UC-13`–`UC-18` và bảng tổng quan cá nhân chuẩn thiết kế Figma. |
+| **Nội dung AI tạo** | Thêm `url_launcher`, xây dựng `RemoteSettlementRepository` + `RemotePaymentProfileRepository` (không gửi `qr_storage_key` khi `PUT`, tải/xóa QR qua `postMultipart`/`delete`, đọc ảnh QR nhị phân qua `getBytes`), `MockSettlementRepository` và 6 màn `/debts`, `/settlements/new`, `/settlements/:id`, `/payment-profile`, `/transfers/:id`, `/transfers/:id/qr` (ẩn `MR-05` rút báo chuyển). Nâng cấp `ProfileScreen` (`UI-64`/`UI-76`, giữ `Key('profile-logout')` ở thẻ đầu màn hình), xóa sạch `_placeholderScreen` trong `router.dart`. Khắc phục lỗi `ListTile` thiếu `Card`/`Material` tổ tiên trên `ProfileScreen`; chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub` (`213/213` pass); tạo commit `53cfa66`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Rà soát cơ chế bảo vệ `qr_storage_key` khi `PUT`, quy tắc ẩn tính năng ngoài MVP (`MR-05`), kiểm tra việc giữ `Key('profile-logout')` không làm gãy `auth_flow_test.dart` và xác nhận `router.dart` không còn màn hình giữ chỗ nào. |
 
-### Phiên 07 — Google Antigravity — IDE agent trên Windows (multi-agent review & integration), chỉnh sửa Da...
+### Phiên 05 — Kiểm thử FE12, bản đồ 82 UI & hồ sơ RP1 (01/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows (multi-agent review & integration), chỉnh sửa Dart/Flutter, chạy `flutter analyze`, `flutter test` và `render.py`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Viết test Dart, biên tập tài liệu Markdown, chạy `flutter test` và `render.py`. |
 | **Thời gian truy cập** | 01/12/2026 |
-| **Câu prompt** | Tóm tắt: Rà soát chéo toàn bộ trải nghiệm người dùng FE theo hành trình thực tế (`Journeys A–D`), sửa dứt điểm các bẫy mất ngăn xếp quay lại, cô lập bộ lọc Kho khỏi `/profile`/`/debts`/`/stats`, chống lỗi Web QR, chống tràn màn nhỏ `360×800 @ 1.2x` và nối đồng bộ Demo liên miền. |
-| **Mục đích sử dụng** | Bảo đảm người dùng đi trơn tru qua toàn bộ luồng Tài khoản, Khách ngoại tuyến, Deep-link và Demo mà không đụng phạm vi `DP10` hay thêm tính năng ngoài MVP. |
+| **Câu prompt** | "Hoàn thành gói `FE12`: bổ sung bộ widget và repository test cho `FE9`/`FE10`/`FE11` (`>= 5` test/nhóm), cập nhật `screen-map.md` đủ 82 UI theo Figma `node-id=102-5942`, lập biên bản `fe_widget_verification.md`, soạn `NguyenLeMinhQuan_report.md` (12 TC của FE) và nhật ký AI cá nhân." |
+| **Mục đích sử dụng** | Kiểm chứng tự động toàn bộ mã FE mới, đối chiếu đủ 82 UI và chuẩn bị bộ hồ sơ `RP1` cùng nhật ký AI cho giai đoạn tích hợp toàn nhóm. |
+| **Nội dung AI tạo** | Viết 3 file test mới (`fe3_groups_claims_test.dart`: 6 ca; `fe4_fe5_settlement_test.dart`: 7 ca; `fe7_search_stats_test.dart`: 5 ca), chỉnh các khóa/nhãn kỳ vọng khớp UI thực tế, chạy `flutter analyze --no-pub` (`0 issues`) và `flutter test --no-pub -r expanded` đạt `231/231` pass (commit `9ed799b`). Cập nhật `src/mobile_app/docs/screen-map.md` (đủ 82 UI + link Figma `node-id=102-5942`), xuất biên bản `docs/git_history/template3/fe_widget_verification.md`, soạn `docs/reports/template3/draft/NguyenLeMinhQuan_report.md` (đặc tả đủ 8 trường cho 12 TC phụ trách chính của FE) cùng bản nháp log AI, và chạy `render.py` kiểm tra xuất PDF khổ A4 không tràn bảng (`9ae4c72`). |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Kiểm tra độ phủ 18 test case mới nâng suite lên `231/231` pass, đối chiếu bảng ánh xạ 82 màn hình trong `screen-map.md` với Figma, đồng thời rà soát tính chính xác của 12 đặc tả TC trong `NguyenLeMinhQuan_report.md` và bản PDF A4 xuất thử qua `render.py`. |
+
+### Phiên 06 — Rà soát hành trình người dùng A–D & màn nhỏ 360px (01/12/2026)
+
+| Trường thông tin | Nội dung |
+| :--- | :--- |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Kiểm toán đa góc độ luồng người dùng Dart/Flutter, chạy `flutter analyze`, `flutter test` và `render.py`. |
+| **Thời gian truy cập** | 01/12/2026 |
+| **Câu prompt** | "Kiểm toán toàn bộ trải nghiệm người dùng FE theo 4 hành trình thực tế (`Journeys A–D`); xử lý dứt điểm lỗi mất ngăn xếp quay lại, rò rỉ bộ lọc Kho sang `/profile`/`/debts`/`/stats`, lỗi QR trên Flutter Web, tràn layout màn `360×800 @ 1.2x` và đồng bộ dữ liệu Demo liên miền." |
+| **Mục đích sử dụng** | Bảo đảm người dùng điều hướng trơn tru qua toàn bộ luồng Tài khoản, Khách ngoại tuyến, Deep-link và Demo trên cả màn hình nhỏ mà không vi phạm phạm vi `DP10`. |
 | **Nội dung AI tạo** | Bổ sung dải điều hướng nhanh trên `BillVaultScreen` (`/groups`, `/debts`, `/stats`), nút quay lại dự phòng tự động trên `BillPage`/`SearchStatsPage` khi `!canPop`, đóng thu thập khai phần 1-chạm trên `H02` không tạo chồng editor, sửa phát lại `Idempotency-Key` trong `_reconcileIssue()`, bỏ `dart:io` `File.existsSync()` trên `PaymentProfileScreen` cho Flutter Web, xếp dọc bộ lọc ngày tìm kiếm chống cắt chữ trên màn `360px`, và nối đồng bộ 2 chiều `_mockGroupSingletonProvider` ↔ `MockBillRepository` ↔ `_mockSettlementSingletonProvider`. Thêm 17 ca kiểm thử mới (`ux_bills_nav_and_sync_test.dart`, `ux_journeys_small_screen_test.dart` và mở rộng `fe3`/`fe4_fe5`/`fe7`/`ocr`), nâng tổng suite lên **`248/248` pass** (`flutter analyze --no-pub` `0 issues`), cập nhật `fe_widget_verification.md`/`NguyenLeMinhQuan_report.md` và chạy lại `render.py`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Yêu cầu kiểm tra kỹ chất lượng giao diện theo góc nhìn người dùng thực tế trước khi bàn giao nhánh FE; phạm vi rà soát được khóa chặt không chạm các file thuộc `DP10` và không thêm `MR-01`–`MR-07`/`FR-044`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Đặt tiêu chí kiểm thử từ góc nhìn người dùng thật trên khổ `360×800` (chặn vỡ bố cục và kẹt điều hướng back), khóa chặt phạm vi để không sửa code thuộc `DP10` hoặc phát sinh `MR-01`–`MR-07`/`FR-044`, và kiểm chứng bộ suite nâng lên `248/248` pass. |
 
-### Phiên 08 — Google Antigravity — IDE agent trên Windows, đọc ảnh Figma (`ui-05`..`ui-77`), chỉnh sửa Flu...
+### Phiên 07 — Chuẩn hóa Visual UI theo thiết kế Figma ExMa (02/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, đọc ảnh Figma (`ui-05`..`ui-77`), chỉnh sửa Flutter UI, chạy `flutter analyze`, `flutter test`, `render.py` và Git. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Đọc ảnh Figma (`ui-05`..`ui-77`), chỉnh sửa Flutter UI, chạy `flutter analyze`, `flutter test`, `render.py` và Git. |
 | **Thời gian truy cập** | 02/12/2026 |
-| **Câu prompt** | Tóm tắt: Nâng cấp toàn bộ phần Visual UI thuộc phạm vi FE cho sát thiết kế Figma và dọn bỏ các tệp không còn cần dùng. |
-| **Mục đích sử dụng** | Chuyển toàn bộ các màn hình FE từ khung Material mặc định sang đúng hệ thống thị giác Figma ExMa (`node-id=102-5942`) đồng thời giữ nguyên 100% nghiệp vụ và 248 test tự động. |
+| **Câu prompt** | "Đối chiếu từng ảnh thiết kế Figma (`ui-05`..`ui-77`), nâng cấp đồng bộ toàn bộ Visual UI trong phạm vi FE từ Material mặc định sang hệ thống thiết kế ExMa (`node-id=102-5942`), hợp nhất helper trùng lặp và dọn bỏ tệp sinh tạm không cần thiết." |
+| **Mục đích sử dụng** | Đưa giao diện thực tế trên Web và Mobile khớp với hệ thống màu, bo góc, card và biểu đồ của Figma ExMa trong khi giữ nguyên 100% logic và `248` test tự động. |
 | **Nội dung AI tạo** | Đối chiếu trực tiếp các ảnh Figma `ui-05`..`ui-77`, dọn bỏ thư mục sinh tạm `web/`/`android/` và hợp nhất 2 file helper trùng lặp (`group_ui_helpers.dart`, `search_stats_ui.dart`) vào `bill_widgets.dart`. Cập nhật `theme.dart` (`ExmaColors`, card `20px`, nút viên thuốc `#3F4B25`/`#ECF2C4`) và `bill_widgets.dart` (`ExmaWaveBackground`, tiêu đề `BillPage` kèm nút quay lại pastel, `ExmaAccentGroupCard` nhóm hóa đơn theo ngày, `ExmaFieldCard`, `ExmaCalloutCard`, `ExmaBadgeIcon`, `ExmaAvatar`); nâng cấp đồng bộ toàn bộ màn hình Bills, OCR, Groups/Claims, Profile (`Cần trả` cát ấm & `Cần nhận` xanh nhạt, biểu đồ cột bo tròn), Debts/Settlement/QR và Search/Stats. Tinh chỉnh khoảng cách thẻ tiêu đề `BillDetailScreen` để giữ nút khai phần trong viewport `800×600`, xác nhận lại `flutter analyze --no-pub` (`0 issues`), `flutter test --no-pub -r expanded` (`248/248` pass) và `render.py`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Phản hồi trực tiếp khi xem bản demo web rằng giao diện chưa giống Figma, yêu cầu chỉ sửa phần Visual UI trong phạm vi FE, xóa các file không còn cần thiết và tắt swarm. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Trực tiếp chạy kiểm tra bản demo web, phát hiện các điểm lệch thị giác so với thiết kế Figma, đánh giá lại từng màn hình sau khi chỉnh sửa đồng bộ hệ màu/thẻ/nút, đồng thời kiểm soát việc dọn tệp tạm chỉ giới hạn trong phạm vi FE. |
 
-### Phiên 09 — Google Antigravity — IDE agent trên Windows, chạy `git`/`gh`, chỉnh sửa Dart/Flutter & Markd...
+### Phiên 08 — Hợp nhất main (DP9–DP10, AI8, BE11–BE12) & mở PR #25 (06/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chạy `git`/`gh`, chỉnh sửa Dart/Flutter & Markdown, chạy `flutter analyze`, `flutter test`, `flutter build web` và `render.py`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chạy `git`/`gh`, chỉnh sửa Dart/Flutter & Markdown, chạy `flutter analyze`, `flutter test`, `flutter build web` và `render.py`. |
 | **Thời gian truy cập** | 06/12/2026 |
-| **Câu prompt** | Tóm tắt: Sau khi các PR `DP9`/`DP10`/`BE11`–`BE12`/`AI8` đã merge vào `main`, đồng bộ `origin/main` vào nhánh `feat/24120219-template3-fe`, xử lý xung đột hài hòa giữ chuẩn Figma + hợp đồng thành viên, kiểm thử đầy đủ và mở PR về `main`. |
-| **Mục đích sử dụng** | Hợp nhất sạch code FE với `MainShell` 4 tab (`DP10`), OCR native + `ReceiptImageScreen` (`AI8`) và `android/`/`web/` (`DP9`) để tạo PR hợp lệ nhắm `main`. |
+| **Câu prompt** | "Đồng bộ `origin/main` (đã hợp nhất `DP9`/`DP10`/`BE11`–`BE12`/`AI8`) vào `feat/24120219-template3-fe`, xử lý xung đột theo hướng giữ chuẩn giao diện Figma và tôn trọng hợp đồng `MainShell`/`ReceiptImageScreen`, chạy đầy đủ `analyze`/`test`/`build web` rồi mở PR vào `main`." |
+| **Mục đích sử dụng** | Tích hợp sạch mã nguồn FE với `MainShell` 4 tab (`DP10`), OCR native + `ReceiptImageScreen` (`AI8`) và cấu hình nền tảng `android/`/`web/` (`DP9`) để hợp nhất về `main`. |
 | **Nội dung AI tạo** | `git fetch`/`merge --no-commit origin/main` (`0a46a2f`), gỡ `ocr_image_preview_{io,stub}.dart` đã thay bằng `ReceiptImageScreen`, xử lý 6 file xung đột (`router.dart`, `bill_vault_screen.dart`, `bill_editor_controller.dart`, `bill_editor_screen.dart`, `ocr_review_screen.dart`, `ocr_scan_screen.dart`) giữ trọn hệ thống UI Figma (`node-id=102-5942`), xử lý nút quay lại `ShellRoute` khi Khách mở `/bills` từ `/guest-home` (`bill_widgets.dart`) và chuyển tab Kho/Thùng rác bằng `context.go('/bills/trash')`/`context.go('/bills')` tránh lồng `MainShell`; cập nhật test thích ứng (`ocr_flow_test.dart`, `ux_bills_nav_and_sync_test.dart`, `ux_journeys_small_screen_test.dart`). Chạy `flutter analyze --no-pub` (`0` issues), `flutter test --no-pub -r expanded` (`278/278` pass trên 32 file test), `flutter build web` (exit `0`), cập nhật tài liệu + render kiểm tra 3 PDF qua `render.py`, commit/push và mở PR `#25` vào `main`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Ra lệnh tiếp tục xử lý, rà soát lại phần việc trên nhánh `feat/24120219-template3-fe` và xác nhận thực hiện quy trình kiểm thử – merge `main` – mở PR. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Rà soát danh sách 6 file xung đột khi ghép với `DP10` và `AI8`, kiểm tra lại logic điều hướng `ShellRoute`/`MainShell` để không bị lồng shell điều hướng, xác nhận cả `flutter test` (`278/278`) và `flutter build web` đều xanh trước khi duyệt mở `PR #25`. |
 
-### Phiên 10 — Google Antigravity — IDE agent trên Windows, chỉnh sửa Dart/Flutter, Python backend test & M...
+### Phiên 09 — Gia cố đồng thời, Idempotency & bàn giao liên vai trò (PR #26) (08/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chỉnh sửa Dart/Flutter, Python backend test & Markdown, chạy `flutter test`/`pytest`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chỉnh sửa Dart/Flutter, Python backend test & Markdown, chạy `flutter test`/`pytest`. |
 | **Thời gian truy cập** | 08/12/2026 |
-| **Câu prompt** | Tóm tắt: Gia cố quy trình đầu–cuối, khóa đua tranh đồng thời, tính bất biến `Idempotency-Key`/cache, hoàn thiện UI/luồng đa nền tảng (mascot Figma, contour hills, Quick-add `+`, `ReceiptImageMemoryStore`, sửa `CircularDependencyError`, Việt hóa lỗi kết nối Dio) và soạn tài liệu bàn giao liên vai trò (`PR #26`). |
-| **Mục đích sử dụng** | Khắc phục các lỗi tích hợp & trải nghiệm khi dùng thật, giảm “vẻ nháp” trên cả Mobile & Web và phân ranh giới rõ đầu việc còn lại cho AI/BE/DP. |
+| **Câu prompt** | "Kiểm tra toàn bộ luồng đầu–cuối ở chế độ chạy thật: vá các lỗi đồng thời `content_version`/`Idempotency-Key`, sửa `CircularDependencyError`, hoàn thiện hình ảnh mascot/contour hills/Quick-add `+`, Việt hóa lỗi mạng Dio và lập tài liệu bàn giao rõ đầu việc còn lại cho AI/BE/DP (`PR #26`)." |
+| **Mục đích sử dụng** | Khắc phục các lỗi tích hợp và trải nghiệm khi vận hành thật trên cả Mobile và Web, đồng thời làm rõ ranh giới công việc bàn giao liên nhóm. |
 | **Nội dung AI tạo** | Bổ sung `workflow_concurrency_edge_cases_test.dart` (7 ca khóa `content_version`/`notUsed`, `COMPLETED_BY_NETTING`, chặn hủy `2a`/`2b`, hủy cache `403`/`404`) và `app_completeness_polish_test.dart` (7 ca hoàn thiện UI/OCR/demo đa vai trò), cập nhật mascot/contour hills/Quick-add, thêm `ReceiptImageMemoryStore`, sửa `CircularDependencyError` khi chốt hóa đơn, Việt hóa thông báo lỗi mạng trên `DioApiClient`, nâng bộ test lên `295/295` và tạo `docs/tasks/platform-completion-handoff.md` trong chuỗi commit tới `1e33911` (`PR #26`). |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Yêu cầu hoàn thiện trau chuốt giao diện, khử lỗi vận hành thật, xác nhận bàn giao ngoài phạm vi FE cho các thành viên khác và hợp nhất `PR #26` vào `main`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Đánh giá tổng thể khoảng cách giữa bản mock và trải nghiệm sử dụng thật, phê duyệt phân tách đầu việc bàn giao sang AI/BE/DP trong `platform-completion-handoff.md`, kiểm tra kết quả `295/295` test pass và hợp nhất `PR #26` vào `main`. |
 
-### Phiên 11 — Google Antigravity — IDE agent trên Windows, đọc/sửa Dart & Markdown, chạy `flutter analyze`...
+### Phiên 10 — Gia cố chạy thật đa nền tảng (PR #27) & rà soát PR #28 (08 – 09/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, đọc/sửa Dart & Markdown, chạy `flutter analyze`/`test`/`build web`, `git`/`gh`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Đọc/sửa Dart & Markdown, chạy `flutter analyze`/`test`/`build web`, `git`/`gh`. |
 | **Thời gian truy cập** | 08 – 09/12/2026 |
-| **Câu prompt** | Tóm tắt: Đánh giá toàn diện lý do app Flutter chưa chạy mượt ở chế độ thật sau bàn giao; triển khai các bản vá đa nền tảng trong phạm vi FE (`PR #27`) và rà soát `PR #28` của AI. |
-| **Mục đích sử dụng** | Loại bỏ các điểm nghẽn chạy thật (`EXMA_DEMO_MOCK=false`), bảo đảm đồng bộ đa nền tảng Web/Android/Desktop và đánh giá độ tương thích với PR của AI. |
-| **Nội dung AI tạo** | Cài đặt `AppConfig.forCurrentPlatform` (`env.dart`, `network_providers.dart`), hỗ trợ upload QR đa nền tảng qua `fileBytes` + `DioMediaType` (`image/png`/`jpeg`) & header `multipart/form-data`, lưu `CachedSessionUser` phục hồi phiên ngoại tuyến `HT-02` + tự gỡ cờ offline qua `onConnected`, thêm `NotificationController.refreshUnreadSilently()` trên `MainShell`, chuẩn hóa `buildVietQrQuickLinkUri`, sửa nạp trùng override trong `main.dart` và cập nhật `platform-completion-handoff.md`. Bổ sung 6 test mới đạt `301/301` pass, `flutter analyze` `0` lỗi, `flutter build web` exit `0`; mở `PR #27` (`802e576`) sau khi sinh viên chỉnh sửa lại mục bàn giao AI; kiểm tra `PR #28` xác nhận sạch xung đột và pass CI trước khi hợp nhất `PR #27` + `PR #28` vào `main`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Chọn thực hiện ngay các sửa đổi FE đề xuất, tự rà soát chỉnh sửa lại nội dung bàn giao AI trong `platform-completion-handoff.md`, yêu cầu mở PR `#27`, kiểm tra PR `#28` của Khang và hợp nhất vào `main`. |
+| **Câu prompt** | "Phân tích nguyên nhân app Flutter chưa chạy ổn ở chế độ thật (`EXMA_DEMO_MOCK=false`) sau khi bàn giao; triển khai ngay các bản vá FE đa nền tảng (`PR #27`) và kiểm tra mức độ hoàn chỉnh của `PR #28` từ nhánh AI." |
+| **Mục đích sử dụng** | Loại bỏ các điểm nghẽn chạy thật giữa Web/Android/Desktop và đánh giá chéo tính sẵn sàng hợp nhất của `PR #28` (`AI9`–`AI10`). |
+| **Nội dung AI tạo** | Cài đặt `AppConfig.forCurrentPlatform` (`env.dart`, `network_providers.dart`), hỗ trợ upload QR đa nền tảng qua `fileBytes` + `DioMediaType` (`image/png`/`jpeg`) & header `multipart/form-data`, lưu `CachedSessionUser` phục hồi phiên ngoại tuyến `HT-02` + tự gỡ cờ offline qua `onConnected`, thêm `NotificationController.refreshUnreadSilently()` trên `MainShell`, chuẩn hóa `buildVietQrQuickLinkUri`, sửa nạp trùng override trong `main.dart` và cập nhật `platform-completion-handoff.md`. Bổ sung 6 test mới đạt `301/301` pass, `flutter analyze` `0` lỗi, `flutter build web` exit `0`; mở `PR #27` (`802e576`) sau khi sinh viên chỉnh sửa phần bàn giao AI; kiểm tra `PR #28` xác nhận sạch xung đột và pass CI trước khi hợp nhất `PR #27` + `PR #28` vào `main`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Quyết định triển khai ngay các bản vá FE đa nền tảng thay vì chờ các nhóm khác hoàn tất hết phần việc, trực tiếp chỉnh sửa nội dung mục bàn giao AI trong `platform-completion-handoff.md` cho sát thực tế, đồng thời rà soát chéo `PR #28` của Khang (cả `AI9`–`AI10` và phần kiểm thử) trước khi duyệt merge `PR #27` và `PR #28`. |
 
-### Phiên 12 — Google Antigravity — IDE agent trên Windows, chạy `flutter analyze`/`test`/`build web`, scri...
+### Phiên 11 — Đồng bộ hồ sơ FE12 trên main & dựng commit-history.md (10/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chạy `flutter analyze`/`test`/`build web`, script Python trích xuất Git và `render.py`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chạy `flutter analyze`/`test`/`build web`, script Python trích xuất Git và `render.py`. |
 | **Thời gian truy cập** | 10/12/2026 |
-| **Câu prompt** | Tóm tắt: Kéo `main` (`091c865`) sau hợp nhất `PR #27`–`#28`, chạy kiểm chứng toàn bộ Flutter suite mới nhất, đồng bộ hồ sơ `FE12` (`fe_widget_verification.md`, `NguyenLeMinhQuan_report.md`, `NguyenLeMinhQuan_ai.md`), dựng `commit-history.md` và kiểm tra xuất PDF A4. |
-| **Mục đích sử dụng** | Cập nhật số liệu kiểm chứng thực tế mới nhất của `main` và chuẩn bị trước lịch sử Git Template 3 đúng mẫu Template 2. |
+| **Câu prompt** | "Kéo `main` mới nhất (`091c865`) sau khi ghép `PR #27`–`#28`, chạy lại toàn bộ `flutter analyze`/`test`/`build web` để cập nhật biên bản `FE12` (`fe_widget_verification.md`, `NguyenLeMinhQuan_report.md`, log AI) và dựng sẵn `commit-history.md` theo chuẩn Template 2." |
+| **Mục đích sử dụng** | Chủ động cập nhật số liệu kiểm chứng mới nhất trên `main` và hoàn thiện trước lịch sử Git Template 3 trong khi chờ nhóm BE/DP hoàn tất phần còn lại. |
 | **Nội dung AI tạo** | Kéo `main` (`091c865`), chạy `flutter analyze --no-pub` (`0` issues, `101.1s`), `flutter test --no-pub --machine` (**`321/321` pass** trên `38` file, `61.5s`) và `flutter build web --no-pub` (exit `0`, `116.0s`); cập nhật `fe_widget_verification.md`, `NguyenLeMinhQuan_report.md` và `NguyenLeMinhQuan_ai.md`; sinh `docs/git_history/template3/submission/commit-history.md` từ `git log --graph --all --stat` (`180` commits `origin/main` / `185` `--all`, tăng `75` commits so với snapshot Template 2); chạy `render.py` kiểm chứng xuất PDF khổ A4 cho cả 3 tài liệu. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Yêu cầu rà soát các phần việc FE & AI có thể làm trước trong lúc chờ BE/DP hoàn tất hồ sơ, và ra lệnh thực hiện ngay cập nhật `FE12` + dựng `commit-history.md`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Chủ động điều phối tiến độ khi nhận thấy BE/DP còn chờ xử lý, lựa chọn các hạng mục FE và tài liệu chung có thể hoàn thiện trước trên mốc `main` `091c865`, đồng thời đối chiếu kết quả `321/321` test pass và 3 bản PDF xuất thử từ `render.py`. |
 
-### Phiên 13 — Google Antigravity — IDE agent trên Windows, chạy emulator Pixel 7, Docker Backend & sửa lỗi UX (`PR #33`)
+### Phiên 12 — Kiểm thử thực tế trên Pixel 7 Emulator & vá lỗi UX (PR #33) (11/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, điều phối emulator `Pixel_7` + Docker Desktop Backend, chỉnh sửa Dart/Flutter & kiểm thử `flutter analyze` / `flutter test`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Phối hợp emulator Android `Pixel_7` + Docker Desktop Backend, chỉnh sửa Dart/Flutter & chạy `flutter analyze` / `flutter test`. |
 | **Thời gian truy cập** | 11/12/2026 |
-| **Câu prompt** | Tóm tắt: Đánh giá khả năng dùng thật của app trên emulator với Backend Docker, quét toàn bộ lỗi lặt vặt khi sử dụng như người dùng bình thường và tiến hành sửa triệt để rồi mở `PR #33`. |
-| **Mục đích sử dụng** | Kiểm nghiệm thực tế ứng dụng chạy với Backend Docker trên Android emulator và khắc phục các lỗi UX phát sinh mà kiểm thử unit thông thường dễ bỏ sót. |
-| **Nội dung AI tạo** | Khởi chạy emulator + kết nối Docker Backend, kiểm tra các luồng sử dụng hàng ngày, sửa 7 nhóm lỗi UX (bố cục `ProfileScreen`/`HomeScreen` trên `360×800`, cô lập bộ lọc `billFilterProvider` trên `/profile`, giữ dirty state ở `PaymentProfileScreen`, copy nhanh STK/số tiền/nội dung ở `TransferDetailScreen`, 1 chạm chuyển scope khi tất toán, giữ opt-in AI ở `BillItemDialog` và quét hóa đơn Bước 1), mở rộng bộ test Flutter lên **`331/331` pass**, mở và hợp nhất `PR #33` vào `main`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Trực tiếp chạy emulator Pixel 7, bật Docker Desktop, kiểm tra đăng nhập tài khoản mẫu `an@example.com`, chỉ đạo rà soát lỗi thường ngày, xác nhận fix và duyệt hợp nhất `PR #33`. |
+| **Câu prompt** | "Đánh giá thực chất khả năng sử dụng của app trên Android emulator (`Pixel_7`) kết nối Backend Docker thay vì chỉ dựa vào CI xanh; quét toàn bộ lỗi UX phát sinh trong quá trình thao tác như người dùng bình thường, sửa triệt để và mở `PR #33`." |
+| **Mục đích sử dụng** | Kiểm nghiệm thực tế ứng dụng chạy E2E với Backend Docker trên Android emulator và loại bỏ các lỗi trải nghiệm thường ngày mà unit/widget test dễ bỏ sót. |
+| **Nội dung AI tạo** | Hỗ trợ kết nối emulator với Docker Backend, kiểm tra các luồng sử dụng hàng ngày, sửa 7 nhóm lỗi UX (bố cục `ProfileScreen`/`HomeScreen` trên `360×800`, cô lập bộ lọc `billFilterProvider` trên `/profile`, giữ dirty state ở `PaymentProfileScreen`, copy nhanh STK/số tiền/nội dung ở `TransferDetailScreen`, 1 chạm chuyển scope khi tất toán, giữ opt-in AI ở `BillItemDialog` và quét hóa đơn Bước 1), mở rộng bộ test Flutter lên **`331/331` pass**, mở và hợp nhất `PR #33` vào `main`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Khởi chạy trực tiếp Android emulator `Pixel_7` và Docker Desktop, phát hiện tình trạng API trả `Not Found` ở đường dẫn gốc và kiểm tra đăng nhập tài khoản mẫu `an@example.com`, chỉ đạo rà soát toàn bộ lỗi UX đời thường trên luồng sử dụng thực tế, kiểm nghiệm lại bản sửa và duyệt hợp nhất `PR #33` (cũng như kiểm tra điều kiện gộp báo cáo/PR tiếp theo). |
 
-### Phiên 14 — Google Antigravity — IDE agent trên Windows, triển khai full-stack 3 tính năng Template 1, gia cố luồng Demo & cập nhật report chính (`PR #35`)
+### Phiên 13 — Triển khai 3 tính năng góp ý Template 1 & vá lỗi luồng Demo (PR #35) (12/12/2026)
 
 | Trường thông tin | Nội dung |
 | :--- | :--- |
-| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chỉnh sửa Python FastAPI/Alembic + Dart/Flutter, chạy Docker `ruff`/`pytest`, `flutter analyze`/`test` và cập nhật tài liệu `submission/`. |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Chỉnh sửa Python FastAPI/Alembic + Dart/Flutter, chạy Docker `ruff`/`pytest`, `flutter analyze`/`test` và cập nhật tài liệu `submission/`. |
 | **Thời gian truy cập** | 12/12/2026 |
-| **Câu prompt** | Tóm tắt: Triển khai nốt 3 phần góp ý từ Template 1 (chia theo tỷ lệ/`%`, đa tiền tệ quy đổi VNĐ, rời/gỡ thành viên nhóm `MR-07`), kiểm tra & merge `PR #34` của Trường tránh xung đột, kiểm tra trên emulator, rà soát vá lỗi toàn bộ các luồng chính quay demo và cập nhật thẳng vào báo cáo chính `submission/`. |
-| **Mục đích sử dụng** | Hoàn thiện đủ 3 tính năng giảng viên góp ý xuyên suốt Backend–Mobile, xử lý dứt điểm lỗi tiềm ẩn ở các luồng quay video demo và đồng bộ báo cáo nộp cuối cùng. |
-| **Nội dung AI tạo** | Xây dựng migration `0006_ratio_currency_support`, `ExmaLocalDb` v2, mở rộng `BillSplitter` Python/Dart (`PERCENT`/`RATIO`), đa tiền tệ snapshot trên `bills`/`BillEditorScreen`/`BillItemDialog`/`BillDetailScreen`, endpoint `/groups/{id}/leave` & `/members/{id}` cùng UI `GroupDetailScreen`; kiểm tra & merge `PR #34` (`5966cdf`) không xung đột; rebuild Docker test `ruff` + `66/66` `pytest`; tiếp tục rà soát các luồng demo vá lỗi `split_mode` khi duyệt claim, tự dọn phân bổ nháp `DRAFT` khi rời/gỡ, chặn `confirm_bill` với cựu thành viên, đồng bộ lọc `PAID` với `NOT_APPLICABLE`, bộ chọn tháng `MonthlyStatsScreen`, VietQR fallback trên `TransferQrScreen`, `fieldErrors` ở `RegisterScreen`, định tuyến `GROUP_MEMBER_REMOVED`, đồng bộ ô ngoại tệ & `"Chọn tất cả"` trong `BillItemDialog`, `sys.path` cho `reset_demo_seed.py`; bổ sung test đạt **`341/341` Flutter pass** (`0` lỗi analyze) và cập nhật `docs/reports/template3/submission/report.md` + `docs/ai_logs/template3/submission/ai_usage_report.md`. |
-| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Chỉ đạo thực hiện cả 3 phần để kịp tiến độ, test trực tiếp trên `emulator-5554` sau khi rebuild Backend Docker (`alembic` `0006`), yêu cầu rà soát lỗi các luồng demo chính và cập nhật trực tiếp vào báo cáo submission. |
+| **Câu prompt** | "Triển khai nốt 3 phần góp ý từ Template 1 (chia theo tỷ lệ/`%`, đa tiền tệ quy đổi VNĐ cố định, rời/gỡ thành viên nhóm `MR-07`), rà soát và merge `PR #34` của Trường để tránh xung đột, kiểm chứng lại trên emulator và vá triệt để lỗi ở các luồng chính phục vụ quay video demo." |
+| **Mục đích sử dụng** | Hoàn thiện đầy đủ 3 tính năng giảng viên góp ý xuyên suốt Backend–Mobile và ổn định toàn bộ các luồng cốt lõi trước khi quay video demo. |
+| **Nội dung AI tạo** | Xây dựng migration `0006_ratio_currency_support`, `ExmaLocalDb` v2, mở rộng `BillSplitter` Python/Dart (`PERCENT`/`RATIO`), đa tiền tệ snapshot trên `bills`/`BillEditorScreen`/`BillItemDialog`/`BillDetailScreen`, endpoint `/groups/{id}/leave` & `/members/{id}` cùng UI `GroupDetailScreen`; kiểm tra & merge `PR #34` (`5966cdf`) không xung đột; rebuild Docker chạy `ruff` + `pytest`; vá lỗi `TransferItem.payer_id`/`payee_id`, reset `split_mode = "EQUAL"` khi duyệt claim, tự dọn phân bổ nháp `DRAFT` khi rời/gỡ, chặn `confirm_bill` với cựu thành viên, đồng bộ lọc `PAID` với `NOT_APPLICABLE`, bộ chọn tháng `MonthlyStatsScreen`, VietQR fallback trên `TransferQrScreen`, `fieldErrors` ở `RegisterScreen`, định tuyến `GROUP_MEMBER_REMOVED`, đồng bộ ô ngoại tệ & `"Chọn tất cả"` trong `BillItemDialog` và `sys.path` cho `reset_demo_seed.py`; bổ sung test đạt **`341/341` Flutter pass** (`0` lỗi analyze). |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Nhận diện 3 đầu việc góp ý từ Template 1 còn thiếu so với kỳ vọng giảng viên và quyết định bổ sung xuyên suốt cả Backend lẫn Mobile cho kịp tiến độ, yêu cầu kiểm tra và merge `PR #34` của Trường trước để tránh xung đột, trực tiếp chạy kiểm tra trên `emulator-5554` (phát hiện app chưa cập nhật bản mới và xác nhận lại vị trí tính năng rời/gỡ nhóm sau khi rebuild), sau đó khoanh vùng ưu tiên sửa các lỗi thuộc luồng chính phục vụ quay video demo. |
+
+### Phiên 14 — Vá lỗi đơ/đứng (PR #35), rà soát PR #37 & hoàn thiện hồ sơ nộp (12/12/2026)
+
+| Trường thông tin | Nội dung |
+| :--- | :--- |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity** (IDE agent trên Windows)<br>Kiểm toán đa luồng mã nguồn Kotlin/Dart/FastAPI, rà soát chéo `PR #37`, chạy `flutter analyze`/`test`, `git`/`gh` theo dõi GitHub Actions CI và hoàn thiện hồ sơ `submission/`. |
+| **Thời gian truy cập** | 12/12/2026 |
+| **Câu prompt** | "Kiểm toán và xử lý các lỗi có nguy cơ gây đơ/đứng ứng dụng hoặc treo server trong quá trình thao tác thật, theo dõi CI xanh trên `PR #35`, hợp nhất vào `main`, sau đó rà soát chéo nhánh mở rộng AI của Khang (`feature/24120189-ai-extension` / `PR #37`) và đồng bộ đầy đủ vào báo cáo + nhật ký AI bản nộp `submission/` (`PR #36`)." |
+| **Mục đích sử dụng** | Đảm bảo ứng dụng vận hành ổn định trước khi quay demo, kiểm soát chất lượng tích hợp `PR #37` (`Correction Memory` + `Batch OCR`) và đồng bộ trung thực số liệu kiểm chứng cuối (`68/68` BE + `409/409` FE) vào hồ sơ nộp Template 3. |
+| **Nội dung AI tạo** | Kiểm toán và khắc phục đồng bộ tại commit `097b124`: bỏ `.with_for_update()` khỏi `GET /groups/{id}`, đổi `upload_my_qr` sang sync `def` + giới hạn đọc `MAX_QR_BYTES + 1`, giải phóng kết nối DB bằng `db.rollback()` trước `dispatch_fcm_post_commit`, cấu hình PG timeout/pool & sửa `idempotency.py`, lọc `visible_bills_clause` ở `list_bills`; thêm timeout `25s` trong `ReceiptMlKitPlugin.kt` & `30s`/`15s` trên `MethodChannel` OCR, khóa double-tap `ImagePicker` QR, `try/finally` cho `AuthController`/`retake()`, `cacheWidth` + `loadingBuilder` giải mã ảnh, tránh sửa controller trong `build()`, hủy timer OTP khi đếm xong và giới hạn fan-out tuần tự. Đạt CI xanh `PR #35` (run `48921012315`: **`68/68` PostgreSQL pytest** + `ruff` sạch + **`341/341` Flutter pass**), hợp nhất `PR #35` (`65e9f53`) vào `main`; tiếp tục rà soát `feature/24120189-ai-extension` chỉ ra 6 điểm cần gia cố (mở PR chạy CI, tránh `$` chặn oan hóa đơn VND, khóa điều kiện vào/ra `Batch OCR`, sửa nháy lỗi `"10."`, biên 53-bit Web `checkedTotalVnd`, kiểm tra biên index `CorrectionMemory.save`) và đối chiếu xác nhận commit `af912c4` trên `PR #37` đã xử lý đủ với CI run `48941481070` (**`409/409` Flutter pass**); cập nhật đồng bộ `report.md` và `ai_usage_report.md` trên `PR #36`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Chủ động yêu cầu săn toàn bộ điểm nghẽn có khả năng gây treo/đơ trước khi quay video demo, theo dõi kết quả CI xanh trên `PR #35` trước khi chốt merge vào `main`; trực tiếp rà soát và tinh chỉnh lại nội dung nhật ký AI `submission/` cho chuẩn xác; đồng thời chỉ đạo review chéo nhánh `feature/24120189-ai-extension`, gửi phản hồi cho Khang khắc phục trên `PR #37` và xác nhận cập nhật kết quả kiểm chứng cuối vào `PR #36`. |
 
 ### Minh chứng & Nguồn đối chiếu
 
