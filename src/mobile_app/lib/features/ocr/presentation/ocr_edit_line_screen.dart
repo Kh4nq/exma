@@ -43,7 +43,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
   BillItemInput? get value {
     try {
       final parsedPrice = _parsedUnitPrice;
-      if (parsedPrice == null) return null;
+      if (parsedPrice == null || parsedPrice > 1000000000000) return null;
       return BillItemInput(
         name: name.text,
         unit: unit.text,
@@ -106,8 +106,9 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
           'Đơn giá (VND nguyên)',
           price,
           keyboard: TextInputType.number,
-          helperText:
-              parsedPrice != null ? 'Hiển thị: ${formatVnd(parsedPrice)}' : null,
+          helperText: parsedPrice != null
+              ? 'Hiển thị: ${formatVnd(parsedPrice)}'
+              : null,
         ),
         field(
           'ocr-quantity',
@@ -133,7 +134,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 14),
             child: Text(
-              'Cần kiểm tra: điền đủ tên, đơn vị, giá nguyên không âm và số lượng dương tối đa 4 số lẻ. Thành tiền phải nguyên VND.',
+              'Cần kiểm tra: điền đủ tên, đơn vị, giá nguyên từ 0 đến 1.000.000.000.000 đ và số lượng dương tối đa 4 số lẻ. Thành tiền phải nguyên VND.',
               style: TextStyle(color: ExmaColors.dangerInk),
             ),
           ),
@@ -151,7 +152,12 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
       ],
       bottom: FilledButton(
         key: const Key('ocr-save-line'),
-        onPressed: item == null ? null : () => Navigator.pop(context, item),
+        onPressed: item == null
+            ? null
+            : () {
+                final latest = value;
+                if (latest != null) Navigator.pop(context, latest);
+              },
         child: const Text('Lưu dòng đã kiểm tra'),
       ),
     );

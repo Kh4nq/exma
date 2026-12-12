@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,8 @@ import '../../bills/presentation/bill_widgets.dart';
 import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../smart_ai/receipt/vietnamese_receipt_parser.dart';
 import '../application/ocr_providers.dart';
+import '../application/ocr_batch_controller.dart';
+import 'ocr_batch_screen.dart';
 import '../application/ocr_review_controller.dart';
 import '../data/receipt_image_picker.dart';
 import '../data/receipt_image_memory_store.dart';
@@ -36,6 +40,33 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   CorrectingReceiptImagePicker? _selectionPicker;
   ReceiptImageSelection? _selection;
   bool _applied = false;
+
+  List<String>? _batchPaths;
+
+  Future<void> _pickBatch() async {
+    if (busy) return;
+    final generation = ReceiptImageMemoryStore.generation;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final paths = await ref.read(pickBatchProvider)();
+      if (!mounted || generation != ReceiptImageMemoryStore.generation) return;
+      final unique = paths.where((p) => p.trim().isNotEmpty).toSet().toList();
+      if (unique.length > OcrBatchController.limit) {
+        error = 'Chọn tối đa ${OcrBatchController.limit} ảnh mỗi lượt.';
+      } else if (unique.isNotEmpty) {
+        _batchPaths = unique;
+      }
+    } catch (_) {
+      if (mounted && generation == ReceiptImageMemoryStore.generation) {
+        error = 'Không mở được danh sách ảnh. Vui lòng thử lại.';
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> _releaseSelection() async {
     final selection = _selection;
@@ -248,6 +279,28 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   @override
   Widget build(BuildContext context) {
     ref.watch(receiptImageMemorySessionProvider);
+    ref.listen(billSessionProvider, (previous, next) {
+      if (previous?.mode == next.mode &&
+          previous?.userId == next.userId &&
+          previous?.sessionExpired == next.sessionExpired) return;
+      final route = ModalRoute.of(context);
+      setState(() {
+        _batchPaths = null;
+        _pasteCtrl.clear();
+        error = null;
+      });
+      unawaited(retake());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && route != null && route.isActive && !route.isCurrent) {
+          Navigator.of(context).popUntil((r) => r == route || r.isFirst);
+        }
+      });
+    });
+    if (_batchPaths != null) {
+      return OcrBatchScreen(
+          paths: _batchPaths!,
+          onClose: () => setState(() => _batchPaths = null));
+    }
     if (review != null) {
       return PopScope(
         canPop: false,
@@ -376,6 +429,18 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
               photoSupported ? 'Chọn từ thư viện' : 'Chọn ảnh để đối chiếu'),
         ),
         const SizedBox(height: 10),
+        if (photoSupported &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            !ref.watch(isMockOcrProvider) &&
+            !ref.watch(billSessionProvider).sessionExpired &&
+            ref.watch(billSessionProvider).mode != AppMode.unauthenticated)
+          OutlinedButton.icon(
+            key: const Key('ocr-batch'),
+            onPressed: busy ? null : _pickBatch,
+            icon: const Icon(Icons.collections_outlined),
+            label: const Text('Chọn nhiều hóa đơn (tối đa 10 ảnh)'),
+          ),
         if (photoSupported)
           OutlinedButton.icon(
             key: const Key('ocr-toggle-paste-text'),

@@ -8,10 +8,25 @@ import '../data/receipt_image_memory_store.dart';
 
 /// Opens only the local/session receipt original across Mobile, Desktop, and Web.
 /// Image failures keep the review route intact without crashing.
-class ReceiptImageScreen extends StatelessWidget {
+class ReceiptImageScreen extends StatefulWidget {
   const ReceiptImageScreen({super.key, required this.path});
 
   final String path;
+
+  @override
+  State<ReceiptImageScreen> createState() => _ReceiptImageState();
+}
+
+class _ReceiptImageState extends State<ReceiptImageScreen> {
+  String get path => widget.path;
+
+  @override
+  void dispose() {
+    if (!kIsWeb && !_isNetworkOrBlobPath(path)) {
+      ResizeImage.resizeIfNeeded(1440, null, FileImage(File(path))).evict();
+    }
+    super.dispose();
+  }
 
   bool _isNetworkOrBlobPath(String raw) {
     final lower = raw.trim().toLowerCase();

@@ -130,7 +130,7 @@ class GuestBillRepository implements BillRepository {
     final now = DateTime.now().toUtc().toIso8601String();
     final totalVnd = input.items.fold<int>(0, (s, i) => s + i.lineTotalVnd);
 
-    await db.transaction((txn) async {
+    return db.transaction((txn) async {
       await txn.insert('guest_bills', {
         'id': billId,
         'owner_id': _guestOwnerId,
@@ -149,9 +149,11 @@ class GuestBillRepository implements BillRepository {
         'created_at': now,
       });
       await _replaceItems(txn, billId, input.scope, input.items);
+      // Hydration must succeed before committing a new guest draft. Otherwise
+      // a retry after a failed read could create a second bill.
+      final row = await _requireBill(txn, billId, expectedStatus: 'DRAFT');
+      return _hydrateBill(txn, row, await _loadParticipantNames(txn));
     });
-
-    return (await getBillDetail(billId)).data;
   }
 
   @override

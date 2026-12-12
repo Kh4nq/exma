@@ -49,6 +49,7 @@ class OcrReviewController extends ChangeNotifier {
           i.name == null ||
           i.quantity == null ||
           i.unitPriceVnd == null ||
+          i.unitPriceVnd! > 1000000000000 ||
           totalFor(i) != i.lineTotalVnd) {
         return null;
       }

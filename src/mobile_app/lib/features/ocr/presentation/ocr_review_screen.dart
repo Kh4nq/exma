@@ -24,6 +24,7 @@ class OcrReviewScreen extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback? onRetake;
   final VoidCallback? onApply;
+  final VoidCallback? onSaveDraft;
 
   const OcrReviewScreen({
     super.key,
@@ -32,19 +33,22 @@ class OcrReviewScreen extends StatelessWidget {
     required this.onCancel,
     this.onRetake,
     this.onApply,
+    this.onSaveDraft,
   });
 
   Future<void> _editLine(BuildContext context, int index) async {
     final edited = await Navigator.push<BillItemInput>(
       context,
       MaterialPageRoute(
-        builder: (_) => OcrEditLineScreen(item: controller.items[index], memoryScope: memoryScope),
+        builder: (_) => OcrEditLineScreen(
+            item: controller.items[index], memoryScope: memoryScope),
       ),
     );
     if (edited != null && context.mounted) {
       controller.update(index, edited);
     }
   }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: controller,
@@ -57,7 +61,9 @@ class OcrReviewScreen extends StatelessWidget {
           return BillPage(
             title: 'Kiểm tra hóa đơn',
             actions: [
-              TextButton(onPressed: onCancel, child: const Text('Hủy OCR')),
+              TextButton(
+                  onPressed: onCancel,
+                  child: Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
             ],
             children: [
               Text(
@@ -218,14 +224,18 @@ class OcrReviewScreen extends StatelessWidget {
             ],
             bottom: FilledButton(
               key: const Key('ocr-apply'),
-              onPressed: c.canApply && context.canPop()
-                  ? () {
-                      final payload = c.toApplyPayload();
-                      onApply?.call();
-                      context.pop<OcrApplyPayload>(payload);
-                    }
-                  : null,
-              child: const Text('Xác nhận tiền VND và đưa vào nháp'),
+              onPressed: onSaveDraft != null
+                  ? (c.canApply ? onSaveDraft : null)
+                  : c.canApply && context.canPop()
+                      ? () {
+                          final payload = c.toApplyPayload();
+                          onApply?.call();
+                          context.pop<OcrApplyPayload>(payload);
+                        }
+                      : null,
+              child: Text(onSaveDraft == null
+                  ? 'Xác nhận tiền VND và đưa vào nháp'
+                  : 'Xác nhận VND và lưu nháp cá nhân'),
             ),
           );
         },

@@ -37,21 +37,56 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
     _lastCorrection = null;
     final pickedPath = await sourcePicker.pickImage(source);
     if (pickedPath == null) return null;
+    return _prepare(pickedPath);
+  }
+
+  /// The queue uses a private picker instance. Never persist a transient source.
+  Future<ReceiptImageSelection> prepareBatch(String path) async {
+    _lastCorrection = null;
+    _lastSelection = null;
+    await _prepare(path);
+    final image = lastSelection!;
+    if (image.originalPath == path) {
+      throw const FormatException('Could not retain a private original');
+    }
+    return image;
+  }
+
+  Future<void> discardCopy(String path) =>
+      discard((originalPath: path, ocrPath: path, corrected: false));
+
+  // A platform timeout does not cancel the native operation. Reclaim a copy
+  // returned after the caller has already fallen back or cancelled.
+  Future<T?> _nativeCopy<T>(String method, Map<String, Object> args) {
+    var expired = false;
+    return channel.invokeMethod<T>(method, args).then((value) {
+      if (expired) {
+        final path = value is Map ? value['path'] : value;
+        if (path is String && path != args['path'])
+          unawaited(discardCopy(path));
+      }
+      return value;
+    }).timeout(const Duration(seconds: 15), onTimeout: () {
+      expired = true;
+      throw TimeoutException(method);
+    });
+  }
+
+  Future<String> _prepare(String pickedPath) async {
     var originalPath = pickedPath;
     try {
       // The picker can return a short-lived cache path. Save a separate copy
       // without rewriting its encoding, extension or orientation metadata.
-      originalPath = await channel
-              .invokeMethod<String>('retainOriginal', {'path': pickedPath})
-              .timeout(const Duration(seconds: 15)) ??
-          pickedPath;
-      final reply = await channel.invokeMethod<Object?>(
+      originalPath =
+          await _nativeCopy<String>('retainOriginal', {'path': pickedPath}) ??
+              pickedPath;
+      final reply = await _nativeCopy<Object?>(
         'correctImage',
         {
           'path': originalPath,
           if (saveDebugOverlay) 'debugOverlay': true,
         },
-      ).timeout(const Duration(seconds: 15));
+      );
       final decision = reply is Map && reply.keys.every((key) => key is String)
           ? Map<String, Object?>.from(reply)
           : null;

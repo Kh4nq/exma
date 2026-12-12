@@ -204,6 +204,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
   ItemCategory category = ItemCategory.uncategorized;
   bool manualCategory = false, suggesting = false;
   bool categoryTouched = false;
+  late final _initialScope = widget.editor.memoryScope;
 
   void _chooseCategory(ItemCategory value) => setState(() {
     manualCategory = true;
@@ -454,6 +455,12 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
       onError: (_, __) => invalidateSuggestion(),
     );
 
+    if (widget.editor.disposed || _initialScope != widget.editor.memoryScope) {
+      return AlertDialog(
+        content: const Text('Phạm vi hóa đơn đã đổi. Hãy mở lại món để chỉnh sửa.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Đóng'))],
+      );
+    }
     final item = value;
     final parsedPrice = _parsedUnitPrice;
     final allowed = widget.editor.allowedParticipants;
@@ -877,7 +884,10 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
               ? null
               : () {
                   try {
-                    widget.editor.putItem(item, index: widget.index, categoryEdited: _categoryEdited);
+                    final latest = value;
+                    if (latest == null || widget.editor.disposed || _initialScope != widget.editor.memoryScope) return;
+                    widget.editor.putItem(latest, index: widget.index,
+                        categoryEdited: _categoryEdited);
                     Navigator.pop(context);
                   } catch (e) {
                     setState(() {

@@ -68,8 +68,44 @@ void main() {
       expect(hasForeignMoney(raw), isTrue);
     }
     expect(hasForeignMoney('Cà phê 25.000 ₫ - VND'), isFalse);
+    expect(hasForeignMoney('DAK LAK\nCà phê 1 x 25000 25000\nTổng 25000 VND'),
+        isFalse);
+    expect(hasForeignMoney('20 LAK'), isTrue);
     expect(foreignPriceVnd('1.15', 90), 104);
     expect(foreignPriceVnd('1,500', 25500), isNull);
+  });
+
+  test('pending OCR cannot be applied to an automatically changed group', () {
+    final c = editor();
+    final scope = c.memoryScope;
+    c.updateGroups(const [BillGroup('other', 'Other', people)]);
+    expect(c.groupId, 'other');
+    expect(
+        c.applyOcrPayload(OcrApplyPayload(items: [line('EQUAL')]),
+            expectedScope: scope),
+        isFalse);
+    expect(c.items, isEmpty);
+  });
+
+  test('manual splits survive PERSONAL edits, OCR append and deletion', () {
+    final c = editor()
+      ..putItem(line('RATIO'))
+      ..putItem(line('PERCENT'));
+    c.setScope('PERSONAL');
+    c.removeItem(0);
+    c.putItem(
+        BillItemInput(
+            name: 'Edited',
+            unit: 'bag',
+            quantity: ExactQuantity.parse('1'),
+            unitPriceVnd: 33333),
+        index: 0);
+    c.appendOcrItems([line('EQUAL')]);
+    c.setScope('GROUP', group: 'g');
+    expect(c.items.first.name, 'Edited');
+    expect(c.items.first.unitPriceVnd, 33333);
+    expect(c.items.first.beneficiaryWeights, {'a': 70, 'b': 30});
+    expect(c.items.last.beneficiaryIds, isEmpty);
   });
 
   test('HD05 VND cannot be appended to foreign drafts', () {

@@ -5,6 +5,9 @@ import '../../../app/theme.dart';
 import '../../../shared/currency_format.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
+import '../../ocr/data/receipt_image_memory_store.dart';
+import '../../ocr/application/ocr_providers.dart';
+import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
 import '../../search_stats/application/search_stats_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
@@ -140,14 +143,24 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       );
       return;
     }
-    final result = await context.push<Object?>('/bills/${widget.draftId}/ocr', extra: c.memoryScope);
-    if (!mounted || result == null) return;
-    final applied = switch (result) {
-      OcrApplyPayload p => c.applyOcrPayload(p),
+    final scope = c.memoryScope;
+    final picker = ref.read(receiptImagePickerProvider);
+    final result = await context.push<Object?>(
+        '/bills/${widget.draftId}/ocr', extra: scope);
+    if (result == null) return;
+    final applied = mounted && scope == c.memoryScope && switch (result) {
+      OcrApplyPayload p => c.applyOcrPayload(p, expectedScope: scope),
       List<BillItemInput> items => c.appendOcrItems(items),
       _ => false,
     };
     if (!applied) {
+      if (result is OcrApplyPayload && result.imagePath != null) {
+        ReceiptImageMemoryStore.releasePickedBytes(result.imagePath!);
+        if (picker is CorrectingReceiptImagePicker) {
+          await picker.discardCopy(result.imagePath!);
+        }
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(

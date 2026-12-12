@@ -1,7 +1,8 @@
 /// HD05 only represents whole VND. Absence of a marker is not evidence of VND:
 /// applying a review also requires an explicit VND acknowledgement.
 final _foreignMoney = RegExp(
-  r'[$€£¥₩฿₹₽₱₭៛]|(?:^|[^a-z])(?:usd|eur|jpy|krw|thb|sgd|gbp|aud|cny|rmb|hkd|cad|inr|myr|php|idr|twd|chf|nzd|khr|lak)(?![a-z])',
+  r'[$€£¥₩฿₹₽₱₭៛]|(?:^|[^a-z])(?:usd|eur|jpy|krw|thb|sgd|gbp|aud|cny|rmb|hkd|cad|inr|myr|php|idr|twd|chf|nzd|khr)(?![a-z])'
+  r'|(?:^|[^a-z])lak[ \t:]*\d|\d[ \t]*lak(?![a-z])',
   caseSensitive: false,
 );
 
