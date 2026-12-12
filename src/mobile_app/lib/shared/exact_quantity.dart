@@ -1,3 +1,8 @@
+/// Native storage uses signed BIGINT. Web must also survive JS/JSON round trips.
+final maxExactVnd = const bool.fromEnvironment('dart.library.js_interop')
+    ? BigInt.from(9007199254740991)
+    : BigInt.parse('9223372036854775807');
+
 /// Exact NUMERIC(12,4), represented as integer units of 1/10000.
 class ExactQuantity {
   final String value;
@@ -19,8 +24,7 @@ class ExactQuantity {
     if (product % BigInt.from(10000) != BigInt.zero)
       throw FormatException('NON_INTEGER_LINE_TOTAL');
     final total = product ~/ BigInt.from(10000);
-    if (total > BigInt.parse('9223372036854775807'))
-      throw RangeError('VND exceeds int64');
+    if (total > maxExactVnd) throw RangeError('VND exceeds exact integer range');
     return total.toInt();
   }
 

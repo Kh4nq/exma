@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
+import '../../smart_ai/corrections/correction_hints.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
 
 class OcrEditLineScreen extends StatefulWidget {
   final ParsedReceiptItem item;
-  const OcrEditLineScreen({super.key, required this.item});
+  const OcrEditLineScreen({super.key, required this.item, this.memoryScope});
+  final CorrectionScope? memoryScope;
   @override
   State<OcrEditLineScreen> createState() => _OcrEditLineScreenState();
 }
@@ -40,7 +43,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
   BillItemInput? get value {
     try {
       final parsedPrice = _parsedUnitPrice;
-      if (parsedPrice == null) return null;
+      if (parsedPrice == null || parsedPrice > 1000000000000) return null;
       return BillItemInput(
         name: name.text,
         unit: unit.text,
@@ -90,13 +93,22 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
         ),
         const SizedBox(height: 6),
         field('ocr-name', 'Tên món', name),
+        if (widget.memoryScope != null)
+          CorrectionHints(
+            scope: widget.memoryScope!,
+            name: name.text,
+            category: category,
+            onName: (v) => setState(() => name.text = v),
+            onCategory: (v) => setState(() => category = v),
+          ),
         field(
           'ocr-price',
           'Đơn giá (VND nguyên)',
           price,
           keyboard: TextInputType.number,
-          helperText:
-              parsedPrice != null ? 'Hiển thị: ${formatVnd(parsedPrice)}' : null,
+          helperText: parsedPrice != null
+              ? 'Hiển thị: ${formatVnd(parsedPrice)}'
+              : null,
         ),
         field(
           'ocr-quantity',
@@ -107,6 +119,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
         field('ocr-unit', 'Đơn vị', unit),
         ExmaFieldCard(
           child: DropdownButtonFormField<ItemCategory>(
+            key: ValueKey(category),
             initialValue: category,
             isExpanded: true,
             decoration: exmaEmbeddedDecoration(labelText: 'Phân loại'),
@@ -121,7 +134,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 14),
             child: Text(
-              'Cần kiểm tra: điền đủ tên, đơn vị, giá nguyên không âm và số lượng dương tối đa 4 số lẻ. Thành tiền phải nguyên VND.',
+              'Cần kiểm tra: điền đủ tên, đơn vị, giá nguyên từ 0 đến 1.000.000.000.000 đ và số lượng dương tối đa 4 số lẻ. Thành tiền phải nguyên VND.',
               style: TextStyle(color: ExmaColors.dangerInk),
             ),
           ),
@@ -139,7 +152,12 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
       ],
       bottom: FilledButton(
         key: const Key('ocr-save-line'),
-        onPressed: item == null ? null : () => Navigator.pop(context, item),
+        onPressed: item == null
+            ? null
+            : () {
+                final latest = value;
+                if (latest != null) Navigator.pop(context, latest);
+              },
         child: const Text('Lưu dòng đã kiểm tra'),
       ),
     );

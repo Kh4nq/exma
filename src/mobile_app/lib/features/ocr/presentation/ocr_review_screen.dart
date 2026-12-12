@@ -4,6 +4,7 @@ import '../../../app/theme.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/ocr_review_controller.dart';
+import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
 import 'ocr_edit_line_screen.dart';
 import 'receipt_image_screen.dart';
@@ -19,29 +20,35 @@ String _reviewReasonLabel(ReviewReason reason) => switch (reason) {
 
 class OcrReviewScreen extends StatelessWidget {
   final OcrReviewController controller;
+  final CorrectionScope? memoryScope;
   final VoidCallback onCancel;
   final VoidCallback? onRetake;
   final VoidCallback? onApply;
+  final VoidCallback? onSaveDraft;
 
   const OcrReviewScreen({
     super.key,
     required this.controller,
+    this.memoryScope,
     required this.onCancel,
     this.onRetake,
     this.onApply,
+    this.onSaveDraft,
   });
 
   Future<void> _editLine(BuildContext context, int index) async {
     final edited = await Navigator.push<BillItemInput>(
       context,
       MaterialPageRoute(
-        builder: (_) => OcrEditLineScreen(item: controller.items[index]),
+        builder: (_) => OcrEditLineScreen(
+            item: controller.items[index], memoryScope: memoryScope),
       ),
     );
     if (edited != null && context.mounted) {
       controller.update(index, edited);
     }
   }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: controller,
@@ -54,7 +61,9 @@ class OcrReviewScreen extends StatelessWidget {
           return BillPage(
             title: 'Kiểm tra hóa đơn',
             actions: [
-              TextButton(onPressed: onCancel, child: const Text('Hủy OCR')),
+              TextButton(
+                  onPressed: onCancel,
+                  child: Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
             ],
             children: [
               Text(
@@ -63,8 +72,14 @@ class OcrReviewScreen extends StatelessWidget {
               ),
               if (c.source.purchaseDateGuess != null)
                 Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
+              if (c.ambiguousCurrency)
+                const ExmaCalloutCard(
+                  child: Text(
+                    'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
+                  ),
+                ),
               const Text(
-                'Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
+                'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
               ),
               if (onRetake != null || hasImagePath) ...[
                 const SizedBox(height: 10),
@@ -201,9 +216,13 @@ class OcrReviewScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              ExmaCalloutCard(
-                child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
-              ),
+              if (c.checkedTotal == null)
+                const Text(
+                    'Tổng vượt giới hạn. Hãy kiểm tra lại số lượng và đơn giá.')
+              else
+                ExmaCalloutCard(
+                  child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
+                ),
               if (c.items.isEmpty)
                 const Text(
                   'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.',
@@ -215,14 +234,18 @@ class OcrReviewScreen extends StatelessWidget {
             ],
             bottom: FilledButton(
               key: const Key('ocr-apply'),
-              onPressed: c.canApply && context.canPop()
-                  ? () {
-                      final payload = c.toApplyPayload();
-                      onApply?.call();
-                      context.pop<OcrApplyPayload>(payload);
-                    }
-                  : null,
-              child: const Text('Đưa vào nháp & gán người hưởng'),
+              onPressed: onSaveDraft != null
+                  ? (c.canApply ? onSaveDraft : null)
+                  : c.canApply && context.canPop()
+                      ? () {
+                          final payload = c.toApplyPayload();
+                          onApply?.call();
+                          context.pop<OcrApplyPayload>(payload);
+                        }
+                      : null,
+              child: Text(onSaveDraft == null
+                  ? 'Xác nhận tiền VND và đưa vào nháp'
+                  : 'Xác nhận VND và lưu nháp cá nhân'),
             ),
           );
         },

@@ -22,6 +22,7 @@ import '../features/home/presentation/guest_home_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/ocr/presentation/ocr_scan_screen.dart';
+import '../features/smart_ai/corrections/correction_memory.dart';
 import '../features/search_stats/presentation/item_search_screen.dart';
 import '../features/search_stats/presentation/monthly_stats_screen.dart';
 import '../features/search_stats/presentation/price_history_screen.dart';
@@ -160,7 +161,21 @@ GoRouter createBillRouter({
             autoStartOcr: s.uri.queryParameters['ocr'] == '1',
           ),
         ),
-        GoRoute(path: '/bills/:id/ocr', builder: (_, s) => const OcrScanScreen()),
+        GoRoute(
+          path: '/bills/:id/ocr',
+          builder: (_, s) {
+            final extra = s.extra;
+            if (extra is ({CorrectionScope? memoryScope, bool allowBatch})) {
+              return OcrScanScreen(
+                memoryScope: extra.memoryScope,
+                allowBatch: s.pathParameters['id'] == 'new' && extra.allowBatch,
+              );
+            }
+            return OcrScanScreen(
+              memoryScope: extra is CorrectionScope ? extra : null,
+            );
+          },
+        ),
         GoRoute(
           path: '/bills/:id/edit',
           builder: (_, s) =>
