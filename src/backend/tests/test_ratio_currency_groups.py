@@ -256,7 +256,8 @@ def test_claim_approve_resets_percent_split_mode_and_removed_member_cleaned_from
 ) -> None:
     grp, chi_tok, chi, an_tok, an = _create_group_with_members(client, db_session)
 
-    # Create a GROUP draft with a PERCENT item split between Chi (70%) and An (30%)
+    # Create a GROUP draft with Item 0 PERCENT split between Chi (70%) and An (30%),
+    # and Item 1 EQUAL assigned initially to Chi only.
     draft = assert_ok_envelope(
         client.post(
             "/api/v1/bills",
@@ -276,30 +277,39 @@ def test_claim_approve_resets_percent_split_mode_and_removed_member_cleaned_from
                         "beneficiary_ids": [chi.id, an.id],
                         "split_mode": "PERCENT",
                         "beneficiary_weights": {chi.id: 70, an.id: 30},
-                    }
+                    },
+                    {
+                        "name": "Nước ngọt",
+                        "unit": "chai",
+                        "unit_price_vnd": 100000,
+                        "quantity": "1",
+                        "category_code": "FOOD_DRINK",
+                        "beneficiary_ids": [chi.id],
+                    },
                 ],
             },
         ),
         201,
     )
 
-    # Open claims, An submits claiming item 0, owner approves -> split_mode resets to EQUAL cleanly
+    # Open claims, An submits claiming item 1 only -> removes An from item 0 (resets PERCENT -> EQUAL)
+    # and adds An to item 1.
     cr = assert_ok_envelope(
         client.post(
             f"/api/v1/bills/{draft['id']}/claim-requests",
             headers=auth_headers(chi_tok),
             json={"expected_version": draft["version"]},
         ),
-        201,
+        200,
     )
-    item_id = draft["items"][0]["id"]
+    item1_id = draft["items"][1]["id"]
     after_sub = assert_ok_envelope(
         client.post(
             f"/api/v1/claim-requests/{cr['id']}/proposals",
             headers=auth_headers(an_tok),
             json={
                 "expected_content_version": draft["content_version"],
-                "selected_item_ids": [item_id],
+                "selected_item_ids": [item1_id],
             },
         ),
         201,
@@ -326,6 +336,9 @@ def test_claim_approve_resets_percent_split_mode_and_removed_member_cleaned_from
         200,
     )
     assert after_approve["items"][0]["split_mode"] == "EQUAL"
+    assert an.id in {
+        a["beneficiary_id"] for a in after_approve["items"][1]["allocations"]
+    }
     assert_ok_envelope(
         client.post(
             f"/api/v1/bills/{draft['id']}/claim-requests/close",
@@ -335,7 +348,7 @@ def test_claim_approve_resets_percent_split_mode_and_removed_member_cleaned_from
         200,
     )
 
-    # Owner removes An (no open debt yet) -> An is automatically removed from draft's allocations
+    # Owner removes An (no open debt yet) -> An is automatically removed from draft's item 1 allocations
     assert_ok_envelope(
         client.delete(
             f"/api/v1/groups/{grp['id']}/members/{an.id}",
@@ -347,9 +360,9 @@ def test_claim_approve_resets_percent_split_mode_and_removed_member_cleaned_from
         client.get(f"/api/v1/bills/{draft['id']}", headers=auth_headers(chi_tok)),
         200,
     )
-    alloc_bids = [a["beneficiary_id"] for a in after_remove["items"][0]["allocations"]]
+    alloc_bids = [a["beneficiary_id"] for a in after_remove["items"][1]["allocations"]]
     assert alloc_bids == [chi.id]
-    assert after_remove["items"][0]["allocations"][0]["share_amount_vnd"] == 300000
+    assert after_remove["items"][1]["allocations"][0]["share_amount_vnd"] == 100000
 
     confirmed = assert_ok_envelope(
         client.post(
