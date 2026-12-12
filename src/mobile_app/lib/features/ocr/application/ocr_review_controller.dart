@@ -1,16 +1,19 @@
 import 'package:flutter/foundation.dart';
 import '../../bills/domain/bill_repository.dart';
+import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
 
 /// Validated OCR output including line items, header guesses, and local image path.
 class OcrApplyPayload {
   final List<BillItemInput> items;
+  final Map<int, LineEdit> edits;
   final String? merchantGuess;
   final String? purchaseDateGuess;
   final String? imagePath;
 
   const OcrApplyPayload({
     required this.items,
+    this.edits = const {},
     this.merchantGuess,
     this.purchaseDateGuess,
     this.imagePath,
@@ -20,9 +23,11 @@ class OcrApplyPayload {
 class OcrReviewController extends ChangeNotifier {
   final OcrParseResult source;
   final String? imagePath;
+  final List<ParsedReceiptItem> _originals;
   List<ParsedReceiptItem> _items;
   OcrReviewController(this.source, {this.imagePath})
-      : _items = List.of(source.items);
+      : _originals = List.of(source.items),
+        _items = List.of(source.items);
   List<ParsedReceiptItem> get items => List.unmodifiable(_items);
   int? totalFor(ParsedReceiptItem i) {
     try {
@@ -67,6 +72,14 @@ class OcrReviewController extends ChangeNotifier {
 
   OcrApplyPayload toApplyPayload() => OcrApplyPayload(
         items: toDraftItems(),
+        edits: {
+          for (var i = 0; i < _items.length; i++)
+            i: (
+              ocrName: _originals[i].name,
+              categoryEdited: _items[i].suggestedCategoryCode !=
+                  _originals[i].suggestedCategoryCode
+            ),
+        },
         merchantGuess: source.merchantGuess,
         purchaseDateGuess: source.purchaseDateGuess,
         imagePath: imagePath,
@@ -89,6 +102,7 @@ class OcrReviewController extends ChangeNotifier {
   }
 
   void remove(int index) {
+    _originals.removeAt(index);
     _items = List.of(_items)..removeAt(index);
     notifyListeners();
   }

@@ -4,6 +4,7 @@ import '../../../app/theme.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/ocr_review_controller.dart';
+import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
 import 'ocr_edit_line_screen.dart';
 import 'receipt_image_screen.dart';
@@ -19,6 +20,7 @@ String _reviewReasonLabel(ReviewReason reason) => switch (reason) {
 
 class OcrReviewScreen extends StatelessWidget {
   final OcrReviewController controller;
+  final CorrectionScope? memoryScope;
   final VoidCallback onCancel;
   final VoidCallback? onRetake;
   final VoidCallback? onApply;
@@ -26,6 +28,7 @@ class OcrReviewScreen extends StatelessWidget {
   const OcrReviewScreen({
     super.key,
     required this.controller,
+    this.memoryScope,
     required this.onCancel,
     this.onRetake,
     this.onApply,
@@ -35,7 +38,7 @@ class OcrReviewScreen extends StatelessWidget {
     final edited = await Navigator.push<BillItemInput>(
       context,
       MaterialPageRoute(
-        builder: (_) => OcrEditLineScreen(item: controller.items[index]),
+        builder: (_) => OcrEditLineScreen(item: controller.items[index], memoryScope: memoryScope),
       ),
     );
     if (edited != null && context.mounted) {

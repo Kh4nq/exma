@@ -140,7 +140,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       );
       return;
     }
-    final result = await context.push<Object?>('/bills/${widget.draftId}/ocr');
+    final result = await context.push<Object?>('/bills/${widget.draftId}/ocr', extra: c.memoryScope);
     if (!mounted || result == null) return;
     final applied = switch (result) {
       OcrApplyPayload p => c.applyOcrPayload(p),

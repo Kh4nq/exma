@@ -3,10 +3,11 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'local_bill_image_store.dart';
 
-/// Manages `exma_local.db` with 3 isolated table groups (HD02 §6):
+/// Manages `exma_local.db` with 4 isolated table groups (HD02 §6):
 /// 1. `guest_*` (offline guest bills, items, allocations, participants)
 /// 2. `local_bill_images` (local photo paths keyed by `scope_namespace`)
 /// 3. `account_read_cache` (offline read-only cache keyed by `user_id`)
+/// 4. `ai_corrections` (private edit history per namespace and context)
 class ExmaLocalDb {
   static const dbName = 'exma_local.db';
   static const defaultGuestId = 'guest_0001';
@@ -26,7 +27,7 @@ class ExmaLocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -50,9 +51,30 @@ class ExmaLocalDb {
         'ALTER TABLE guest_item_allocations ADD COLUMN split_weight INTEGER',
       );
     }
+    if (oldVersion < 3) await _createCorrections(db);
+  }
+
+  Future<void> _createCorrections(Database db) async {
+    await db.execute('''CREATE TABLE ai_corrections (
+      id INTEGER PRIMARY KEY,
+      namespace TEXT NOT NULL,
+      context TEXT NOT NULL,
+      bill_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      line INTEGER NOT NULL,
+      confirmed INTEGER NOT NULL,
+      ocr_key TEXT,
+      name TEXT NOT NULL,
+      name_key TEXT NOT NULL,
+      category TEXT,
+      UNIQUE(namespace, bill_id, line)
+    )''');
+    await db.execute('''CREATE INDEX ai_correction_history
+      ON ai_corrections(namespace, confirmed, id)''');
   }
 
   Future<void> _onCreate(Database db, int version) async {
+    await _createCorrections(db);
     await db.execute('''
       CREATE TABLE guest_participants (
         id TEXT PRIMARY KEY,

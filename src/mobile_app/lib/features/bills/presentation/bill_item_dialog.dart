@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
+import '../../smart_ai/corrections/correction_hints.dart';
 import '../../../core/domain/bill_splitter.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
 import '../../../shared/currency_format.dart';
@@ -202,6 +203,22 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
       unit = TextEditingController(text: 'phần');
   ItemCategory category = ItemCategory.uncategorized;
   bool manualCategory = false, suggesting = false;
+  bool categoryTouched = false;
+
+  void _chooseCategory(ItemCategory value) => setState(() {
+    manualCategory = true;
+    categoryTouched = true;
+    category = value;
+  });
+
+  bool? get _categoryEdited {
+    if (!categoryTouched) return null;
+    try {
+      return category.jsonValue != ref.read(categoryClassifierProvider).classify(name.text).categoryCode;
+    } catch (_) {
+      return false;
+    }
+  }
   List<String> ids = [];
   String splitMode = 'EQUAL';
   final Map<String, int> weights = {};
@@ -641,12 +658,12 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                     for (final c in ItemCategory.values)
                       DropdownMenuItem(value: c, child: Text(categoryLabel(c))),
                   ],
-                  onChanged: (v) => setState(() {
-                    manualCategory = true;
-                    category = v!;
-                  }),
+                  onChanged: (v) => _chooseCategory(v!),
                 ),
               ),
+              if (widget.editor.memoryScope != null && widget.editor.memory != null)
+                CorrectionHints(scope: widget.editor.memoryScope!, name: name.text,
+                  category: category, onCategory: _chooseCategory),
               if (_mathLineTotal == null && (attempted || _hasInvalidMathInput))
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
@@ -860,7 +877,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
               ? null
               : () {
                   try {
-                    widget.editor.putItem(item, index: widget.index);
+                    widget.editor.putItem(item, index: widget.index, categoryEdited: _categoryEdited);
                     Navigator.pop(context);
                   } catch (e) {
                     setState(() {

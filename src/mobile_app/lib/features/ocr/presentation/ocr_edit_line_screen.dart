@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
+import '../../smart_ai/corrections/correction_hints.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
 
 class OcrEditLineScreen extends StatefulWidget {
   final ParsedReceiptItem item;
-  const OcrEditLineScreen({super.key, required this.item});
+  const OcrEditLineScreen({super.key, required this.item, this.memoryScope});
+  final CorrectionScope? memoryScope;
   @override
   State<OcrEditLineScreen> createState() => _OcrEditLineScreenState();
 }
@@ -90,6 +93,14 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
         ),
         const SizedBox(height: 6),
         field('ocr-name', 'Tên món', name),
+        if (widget.memoryScope != null)
+          CorrectionHints(
+            scope: widget.memoryScope!,
+            name: name.text,
+            category: category,
+            onName: (v) => setState(() => name.text = v),
+            onCategory: (v) => setState(() => category = v),
+          ),
         field(
           'ocr-price',
           'Đơn giá (VND nguyên)',
@@ -107,6 +118,7 @@ class _OcrEditLineScreenState extends State<OcrEditLineScreen> {
         field('ocr-unit', 'Đơn vị', unit),
         ExmaFieldCard(
           child: DropdownButtonFormField<ItemCategory>(
+            key: ValueKey(category),
             initialValue: category,
             isExpanded: true,
             decoration: exmaEmbeddedDecoration(labelText: 'Phân loại'),

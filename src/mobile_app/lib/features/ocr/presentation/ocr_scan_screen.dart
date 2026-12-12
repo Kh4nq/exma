@@ -13,13 +13,15 @@ import '../application/ocr_providers.dart';
 import '../application/ocr_review_controller.dart';
 import '../data/receipt_image_picker.dart';
 import '../data/receipt_image_memory_store.dart';
+import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
 import '../domain/receipt_currency.dart';
 import 'ocr_review_screen.dart';
 import 'receipt_image_screen.dart';
 
 class OcrScanScreen extends ConsumerStatefulWidget {
-  const OcrScanScreen({super.key});
+  const OcrScanScreen({super.key, this.memoryScope});
+  final CorrectionScope? memoryScope;
   @override
   ConsumerState<OcrScanScreen> createState() => _OcrScanScreenState();
 }
@@ -256,6 +258,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         },
         child: OcrReviewScreen(
           controller: review!,
+          memoryScope: widget.memoryScope,
           onCancel: cancel,
           onRetake: retake,
           onApply: () => _applied = true,
