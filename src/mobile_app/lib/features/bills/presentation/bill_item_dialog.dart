@@ -889,6 +889,8 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                     widget.editor.putItem(latest, index: widget.index,
                         categoryEdited: _categoryEdited);
                     Navigator.pop(context);
+                  } on RangeError {
+                    setState(() => _submitError = 'Tổng hóa đơn vượt giới hạn.');
                   } catch (e) {
                     setState(() {
                       _submitError =

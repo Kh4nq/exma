@@ -47,17 +47,19 @@ Map<String, int> splitAmountVnd({
     throw ArgumentError('Weights must match beneficiary IDs');
   }
 
-  final totalWeight = ids.fold<int>(0, (sum, id) => sum + normWeights[id]!);
-  if (mode == 'PERCENT' && totalWeight != 100) {
+  // The final VND shares fit in int64 even when the weighted product does not.
+  final totalWeight = ids.fold<BigInt>(
+      BigInt.zero, (sum, id) => sum + BigInt.from(normWeights[id]!));
+  if (mode == 'PERCENT' && totalWeight != BigInt.from(100)) {
     throw ArgumentError('Percent split weights must sum to 100');
   }
 
   final shares = <String, int>{};
-  final remainders = <String, int>{};
+  final remainders = <String, BigInt>{};
   var allocated = 0;
   for (final id in ids) {
-    final num = lineTotalVnd * normWeights[id]!;
-    final floorVal = num ~/ totalWeight;
+    final num = BigInt.from(lineTotalVnd) * BigInt.from(normWeights[id]!);
+    final floorVal = (num ~/ totalWeight).toInt();
     shares[id] = floorVal;
     remainders[id] = num % totalWeight;
     allocated += floorVal;

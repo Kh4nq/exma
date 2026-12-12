@@ -18,7 +18,6 @@ import 'package:exma_mobile/features/smart_ai/domain/suggestions.dart';
 import 'package:exma_mobile/features/smart_ai/image/correcting_receipt_image_picker.dart';
 import 'package:exma_mobile/features/smart_ai/receipt/vietnamese_receipt_parser.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

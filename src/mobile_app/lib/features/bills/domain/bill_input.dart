@@ -1,6 +1,13 @@
 import '../../../core/domain/bill_splitter.dart';
 import 'bill_models.dart';
 
+/// Reject overflow before constructing a draft or displaying a wrapped sum.
+int? checkedTotalVnd(Iterable<int> amounts) {
+  final total = amounts.fold<BigInt>(
+      BigInt.zero, (sum, amount) => sum + BigInt.from(amount));
+  return total.isValidInt && !total.isNegative ? total.toInt() : null;
+}
+
 class BillItemInput {
   final String name, unit;
   final int unitPriceVnd;
@@ -112,6 +119,9 @@ class CreateBillInput {
     Set<String>? groupMemberIds,
   }) {
     BillScopeType.fromJson(scope);
+    if (checkedTotalVnd(items.map((item) => item.lineTotalVnd)) == null) {
+      throw RangeError('Tổng hóa đơn vượt giới hạn');
+    }
     if (title.trim().isEmpty) throw ArgumentError('Empty title');
     if (currencyCode.trim().isEmpty || exchangeRateToVnd < 1) {
       throw ArgumentError('Invalid currency or exchange rate');

@@ -38,11 +38,16 @@ class OcrReviewController extends ChangeNotifier {
     }
   }
 
+  int? get checkedTotal => checkedTotalVnd(_items.map((i) => totalFor(i) ?? 0));
   int get computedTotalVnd =>
-      _items.fold(0, (sum, i) => sum + (totalFor(i) ?? 0));
-  int? get discrepancyVnd => source.printedTotalVnd == null
-      ? null
-      : source.printedTotalVnd! - computedTotalVnd;
+      checkedTotal ?? (throw RangeError('Tổng hóa đơn vượt giới hạn'));
+  int? get discrepancyVnd {
+    final total = checkedTotal;
+    return source.printedTotalVnd == null || total == null
+        ? null
+        : source.printedTotalVnd! - total;
+  }
+
   BillItemInput? validatedItem(ParsedReceiptItem i) {
     try {
       if (i.needsReview ||
@@ -65,7 +70,9 @@ class OcrReviewController extends ChangeNotifier {
   }
 
   bool get canApply =>
-      _items.isNotEmpty && _items.every((i) => validatedItem(i) != null);
+      _items.isNotEmpty &&
+      checkedTotal != null &&
+      _items.every((i) => validatedItem(i) != null);
   List<BillItemInput> toDraftItems() {
     if (!canApply) throw StateError('Cần kiểm tra các dòng OCR');
     return _items.map((i) => validatedItem(i)!).toList();

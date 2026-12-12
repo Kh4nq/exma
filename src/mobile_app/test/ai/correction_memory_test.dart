@@ -117,6 +117,30 @@ void main() {
         isNull);
   });
 
+  test('history bound retains the most recent confirmed corrections', () async {
+    final sql = await db.database;
+    final batch = sql.batch();
+    for (var i = 0; i < CorrectionMemory.maxLines; i++) {
+      batch.insert('ai_corrections', {
+        'namespace': personal.namespace,
+        'context': personal.context,
+        'bill_id': 'old$i',
+        'line': 0,
+        'confirmed': 1,
+        'version': 1,
+        'ocr_key': 'old$i',
+        'name': 'Item',
+        'name_key': 'item'
+      });
+    }
+    await batch.commit(noResult: true);
+    await confirm('A', ItemCategory.shopping);
+    expect((await sql.query('ai_corrections')),
+        hasLength(CorrectionMemory.maxLines));
+    expect((await memory.suggest(personal, 'old0')).name, isNull);
+    expect((await memory.suggest(personal, source.name!)).name, 'A');
+  });
+
   test('one vote per confirmed bill, abstain on conflict then recover',
       () async {
     final first = await confirm('A', ItemCategory.shopping);

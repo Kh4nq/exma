@@ -210,9 +210,13 @@ class OcrReviewScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              ExmaCalloutCard(
-                child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
-              ),
+              if (c.checkedTotal == null)
+                const Text(
+                    'Tổng vượt giới hạn. Hãy kiểm tra lại số lượng và đơn giá.')
+              else
+                ExmaCalloutCard(
+                  child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
+                ),
               if (c.items.isEmpty)
                 const Text(
                   'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.',

@@ -18,7 +18,7 @@ import 'bill_providers.dart';
 final billEditorProvider = ChangeNotifierProvider.autoDispose
     .family<BillEditorController, String>((ref, id) {
   final c = BillEditorController(
-    ref.watch(billRepositoryProvider),
+    ref.read(billRepositoryProvider),
     ref.watch(billSessionProvider),
     ref.read(billParticipantsProvider),
     ref.read(billGroupsProvider),
@@ -27,6 +27,15 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
     loadClaims: (billId) =>
         ref.read(groupRepositoryProvider).getBillClaims(billId),
   );
+  // Preserve unsaved manual input if only the history source is refreshed.
+  // The session watch above still disposes the editor on an account change.
+  ref.listen<BillRepository>(billRepositoryProvider, (_, next) {
+    if (!c.disposed && id == 'new' && c.saved == null && !c.locked) {
+      c._repository = next;
+    } else {
+      ref.invalidateSelf();
+    }
+  });
   ref.listen<List<BillParticipant>>(
     billParticipantsProvider,
     (_, next) => c.updateParticipants(next),
@@ -44,7 +53,8 @@ bool _isValidIsoDate(String value) =>
     DateTime.tryParse(value)?.toIso8601String().substring(0, 10) == value;
 
 class BillEditorController extends ChangeNotifier {
-  final BillRepository repository;
+  BillRepository _repository;
+  BillRepository get repository => _repository;
   final SessionState session;
   final LocalBillImageStore? imageStore;
   final CorrectionMemory? memory;
@@ -55,7 +65,7 @@ class BillEditorController extends ChangeNotifier {
   List<BillGroup> groups;
 
   BillEditorController(
-    this.repository,
+    this._repository,
     this.session,
     List<BillParticipant> initialParticipants,
     List<BillGroup> initialGroups, {
@@ -436,6 +446,12 @@ class BillEditorController extends ChangeNotifier {
       throw ArgumentError('Người hưởng không thuộc phạm vi');
     }
     final value = _withIds(item, ids, forceEqual: scope == 'PERSONAL');
+    if (checkedTotalVnd([
+          for (final (i, existing) in items.indexed)
+            if (i != index) existing.lineTotalVnd,
+          value.lineTotalVnd,
+        ]) ==
+        null) throw RangeError('Tổng hóa đơn vượt giới hạn');
     final pos = index ?? items.length;
     final previous = _edits[pos];
     final changedName = index != null && items[index].name != item.name;
@@ -456,6 +472,10 @@ class BillEditorController extends ChangeNotifier {
   bool appendOcrItems(List<BillItemInput> incoming) {
     if (disposed || locked || currencyCode != 'VND' || incoming.isEmpty)
       return false;
+    if (checkedTotalVnd([total, ...incoming.map((i) => i.lineTotalVnd)]) ==
+        null) {
+      return false;
+    }
     if (scope == 'PERSONAL') {
       // Only new OCR lines lose their automatic owner on return to sharing.
       _stashedSharedBeneficiaries ??= List.of(items);

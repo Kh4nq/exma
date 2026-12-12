@@ -1,3 +1,5 @@
+import 'package:exma_mobile/core/domain/bill_splitter.dart';
+import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
 import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
@@ -5,6 +7,8 @@ import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/bills/presentation/bill_item_dialog.dart';
 import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart';
 import 'package:exma_mobile/features/smart_ai/domain/suggestions.dart';
+import 'package:exma_mobile/features/smart_ai/beneficiaries/bill_repository_beneficiary_history.dart';
+import 'package:exma_mobile/features/smart_ai/beneficiaries/history_beneficiary_suggester.dart';
 import 'package:exma_mobile/shared/currency_format.dart';
 import 'package:exma_mobile/features/ocr/domain/receipt_currency.dart';
 import 'package:flutter/material.dart';
@@ -57,6 +61,75 @@ Future<void> tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
+  for (final mode in ['EQUAL', 'PERCENT', 'RATIO']) {
+    test('AI5 learns confirmed $mode beneficiaries and rejects removed members',
+        () async {
+      final c = editor()
+        ..title = 'Test'
+        ..putItem(line(mode));
+      final source = BillRepositoryBeneficiaryHistorySource(
+          repository: c.repository, scopeNamespace: c.session.scopeNamespace);
+      final ai = HistoryBeneficiarySuggester(source);
+      Future<BeneficiarySuggestion?> suggest(List<String> allowed) =>
+          ai.suggest(
+              itemName: 'Tea',
+              scopeNamespace: c.session.scopeNamespace,
+              groupId: c.groupId,
+              allowedParticipantIds: allowed);
+      await c.submit(confirm: false);
+      expect(c.saved?.status, BillStatus.draft, reason: c.error);
+      expect(await suggest(['a', 'b']), isNull);
+      await c.submit(confirm: true);
+      expect(c.confirmed?.status, BillStatus.confirmed, reason: c.error);
+      expect((await suggest(['a', 'b']))?.beneficiaryIds, ['a', 'b']);
+      expect(await suggest(['a']), isNull);
+      expect(c.confirmed!.items.single.splitMode, mode);
+      expect(
+          c.confirmed!.items.single.allocations
+              .fold<int>(0, (total, row) => total + row.shareAmountVnd),
+          10001);
+    });
+  }
+  const highLine = ParsedReceiptItem(
+      name: 'Bulk',
+      unit: 'unit',
+      quantity: '5000000',
+      unitPriceVnd: 1000000000000,
+      lineTotalVnd: 5000000000000000000,
+      suggestedCategoryCode: 'SHOPPING',
+      needsReview: false,
+      reviewReasons: [],
+      rawLine: 'bulk');
+  test('OCR review refuses a sum exceeding SQLite integer range', () {
+    final c = OcrReviewController(const OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.readyForReview,
+        computedTotalVnd: 0,
+        items: [highLine, highLine]));
+    expect(c.canApply, isFalse);
+    expect(c.toDraftItems, throwsStateError);
+  });
+  test('append cannot overflow a previous OCR draft', () {
+    final c = editor();
+    final item = BillItemInput(
+        name: 'Bulk',
+        unit: 'unit',
+        quantity: ExactQuantity.parse('5000000'),
+        unitPriceVnd: 1000000000000);
+    expect(c.appendOcrItems([item]), isTrue);
+    expect(c.appendOcrItems([item]), isFalse);
+    expect(c.total, 5000000000000000000);
+  });
+  test('weighted VND shares do not overflow at intermediate multiplication',
+      () {
+    final shares = splitAmountVnd(
+        lineTotalVnd: 5000000000000000000,
+        beneficiaryIds: ['a', 'b'],
+        splitMode: 'PERCENT',
+        beneficiaryWeights: {'a': 70, 'b': 30});
+    expect(shares, {'a': 3500000000000000000, 'b': 1500000000000000000});
+  });
+
   test('currency markers block photos and paste, preserving VND', () {
     for (final raw in [
       r'Coffee $12.00',
