@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
+import '../domain/receipt_currency.dart';
 
 /// Validated OCR output including line items, header guesses, and local image path.
 class OcrApplyPayload {
@@ -24,8 +25,10 @@ class OcrReviewController extends ChangeNotifier {
   final OcrParseResult source;
   final String? imagePath;
   final List<ParsedReceiptItem> _originals;
+  final bool ambiguousCurrency;
   List<ParsedReceiptItem> _items;
-  OcrReviewController(this.source, {this.imagePath})
+  OcrReviewController(this.source,
+      {this.imagePath, this.ambiguousCurrency = false})
       : _originals = List.of(source.items),
         _items = List.of(source.items);
   List<ParsedReceiptItem> get items => List.unmodifiable(_items);
@@ -50,7 +53,12 @@ class OcrReviewController extends ChangeNotifier {
 
   BillItemInput? validatedItem(ParsedReceiptItem i) {
     try {
-      if (i.needsReview ||
+      // Require a manual edit or removal of suspect original lines. Edited
+      // items retain rawLine for provenance but are new objects.
+      if ((ambiguousCurrency &&
+              _originals.contains(i) &&
+              receiptCurrency(i.rawLine) != ReceiptCurrency.unmarked) ||
+          i.needsReview ||
           i.name == null ||
           i.quantity == null ||
           i.unitPriceVnd == null ||

@@ -161,9 +161,21 @@ GoRouter createBillRouter({
             autoStartOcr: s.uri.queryParameters['ocr'] == '1',
           ),
         ),
-        GoRoute(path: '/bills/:id/ocr', builder: (_, s) => OcrScanScreen(
-          memoryScope: s.extra is CorrectionScope ? s.extra as CorrectionScope : null,
-        )),
+        GoRoute(
+          path: '/bills/:id/ocr',
+          builder: (_, s) {
+            final extra = s.extra;
+            if (extra is ({CorrectionScope? memoryScope, bool allowBatch})) {
+              return OcrScanScreen(
+                memoryScope: extra.memoryScope,
+                allowBatch: s.pathParameters['id'] == 'new' && extra.allowBatch,
+              );
+            }
+            return OcrScanScreen(
+              memoryScope: extra is CorrectionScope ? extra : null,
+            );
+          },
+        ),
         GoRoute(
           path: '/bills/:id/edit',
           builder: (_, s) =>

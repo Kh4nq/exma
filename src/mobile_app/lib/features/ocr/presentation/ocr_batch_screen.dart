@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/storage/storage_providers.dart';
@@ -73,7 +74,7 @@ class _BatchState extends ConsumerState<OcrBatchScreen> {
     ref.invalidate(searchStatsVaultBillsProvider);
   }
 
-  Future<void> _back() async {
+  Future<void> _back({bool done = false}) async {
     if (batch.saving || closing) return;
     if (selected != null) {
       setState(() => selected = null);
@@ -100,7 +101,12 @@ class _BatchState extends ConsumerState<OcrBatchScreen> {
       closing = false;
       if (leave != true) return;
     }
-    widget.onClose();
+    if (done && batch.entries.any((e) => e.stage == ScanStage.saved)) {
+      closing = true;
+      context.go('/bills');
+    } else {
+      widget.onClose();
+    }
   }
 
   @override
@@ -140,7 +146,8 @@ class _BatchState extends ConsumerState<OcrBatchScreen> {
                         _row(index, e),
                     ],
                     bottom: FilledButton(
-                        onPressed: batch.saving ? null : _back,
+                        onPressed:
+                            batch.saving ? null : () => _back(done: true),
                         child: const Text('Xong'))));
       });
 

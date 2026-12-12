@@ -24,8 +24,9 @@ import 'ocr_review_screen.dart';
 import 'receipt_image_screen.dart';
 
 class OcrScanScreen extends ConsumerStatefulWidget {
-  const OcrScanScreen({super.key, this.memoryScope});
+  const OcrScanScreen({super.key, this.memoryScope, this.allowBatch = false});
   final CorrectionScope? memoryScope;
+  final bool allowBatch;
   @override
   ConsumerState<OcrScanScreen> createState() => _OcrScanScreenState();
 }
@@ -43,8 +44,20 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
 
   List<String>? _batchPaths;
 
+  bool get _canBatch =>
+      widget.allowBatch &&
+      widget.memoryScope != null &&
+      widget.memoryScope ==
+          correctionScope(ref.read(billSessionProvider), 'PERSONAL', null) &&
+      _lastPickedPath == null &&
+      _pasteCtrl.text.trim().isEmpty &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      ref.read(receiptPhotoOcrSupportedProvider) &&
+      !ref.read(isMockOcrProvider);
+
   Future<void> _pickBatch() async {
-    if (busy) return;
+    if (busy || !_canBatch) return;
     final generation = ReceiptImageMemoryStore.generation;
     setState(() {
       busy = true;
@@ -52,7 +65,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     });
     try {
       final paths = await ref.read(pickBatchProvider)();
-      if (!mounted || generation != ReceiptImageMemoryStore.generation) return;
+      if (!mounted ||
+          generation != ReceiptImageMemoryStore.generation ||
+          !_canBatch) return;
       final unique = paths.where((p) => p.trim().isNotEmpty).toSet().toList();
       if (unique.length > OcrBatchController.limit) {
         error = 'Chọn tối đa ${OcrBatchController.limit} ảnh mỗi lượt.';
@@ -189,7 +204,8 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         });
         return;
       }
-      if (hasForeignMoney(raw.fullText)) {
+      final currency = receiptCurrency(raw.fullText);
+      if (currency == ReceiptCurrency.foreign) {
         setState(() => error = foreignReceiptWarning);
         return;
       }
@@ -204,6 +220,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         review?.dispose();
         review = OcrReviewController(
           result,
+          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
           imagePath: source == null ? null : (_selection?.originalPath ?? path),
         );
       });
@@ -244,7 +261,8 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       );
       return;
     }
-    if (hasForeignMoney(text)) {
+    final currency = receiptCurrency(text);
+    if (currency == ReceiptCurrency.foreign) {
       setState(() => error = foreignReceiptWarning);
       return;
     }
@@ -272,7 +290,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     setState(() {
       error = null;
       review?.dispose();
-      review = OcrReviewController(result, imagePath: _lastPickedPath);
+      review = OcrReviewController(result,
+          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
+          imagePath: _lastPickedPath);
     });
   }
 
@@ -429,12 +449,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
               photoSupported ? 'Chọn từ thư viện' : 'Chọn ảnh để đối chiếu'),
         ),
         const SizedBox(height: 10),
-        if (photoSupported &&
-            !kIsWeb &&
-            defaultTargetPlatform == TargetPlatform.android &&
-            !ref.watch(isMockOcrProvider) &&
-            !ref.watch(billSessionProvider).sessionExpired &&
-            ref.watch(billSessionProvider).mode != AppMode.unauthenticated)
+        if (_canBatch)
           OutlinedButton.icon(
             key: const Key('ocr-batch'),
             onPressed: busy ? null : _pickBatch,
@@ -460,6 +475,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
             child: TextField(
               key: const Key('ocr-paste-text-field'),
               controller: _pasteCtrl,
+              onChanged: (_) => setState(() {}),
               maxLines: 5,
               minLines: 4,
               decoration: exmaEmbeddedDecoration(

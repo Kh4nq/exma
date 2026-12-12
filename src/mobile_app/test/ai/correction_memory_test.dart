@@ -117,6 +117,20 @@ void main() {
         isNull);
   });
 
+  for (final index in [-1, 1, 2]) {
+    test('ignore out-of-bounds correction $index and persist valid feedback',
+        () async {
+      final c = editor()..putItem(edit('Corrected', ItemCategory.shopping));
+      await c.submit(confirm: true);
+      const feedback = (ocrName: 'Raw', categoryEdited: true);
+      await memory.save(guest, c.confirmed!, c.items, {
+        index: feedback,
+        0: feedback,
+      });
+      expect((await memory.suggest(personal, 'Raw')).name, 'Corrected');
+    });
+  }
+
   test('history bound retains the most recent confirmed corrections', () async {
     final sql = await db.database;
     final batch = sql.batch();

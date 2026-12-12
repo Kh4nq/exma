@@ -107,7 +107,8 @@ class OcrBatchController extends ChangeNotifier {
       final raw = await engine.recognizeImage(image.ocrPath);
       if (stale()) return;
       if (!raw.success) throw const FormatException();
-      if (hasForeignMoney(raw.fullText)) {
+      final currency = receiptCurrency(raw.fullText);
+      if (currency == ReceiptCurrency.foreign) {
         entry.message = foreignReceiptWarning;
         entry.stage = ScanStage.failed;
         return;
@@ -116,7 +117,9 @@ class OcrBatchController extends ChangeNotifier {
       if (result.status == OcrParseStatus.failedNoItems || result.items.isEmpty)
         throw const FormatException();
       entry._original = image.originalPath;
-      entry.review = OcrReviewController(result, imagePath: image.originalPath);
+      entry.review = OcrReviewController(result,
+          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
+          imagePath: image.originalPath);
       retained = true;
       entry.stage = ScanStage.ready;
     } catch (_) {

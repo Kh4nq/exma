@@ -5,7 +5,7 @@ import 'bill_models.dart';
 int? checkedTotalVnd(Iterable<int> amounts) {
   final total = amounts.fold<BigInt>(
       BigInt.zero, (sum, amount) => sum + BigInt.from(amount));
-  return total.isValidInt && !total.isNegative ? total.toInt() : null;
+  return !total.isNegative && total <= maxExactVnd ? total.toInt() : null;
 }
 
 class BillItemInput {

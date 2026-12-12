@@ -72,6 +72,12 @@ class OcrReviewScreen extends StatelessWidget {
               ),
               if (c.source.purchaseDateGuess != null)
                 Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
+              if (c.ambiguousCurrency)
+                const ExmaCalloutCard(
+                  child: Text(
+                    'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
+                  ),
+                ),
               const Text(
                 'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
               ),

@@ -148,6 +148,58 @@ void main() {
     expect(foreignPriceVnd('1,500', 25500), isNull);
   });
 
+  test('ambiguous currency does not block parsing', () {
+    for (final raw in [
+      r'Tea $0.000',
+      'Tổng 25000 VND\nAccept USD, EUR',
+      'www.example.org/shop.php'
+    ]) {
+      expect(hasForeignMoney(raw), isFalse, reason: raw);
+    }
+  });
+  test('foreign amounts block even on a mixed receipt', () {
+    for (final raw in [
+      'Tea 25000 VND\nTotal: USD 12.00',
+      'Tea 25000 ₫\nCoffee € 5',
+      'Total: 35 PHP',
+      'Total -£12.50',
+      r'$0.99',
+      r'$1,000',
+      'Currency: EUR\nCoffee 25'
+    ]) {
+      expect(hasForeignMoney(raw), isTrue, reason: raw);
+    }
+  });
+
+  test('suspect OCR digits require manual review, never restore a missing 5',
+      () {
+    const raw = r'Tea 1 x $0.000 0';
+    expect(receiptCurrency(raw), ReceiptCurrency.ambiguous);
+    expect(receiptCurrency('Tea 50.000 ₫ VND'), ReceiptCurrency.unmarked);
+    final review = OcrReviewController(
+        const OcrParseResult(
+            schemaVersion: '1.0.0',
+            status: OcrParseStatus.readyForReview,
+            computedTotalVnd: 0,
+            items: [
+              ParsedReceiptItem(
+                  name: 'Tea',
+                  unit: 'ly',
+                  quantity: '1',
+                  unitPriceVnd: 0,
+                  lineTotalVnd: 0,
+                  suggestedCategoryCode: 'FOOD_DRINK',
+                  needsReview: false,
+                  reviewReasons: [],
+                  rawLine: raw)
+            ]),
+        ambiguousCurrency: true);
+    expect(review.canApply, isFalse);
+    expect(review.toDraftItems, throwsStateError);
+    review.update(0, line('EQUAL'));
+    expect(review.toDraftItems().single.unitPriceVnd, 10001);
+  });
+
   test('pending OCR cannot be applied to an automatically changed group', () {
     final c = editor();
     final scope = c.memoryScope;
@@ -196,6 +248,39 @@ void main() {
     }
     expect(parseForeignDecimal('12,5'), 12.5);
   });
+  for (final separator in ['.', ',']) {
+    testWidgets('type, clear and save a foreign price with $separator',
+        (t) async {
+      final c = editor()
+        ..setCurrency('USD', defaultRate: 25000)
+        ..putItem(line('EQUAL'));
+      await showItem(t, c);
+      final price = find.byKey(const Key('item-foreign-price'));
+      final save = find.byKey(const Key('save-item'));
+      for (final input in [
+        '1',
+        '10',
+        '10$separator',
+        '10${separator}5',
+        '10${separator}50',
+        '',
+        '10${separator}500',
+        '10${separator}50'
+      ]) {
+        await t.enterText(price, input);
+        await t.pump();
+        final invalid = input.endsWith('500');
+        final incomplete = input.isEmpty || input.endsWith(separator);
+        expect(t.widget<TextField>(price).decoration!.errorText,
+            invalid ? isNotNull : isNull,
+            reason: input);
+        expect(t.widget<FilledButton>(save).onPressed,
+            incomplete || invalid ? isNull : isNotNull);
+      }
+      await tap(t, save);
+      expect(c.items.single.unitPriceVnd, 262500);
+    });
+  }
   testWidgets('invalid foreign edit invalidates the previous VND amount',
       (t) async {
     final c = editor()

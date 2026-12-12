@@ -553,7 +553,9 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                       decimal: true,
                     ),
                     decoration: exmaEmbeddedDecoration(
-                      errorText: foreignPrice.text.isNotEmpty && price.text.isEmpty
+                      errorText: foreignPrice.text.isNotEmpty &&
+                              price.text.isEmpty &&
+                              !isPendingForeignFraction(foreignPrice.text)
                           ? 'Nhập giá không tách hàng nghìn, tối đa 2 số lẻ'
                           : null,
                       labelText: 'Đơn giá (${widget.editor.currencyCode})',

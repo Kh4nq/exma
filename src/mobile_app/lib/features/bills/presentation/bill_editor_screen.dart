@@ -144,9 +144,21 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       return;
     }
     final scope = c.memoryScope;
+    // Finishing a batch replaces the editor with the vault.
+    final allowBatch = widget.draftId == 'new' &&
+        !c.locked &&
+        c.saved == null &&
+        c.scope == 'PERSONAL' &&
+        c.title.trim().isEmpty &&
+        c.merchantName.trim().isEmpty &&
+        !c.purchaseDateEdited &&
+        c.items.isEmpty &&
+        c.pendingImagePath == null &&
+        c.attachedImagePath == null;
     final picker = ref.read(receiptImagePickerProvider);
     final result = await context.push<Object?>(
-        '/bills/${widget.draftId}/ocr', extra: scope);
+        '/bills/${widget.draftId}/ocr',
+        extra: (memoryScope: scope, allowBatch: allowBatch));
     if (result == null) return;
     final applied = mounted && scope == c.memoryScope && switch (result) {
       OcrApplyPayload p => c.applyOcrPayload(p, expectedScope: scope),

@@ -98,6 +98,10 @@ String formatForeignApprox(
   return '$formatted $upper';
 }
 
+/// Editing only. A separator without a fraction is never a final price.
+bool isPendingForeignFraction(String raw) =>
+    RegExp(r'^\d{1,16}[.,]$').hasMatch(raw.trim());
+
 // Reject ambiguous grouping rather than silently scaling a price by 1000.
 BigInt? _minorUnits(String raw) {
   final match =

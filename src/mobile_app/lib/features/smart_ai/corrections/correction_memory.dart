@@ -100,7 +100,11 @@ class CorrectionMemory {
           where: 'namespace = ? AND bill_id = ? AND confirmed = 0',
           whereArgs: [scope.namespace, bill.id]);
       final batch = txn.batch();
-      for (final entry in edits.entries.take(maxLines)) {
+      final valid = edits.entries.where((entry) =>
+          entry.key >= 0 &&
+          entry.key < items.length &&
+          entry.key < bill.items.length);
+      for (final entry in valid.take(maxLines)) {
         final i = entry.key;
         final item = items[i];
         final saved = bill.items[i];
