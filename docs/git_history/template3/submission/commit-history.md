@@ -18,105 +18,477 @@ pre code { font-size: 7.5pt; line-height: 1.25; white-space: pre-wrap; overflow-
 # 1 Phạm vi thống kê
 
 - **Đồ án:** ExMa — Personal and Collaborative Expense Management System.
-- **Đợt báo cáo:** Template 3 (**Bản làm mới `DP12` / `RP2`** sau khi hợp nhất đủ báo cáo `FE`/`AI`/`BE` và `DP`, sẵn sàng chạy `tools/docs/render.py` xuất `commit-history.pdf`).
-- **Thời điểm tạo:** 11/12/2026 16:14:31 UTC+07:00.
-- **Branch đang làm việc:** `docs/24120063-dp12-template3-report` (tách trực tiếp từ `origin/main` `e0cd279`, bổ sung 2 commit `DP12` (`RP1` + `RP2`)).
-- **HEAD tại thời điểm thống kê:** `c606ccfbf6113b7bf4bce42f840e4c72e6de2f76`; commit mới nhất có ngày tác giả `2026-12-11T16:14:02+07:00`.
-- **Mốc `origin/main` trước khi merge PR cuối (`DP12`):** `e0cd279bf2f2d3934bb87853aa4a6733dd469579` (`191` commits; ngày tác giả `2026-12-10T20:19:11+07:00`).
-- **Số commit trên nhánh nộp (`HEAD`):** 193, gồm 159 commit không phải merge và 34 commit merge. Đây là phạm vi dùng để đối chiếu toàn bộ đóng góp đã tích hợp tính tới bản `RP2`.
-- **Tổng số commit duy nhất của toàn bộ refs (`--all`):** 194. Phạm vi này bao gồm branch local, remote-tracking refs và `refs/stash`; lịch sử bao gồm Template 0, Template 1, Template 2 và Template 3.
-- **Mốc đối chiếu Template 2:** bản `docs/git_history/template2/submission/commit-history.md`, lập ngày 28/11/2026, ghi nhận 110 commit với `--all` và 105 commit trên `origin/main` tại `7919e42189e8a68a33822350a2b81f1e81aa1ad1` (kế ngay sau commit `5cfda0d` làm mới lịch sử Git Template 2).
-- **Phần tăng thêm so với snapshot Template 2:** 88 commit mới trên nhánh `HEAD` hiện tại chưa xuất hiện trong 110 hash của snapshot Template 2 (tương ứng 86 commit mới đã merge trên `origin/main` `e0cd279` và +2 commit `DP12` trên nhánh hiện tại). Bảng 2.2 thống kê chính xác 88 commit mới này.
+- **Đợt báo cáo:** Template 3 (**Bản chốt nộp `submission/`** cập nhật sau `PR #35`, bổ sung `.mailmap` chuẩn hóa danh tính Git và ghi nhận đầy đủ tới `PR #36` / `PR #37`, sẵn sàng chạy `tools/docs/render.py` xuất `commit-history.pdf`).
+- **Thời điểm tổng hợp:** 12/12/2026 14:01:03 UTC+07:00.
+- **Branch đang làm việc:** `docs/24120219-final-submission-docs` (`PR #36`, tách từ `origin/main` `65e9f53`).
+- **HEAD tại thời điểm thống kê:** `202aba3c53f296ae38620ebe18799b8c1863cba5`; commit mới nhất có ngày tác giả `2026-12-12T13:44:39+07:00`.
+- **Mốc `origin/main` hiện tại:** `65e9f5324ba36d1f500227be5b2bd20a95995331` (`206` commits; ngày tác giả `2026-12-12T09:50:18+07:00`).
+- **Số commit trên nhánh nộp (`HEAD`):** 209, gồm 170 commit không phải merge và 39 commit merge.
+- **Tổng số commit duy nhất trên toàn bộ nhánh remote (`--remotes`):** 215 (gồm 209 commit trên `HEAD` + 5 commit của `PR #37` tại `af912c4` trên `origin/feature/24120189-ai-extension` + 1 commit tài nguyên Figma `9690547`; loại trừ dữ liệu lưu tạm `refs/stash` nội bộ nên `--all` có 219 đối tượng).
+- **Chuẩn hóa danh tính tác giả (`.mailmap`):** Do một số thành viên sử dụng nhiều email/tên Git khác nhau trong lịch sử (ví dụ email cá nhân `leminhquan0301@gmail.com` / `24120219@student.hcmus.edu.vn` và alias GitHub `Wuandring`, `Quii29`, `Kh4nq`, `TruongVox656`), repo bổ sung tệp `.mailmap` ở thư mục gốc để gộp nhất quán về **4 danh tính thành viên duy nhất** mà không viết lại hay làm thay đổi bất kỳ commit hash lịch sử nào.
+- **Mốc đối chiếu Template 2:** bản `docs/git_history/template2/submission/commit-history.md`, lập ngày 28/11/2026, ghi nhận 110 commit với `--all` và 105 commit trên `origin/main` tại `7919e42189e8a68a33822350a2b81f1e81aa1ad1`.
+- **Phần tăng thêm so với snapshot Template 2:** 104 commit mới trên `HEAD` chưa xuất hiện trong 110 hash của snapshot Template 2 (trong đó `101` commit đã hợp nhất vào `origin/main` `65e9f53` và +3 commit tài liệu nộp `PR #36` trên `HEAD`).
 
-**Quy tắc đếm:** mỗi hash chỉ tính một lần dù xuất hiện trên nhiều nhánh. Commit merge được tách riêng; các đối tượng do `git stash` tạo không tính vào bảng đóng góp đã tích hợp.
+**Quy tắc đếm:** mỗi hash chỉ tính một lần dù xuất hiện trên nhiều nhánh. Commit merge được tách riêng; các đối tượng `git stash` không tính vào thống kê đóng góp.
 
 # 2 Thống kê theo Git author
 
-## 2.1. Tổng số commit trong toàn bộ lịch sử
+## 2.1. Tổng số commit trong toàn bộ lịch sử (đã gộp theo `.mailmap`)
 
-Nguồn: `git shortlog -sne --all`. Giữ nhất quán quy tắc gộp danh tính Git của Template 2 theo tên và email trong lịch sử. Chi tiết từng Git identity được giữ nguyên tại mục 2.3.
+Nguồn: `git shortlog -sne --remotes` (tự động áp dụng `.mailmap`). Mỗi thành viên chỉ xuất hiện **đúng một dòng** theo tên và email chuẩn hóa:
 
-| Git author (tên và email trong commit) | Số commit |
-| :--- | ---: |
-| Kh4nq / Nguyễn Phước Khang &lt;nguyentuvt3112@gmail.com&gt; | 39 |
-| Wuandring / Nguyễn Lê Minh Quân &lt;24120219@student.hcmus.edu.vn; leminhquan0301@gmail.com&gt; | 81 |
-| Quii29 / Nguyễn Quốc Huy &lt;24120063@student.hcmus.edu.vn&gt; | 49 |
-| TruongVox656 &lt;tvo56140@gmail.com&gt; | 25 |
-| **Tổng cộng** | **194** |
+| Thành viên (MSSV) | Danh tính chuẩn hóa (`.mailmap`) | Số commit (`--remotes`) |
+| :--- | :--- | ---: |
+| Nguyễn Quốc Huy (24120063) | Nguyễn Quốc Huy &lt;24120063@student.hcmus.edu.vn&gt; | 50 |
+| Nguyễn Phước Khang (24120189) | Nguyễn Phước Khang &lt;nguyentuvt3112@gmail.com&gt; | 44 |
+| Nguyễn Lê Minh Quân (24120219) | Nguyễn Lê Minh Quân &lt;24120219@student.hcmus.edu.vn&gt; | 95 |
+| Võ Đình Trường (24120234) | Võ Đình Trường &lt;tvo56140@gmail.com&gt; | 26 |
+| **Tổng cộng** | | **215** |
 
-Đối chiếu cùng phạm vi `--all`: Template 0 ghi nhận **23 commit**, Template 1 ghi nhận **44 commit**, Template 2 ghi nhận **110 commit**, và snapshot Template 3 cuối (`c606ccf`) ghi nhận **194 commit**. Đây là số lũy kế từ đầu đồ án.
+Đối chiếu tiến độ lũy kế toàn dự án: Template 0 ghi nhận **23 commit**, Template 1 ghi nhận **44 commit**, Template 2 ghi nhận **110 commit**, và Template 3 (`--remotes` hiện tại) ghi nhận **215 commit**.
 
-## 2.2. Đóng góp đã tích hợp và phần tăng thêm sau Template 2
+## 2.2. Đóng góp đã tích hợp trên nhánh nộp (`HEAD`) và phần tăng thêm sau Template 2
 
-Phạm vi lũy kế là toàn bộ commit đi tới được từ mốc `HEAD` (`c606ccf`) nêu tại mục 1. Phần tăng thêm là các hash trong phạm vi đó nhưng **chưa xuất hiện trong danh sách 110 hash của snapshot Template 2**. Cách đếm này không tính lại lịch sử cũ và không cộng thêm commit stash.
+Phạm vi lũy kế là toàn bộ `209` commit đi tới được từ `HEAD` (`202aba3`). Phần tăng thêm là `104` hash trong phạm vi đó **chưa xuất hiện trong 110 hash của snapshot Template 2**:
 
 | Thành viên / MSSV | Lũy kế trên `HEAD` | Mới: không merge | Mới: merge | Tổng mới |
 | :--- | ---: | ---: | ---: | ---: |
+| Nguyễn Quốc Huy (24120063) | 50 | 18 | 3 | 21 |
 | Nguyễn Phước Khang (24120189) | 38 | 12 | 2 | 14 |
-| Nguyễn Lê Minh Quân (24120219) | 81 | 33 | 10 | 43 |
-| Nguyễn Quốc Huy (24120063) | 49 | 17 | 3 | 20 |
-| Võ Đình Trường (24120234) | 25 | 10 | 1 | 11 |
-| **Tổng cộng** | **193** | **72** | **16** | **88** |
+| Nguyễn Lê Minh Quân (24120219) | 95 | 42 | 15 | 57 |
+| Võ Đình Trường (24120234) | 26 | 11 | 1 | 12 |
+| **Tổng cộng** | **209** | **83** | **21** | **104** |
 
-**Diễn giải số lượng:** cột “Mới: không merge” thể hiện các commit thay đổi mã nguồn, kiểm thử, cấu hình hoặc tài liệu trong giai đoạn Template 3; cột “Mới: merge” thể hiện commit tích hợp nhánh/PR vào `main`. Số commit là minh chứng hoạt động Git, không tự quy đổi thành tỷ lệ đóng góp hay khối lượng kỹ thuật của từng thành viên.
+**Diễn giải số lượng:** cột “Mới: không merge” là các commit thay đổi mã nguồn, kiểm thử, cấu hình hoặc tài liệu trong giai đoạn Template 3; cột “Mới: merge” là các commit hợp nhất nhánh/PR vào `main`. Số commit phản ánh hoạt động Git, không tự quy đổi thành tỷ lệ chấm công hay khối lượng kỹ thuật giữa các vai trò.
 
-## 2.3. Đối chiếu Git identity và các commit ngoài `HEAD`
+## 2.3. Quy tắc gộp danh tính (`.mailmap`) và các commit remote ngoài `HEAD`
 
-Bảng chi tiết tương ứng với đầu ra `git shortlog -sne --all`, trước khi gộp theo thành viên:
+Bảng đối chiếu các tên/email gốc trước khi gộp thành 4 dòng duy nhất ở Mục 2.1 (tránh lặp dòng do cùng một thành viên dùng nhiều email hoặc alias trên các máy khác nhau):
 
-| Tên Git author | Email | Số commit |
+| Thành viên (MSSV) | Tên / Email gốc đã gộp trong `.mailmap` | Tổng commit (`--remotes`) |
 | :--- | :--- | ---: |
-| Wuandring | leminhquan0301@gmail.com | 59 |
-| Quii29 | 24120063@student.hcmus.edu.vn | 42 |
-| Kh4nq | nguyentuvt3112@gmail.com | 35 |
-| TruongVox656 | tvo56140@gmail.com | 25 |
-| Nguyễn Lê Minh Quân | leminhquan0301@gmail.com | 15 |
-| Nguyễn Lê Minh Quân | 24120219@student.hcmus.edu.vn | 7 |
-| Nguyễn Quốc Huy | 24120063@student.hcmus.edu.vn | 7 |
-| Nguyễn Phước Khang | nguyentuvt3112@gmail.com | 4 |
-| **Tổng cộng** | | **194** |
+| Nguyễn Quốc Huy (24120063) | `Quii29 <24120063@student.hcmus.edu.vn>` (43)<br>`Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>` (7) | 50 |
+| Nguyễn Phước Khang (24120189) | `Kh4nq <nguyentuvt3112@gmail.com>` (36)<br>`Nguyễn Phước Khang <nguyentuvt3112@gmail.com>` (8) | 44 |
+| Nguyễn Lê Minh Quân (24120219) | `Wuandring <leminhquan0301@gmail.com>` (69)<br>`Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>` (17)<br>`Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>` (9) | 95 |
+| Võ Đình Trường (24120234) | `TruongVox656 <tvo56140@gmail.com>` (26) | 26 |
+| **Tổng cộng** | | **215** |
 
-Đối chiếu `git rev-list --count --branches --remotes` có **194 commit**. Chênh lệch giữa `--all` (194) và các nhánh (194) là **0 commit** do `git stash` tạo. Toàn bộ **1 commit ngoài `HEAD`** được liệt kê dưới đây để giải thích chênh lệch số lượng:
+Chênh lệch giữa `--remotes` (`215`) và `HEAD` (`209`) là **6 commit** nằm trên các nhánh remote khác:
 
-| Hash | Git author | Loại / nội dung | Cách tính |
+| Hash | Tác giả chuẩn hóa | Nội dung commit | Trạng thái |
 | :--- | :--- | :--- | :--- |
-| `9690547` | Kh4nq | docs: add ExMa Figma export pack (20 PNG at 2x, keep main files) | Đã có ở snapshot Template 2; chưa thuộc nhánh `HEAD` hiện tại |
+| `af912c4` | Nguyễn Phước Khang | fix(ocr): guard batch entry and completion, currency review and correction bounds | Nhánh `origin/feature/24120189-ai-extension` (`PR #37`, đã qua CI `409/409`, chờ merge vào `main`) |
+| `1d5b3b6` | Nguyễn Phước Khang | fix(bills): prevent VND overflow and retain edits during history refresh | Nhánh `origin/feature/24120189-ai-extension` (`PR #37`, đã qua CI `409/409`, chờ merge vào `main`) |
+| `c10af98` | Nguyễn Phước Khang | feat(ocr): queue Android receipts and save reviewed drafts independently | Nhánh `origin/feature/24120189-ai-extension` (`PR #37`, đã qua CI `409/409`, chờ merge vào `main`) |
+| `7c7fc2e` | Nguyễn Phước Khang | feat(ai): suggest confirmed OCR and category corrections from scoped SQLite history | Nhánh `origin/feature/24120189-ai-extension` (`PR #37`, đã qua CI `409/409`, chờ merge vào `main`) |
+| `cd211f9` | Nguyễn Phước Khang | fix(ai): guard VND review and preserve weighted beneficiary choices | Nhánh `origin/feature/24120189-ai-extension` (`PR #37`, đã qua CI `409/409`, chờ merge vào `main`) |
+| `9690547` | Nguyễn Phước Khang | docs: add ExMa Figma export pack (20 PNG at 2x, keep main files) | Nhánh `origin/exma-figma-exports-20261110` (đã có trong snapshot Template 2; ngoài `HEAD`) |
 
 # 3 Lịch sử commit đầy đủ
 
-Lệnh thực hiện theo đúng mẫu Template 1 và Template 2:
+Lệnh thực hiện với `.mailmap` chuẩn hóa tác giả:
 
 ```text
-git log --graph --all --stat
+git log --use-mailmap --graph --remotes --stat
 ```
 
-Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (chỉ bỏ khoảng trắng thừa cuối dòng khi lưu Markdown). Commit xuất hiện trong lịch sử không đồng nghĩa đã được merge vào `main`.
+Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (bỏ khoảng trắng thừa cuối dòng khi lưu Markdown). Các commit thuộc `PR #37` hiển thị trên nhánh `origin/feature/24120189-ai-extension` chưa merge vào `main` tại thời điểm xuất.
 
 ```text
-* commit c606ccfbf6113b7bf4bce42f840e4c72e6de2f76
-| Author: Quii29 <24120063@student.hcmus.edu.vn>
-| Date:   Fri Dec 11 16:14:02 2026 +0700
+* commit 202aba3c53f296ae38620ebe18799b8c1863cba5
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| Date:   Sat Dec 12 13:44:39 2026 +0700
 |
-|     [Nguyen Quoc Huy - 24120063] docs(template3): merge RP2 report and AI usage report from all 4 drafts
+|     [Nguyen Le Minh Quan - 24120219] docs(template3): sync PR #37 AI extension and 409/409 CI results into PR #36
 |
-|  .../template3/submission/ai_usage_report.md       | 538 ++++++++++++++++
-|  docs/reports/template3/submission/report.md       | 652 +++++++++++---------
-|  2 files changed, 892 insertions(+), 298 deletions(-)
+|  docs/ai_logs/template3/submission/ai_usage_report.md | 12 ++++++------
+|  docs/reports/template3/submission/report.md          | 13 +++++++------
+|  2 files changed, 13 insertions(+), 12 deletions(-)
 |
-* commit bfa3f266470739fbee855663ee8d58ceba3e8d82
-| Author: Quii29 <24120063@student.hcmus.edu.vn>
-| Date:   Fri Dec 11 14:14:25 2026 +0700
+* commit c0567fe4d1eaeef774439016c5a32d6818c3da2f
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| Date:   Sat Dec 12 10:00:15 2026 +0700
 |
-|     [Nguyen Quoc Huy - 24120063] docs(template3): add DP12 personal test report, AI log and README update
+|     [Nguyen Le Minh Quan - 24120219] docs(template3): refine AI usage log content and remove unattributed session
 |
-|  README.md                                         |  70 +-
-|  docs/ai_logs/template3/draft/NguyenQuocHuy_ai.md  |  32 +
-|  .../template3/draft/NguyenQuocHuy_report.md       | 672 ++++++++++++++++++++
-|  3 files changed, 753 insertions(+), 21 deletions(-)
+|  .../template3/submission/ai_usage_report.md       | 171 +++++++++-----------
+|  1 file changed, 80 insertions(+), 91 deletions(-)
+|
+* commit 2a12b61dc1874e0eb9ec489a5c3dead59a5ff88c
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| Date:   Sat Dec 12 09:51:32 2026 +0700
+|
+|     [Nguyen Le Minh Quan - 24120219] docs(template3): finalize submission report and polish AI log after PR #35
+|
+|  .../template3/submission/ai_usage_report.md       | 53 +++++++++++++--------
+|  docs/reports/template3/submission/report.md       | 15 +++---
+|  2 files changed, 40 insertions(+), 28 deletions(-)
+|
+| * commit af912c40e0e0ddfd77df8ad3909be1f4fd0d6fff
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
+| | Date:   Sat Dec 12 13:22:50 2026 +0700
+| |
+| |     fix(ocr): guard batch entry and completion, currency review and correction bounds
+| |
+| |     Keep incomplete foreign prices unsavable, enforce exact Web totals and preserve native int64 limits. Cover the six review findings with regression tests.
+| |
+| |  src/mobile_app/lib/app/router.dart               |  18 +-
+| |  .../lib/features/bills/domain/bill_input.dart    |   2 +-
+| |  .../bills/presentation/bill_editor_screen.dart   |  14 +-
+| |  .../bills/presentation/bill_item_dialog.dart     |   4 +-
+| |  .../ocr/application/ocr_batch_controller.dart    |   7 +-
+| |  .../ocr/application/ocr_review_controller.dart   |  12 +-
+| |  .../features/ocr/domain/receipt_currency.dart    |  40 +++-
+| |  .../ocr/presentation/ocr_batch_screen.dart       |  13 +-
+| |  .../ocr/presentation/ocr_review_screen.dart      |   6 +
+| |  .../ocr/presentation/ocr_scan_screen.dart        |  40 ++--
+| |  .../smart_ai/corrections/correction_memory.dart  |   6 +-
+| |  src/mobile_app/lib/shared/currency_format.dart   |   4 +
+| |  src/mobile_app/lib/shared/exact_quantity.dart    |   8 +-
+| |  .../test/ai/correction_memory_test.dart          |  14 ++
+| |  .../test/ai/extension_compatibility_test.dart    |  85 +++++++++
+| |  src/mobile_app/test/ai/ocr_batch_test.dart       | 189 ++++++++++++++++++-
+| |  .../test/ai/vnd_total_boundary_test.dart         |  33 ++++
+| |  17 files changed, 454 insertions(+), 41 deletions(-)
+| |
+| * commit 1d5b3b6ffc9dce83ba64d97fcac73df75d5dc9ff
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
+| | Date:   Sat Dec 12 11:00:44 2026 +0700
+| |
+| |     fix(bills): prevent VND overflow and retain edits during history refresh
+| |
+| |  .../lib/core/domain/bill_splitter.dart           | 12 ++--
+| |  .../application/bill_editor_controller.dart      | 26 ++++++-
+| |  .../lib/features/bills/domain/bill_input.dart    | 10 +++
+| |  .../bills/presentation/bill_item_dialog.dart     |  2 +
+| |  .../ocr/application/ocr_review_controller.dart   | 17 +++--
+| |  .../ocr/presentation/ocr_review_screen.dart      | 10 ++-
+| |  .../test/ai/correction_memory_test.dart          | 24 +++++++
+| |  .../test/ai/extension_compatibility_test.dart    | 73 ++++++++++++++++++++
+| |  src/mobile_app/test/ai/ocr_batch_test.dart       |  1 -
+| |  9 files changed, 158 insertions(+), 17 deletions(-)
+| |
+| * commit c10af98af1a9430782284e14ff883972cac5f733
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
+| | Date:   Sat Dec 12 10:52:03 2026 +0700
+| |
+| |     feat(ocr): queue Android receipts and save reviewed drafts independently
+| |
+| |  .../application/bill_editor_controller.dart      | 128 ++++---
+| |  .../bills/presentation/bill_editor_screen.dart   |  21 +-
+| |  .../bills/presentation/bill_item_dialog.dart     |  12 +-
+| |  .../guest/data/guest_bill_repository.dart        |   8 +-
+| |  .../ocr/application/ocr_batch_controller.dart    | 247 +++++++++++++
+| |  .../ocr/application/ocr_review_controller.dart   |   1 +
+| |  .../features/ocr/domain/receipt_currency.dart    |   3 +-
+| |  .../ocr/presentation/ocr_batch_screen.dart       | 222 +++++++++++
+| |  .../ocr/presentation/ocr_edit_line_screen.dart   |  16 +-
+| |  .../ocr/presentation/ocr_review_screen.dart      |  30 +-
+| |  .../ocr/presentation/ocr_scan_screen.dart        |  65 ++++
+| |  .../ocr/presentation/receipt_image_screen.dart   |  17 +-
+| |  .../image/correcting_receipt_image_picker.dart   |  47 ++-
+| |  .../test/ai/extension_compatibility_test.dart    |  36 ++
+| |  src/mobile_app/test/ai/ocr_batch_test.dart       | 368 +++++++++++++++++++
+| |  15 files changed, 1144 insertions(+), 77 deletions(-)
+| |
+| * commit 7c7fc2e84ea4094d85f43f409d2867986eec73d9
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
+| | Date:   Sat Dec 12 10:42:47 2026 +0700
+| |
+| |     feat(ai): suggest confirmed OCR and category corrections from scoped SQLite history
+| |
+| |  src/mobile_app/lib/app/router.dart               |   5 +-
+| |  .../lib/core/storage/exma_local_db.dart          |  26 +-
+| |  .../application/bill_editor_controller.dart      |  51 +++-
+| |  .../bills/presentation/bill_editor_screen.dart   |   2 +-
+| |  .../bills/presentation/bill_item_dialog.dart     |  27 +-
+| |  .../ocr/application/ocr_review_controller.dart   |  16 +-
+| |  .../ocr/presentation/ocr_edit_line_screen.dart   |  14 +-
+| |  .../ocr/presentation/ocr_review_screen.dart      |   5 +-
+| |  .../ocr/presentation/ocr_scan_screen.dart        |   5 +-
+| |  .../smart_ai/corrections/correction_hints.dart   |  67 +++++
+| |  .../smart_ai/corrections/correction_memory.dart  | 164 ++++++++++++
+| |  .../test/ai/correction_memory_test.dart          | 267 +++++++++++++++++++
+| |  12 files changed, 635 insertions(+), 14 deletions(-)
+| |
+| * commit cd211f97f420c75318f3d5934df9975ec2f8f914
+|/  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
+|   Date:   Sat Dec 12 10:38:36 2026 +0700
+|
+|       fix(ai): guard VND review and preserve weighted beneficiary choices
+|
+|    .../application/bill_editor_controller.dart      |  28 ++--
+|    .../bills/presentation/bill_editor_screen.dart   |   8 ++
+|    .../bills/presentation/bill_item_dialog.dart     |  55 +++++---
+|    .../features/ocr/domain/receipt_currency.dart    |  11 ++
+|    .../ocr/presentation/ocr_review_screen.dart      |   4 +-
+|    .../ocr/presentation/ocr_scan_screen.dart        |   9 ++
+|    src/mobile_app/lib/shared/currency_format.dart   |  30 ++--
+|    .../test/ai/extension_compatibility_test.dart    | 139 +++++++++++++++++++
+|    8 files changed, 232 insertions(+), 52 deletions(-)
+|
+*   commit 65e9f5324ba36d1f500227be5b2bd20a95995331
+|\  Merge: 5966cdf 097b124
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | Date:   Sat Dec 12 09:50:18 2026 +0700
+| |
+| |     Merge pull request #35 from Kh4nq/feat/24120219-ratio-currency-group-members
+| |
+| |     [Nguyen Le Minh Quan - 24120219] feat(backend,mobile): ratio/percent split, multi-currency snapshot, and group leave/remove
+| |
+| * commit 097b12462ce6c4cb5d8bf818ac135f12f3907af2
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | Date:   Sat Dec 12 09:44:31 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] fix(backend,mobile): prevent freezes, lockups, infinite spinners, and DB hangs
+| |
+| |  src/backend/app/core/idempotency.py              |  4 +-
+| |  src/backend/app/database.py                      | 19 +++++-
+| |  src/backend/app/features/bills/service.py        |  7 ++-
+| |  src/backend/app/features/groups/service.py       |  8 +--
+| |  .../app/features/notifications/fcm_adapter.py    | 11 ++--
+| |  src/backend/app/features/notifications/router.py |  4 +-
+| |  .../app/features/notifications/service.py        |  2 +
+| |  .../main/kotlin/vn/exma/ai/ReceiptMlKitPlugin.kt | 17 ++++-
+| |  .../auth/application/auth_controller.dart        | 65 +++++++++++++-------
+| |  .../auth/presentation/verify_otp_screen.dart     | 13 ++--
+| |  .../bills/presentation/bill_editor_screen.dart   | 12 +++-
+| |  .../groups/application/group_providers.dart      | 10 +--
+| |  .../ocr/presentation/ocr_scan_screen.dart        | 13 +++-
+| |  .../ocr/presentation/receipt_image_screen.dart   |  6 ++
+| |  .../application/settlement_providers.dart        | 14 ++++-
+| |  .../presentation/payment_profile_screen.dart     | 39 ++++++++----
+| |  .../presentation/transfer_qr_screen.dart         | 10 +++
+| |  .../bill_repository_beneficiary_history.dart     |  7 ++-
+| |  .../image/correcting_receipt_image_picker.dart   | 14 ++++-
+| |  .../smart_ai/receipt/ml_kit_ocr_engine.dart      |  6 +-
+| |  20 files changed, 208 insertions(+), 73 deletions(-)
+| |
+| * commit 0e7aac83f91cafdb7647971a5d7470d6e6894653
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | Date:   Sat Dec 12 08:52:40 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] test(backend): fix claim-request 200 status and item mutation in demo regression test
+| |
+| |  src/backend/tests/test_ratio_currency_groups.py | 31 +++++++++++++++------
+| |  1 file changed, 22 insertions(+), 9 deletions(-)
+| |
+| * commit 1756d425e35a8dfaa285d40008c3a2eb2e355bfd
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | Date:   Sat Dec 12 08:40:13 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] fix(backend,mobile,docs): harden main demo flows and update submission reports
+| |
+| |  .../template3/submission/ai_usage_report.md      |  28 +++-
+| |  docs/reports/template3/submission/report.md      |  76 +++++++--
+| |  src/backend/app/features/bills/service.py        |  29 +++-
+| |  src/backend/app/features/groups/service.py       |  75 +++++++++
+| |  src/backend/scripts/reset_demo_seed.py           |   5 +
+| |  src/backend/tests/test_ratio_currency_groups.py  | 163 +++++++++++++++++++
+| |  .../auth/presentation/register_screen.dart       |   4 +
+| |  .../application/bill_editor_controller.dart      |  12 +-
+| |  .../bills/data/mock_bill_repository.dart         |  12 +-
+| |  .../bills/presentation/bill_detail_screen.dart   |  10 +-
+| |  .../bills/presentation/bill_editor_screen.dart   |  10 +-
+| |  .../bills/presentation/bill_item_dialog.dart     |  72 ++++++--
+| |  .../bills/presentation/bill_widgets.dart         |   8 +
+| |  .../groups/data/mock_group_repository.dart       |   1 +
+| |  .../groups/presentation/group_detail_screen.dart |   2 +
+| |  .../application/notification_controller.dart     |   7 +-
+| |  .../domain/notification_models.dart              |   9 +-
+| |  .../presentation/notifications_screen.dart       |   6 +
+| |  .../presentation/monthly_stats_screen.dart       |  34 ++--
+| |  .../presentation/transfer_qr_screen.dart         |  81 ++++++---
+| |  .../ratio_currency_group_members_test.dart       | 157 ++++++++++++++++++
+| |  21 files changed, 725 insertions(+), 76 deletions(-)
+| |
+| * commit 6b6aa49ed25d1813502f9936dd12fd0e82607dfa
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | Date:   Sat Dec 12 01:00:10 2026 +0700
+| |
+| |     [Nguyen Le Minh Quan - 24120219] fix(backend): use TransferItem.payer_id/payee_id in group leave/remove guard
+| |
+| |  src/backend/app/features/groups/service.py | 4 ++--
+| |  1 file changed, 2 insertions(+), 2 deletions(-)
+| |
+| *   commit f88cef72f644a4bcf74e0f48fddd90f63d52fda8
+| |\  Merge: 00091b2 5966cdf
+| |/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+|/|   Date:   Sat Dec 12 00:39:01 2026 +0700
+| |
+| |       Merge remote-tracking branch 'origin/main' into feat/24120219-ratio-currency-group-members
+| |
+* |   commit 5966cdfbdaf8480e274db2cce4504678a42dc8c4
+|\ \  Merge: 7f9b8fb 78b5621
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | | Date:   Sat Dec 12 00:38:27 2026 +0700
+| | |
+| | |     Merge pull request #34 from Kh4nq/fix/24120234-be-bugfixes
+| | |
+| | |     [Vo Dinh Truong - 24120234] fix(backend): fix draft claim visibility, personal balances, validation messages, and search/bill filters
+| | |
+| * | commit 78b5621d71b92cd6a0b1516721a12a3fab472ef1
+|/ /  Author: Võ Đình Trường <tvo56140@gmail.com>
+| |   Date:   Fri Dec 11 23:51:47 2026 +0700
+| |
+| |       [Vo Dinh Truong - 24120234] fix(backend): fix draft claim visibility, personal balances, validation messages, and search/bill filters
+| |
+| |    src/backend/app/core/permissions.py             | 15 ++++-
+| |    src/backend/app/features/bills/service.py       |  8 ++-
+| |    .../app/features/search_stats/service.py        | 10 +++-
+| |    .../app/features/settlements/calculator.py      | 14 ++---
+| |    src/backend/app/features/settlements/service.py | 49 +++++----------
+| |    src/backend/app/main.py                         | 59 +++++++++++++++++--
+| |    src/backend/tests/test_bills_cancel.py          | 43 ++++++++++++++
+| |    src/backend/tests/test_core_refactor_units.py   | 37 ++++++++++--
+| |    src/backend/tests/test_groups_claims.py         | 10 ++++
+| |    src/backend/tests/test_search_stats.py          | 15 +++++
+| |    10 files changed, 198 insertions(+), 62 deletions(-)
+| |
+* |   commit 7f9b8fbaf0a1b88bcc0658f3c0d4ad187e93801b
+|\ \  Merge: 5a47418 a35a172
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | | Date:   Fri Dec 11 20:30:46 2026 +0700
+| | |
+| | |     Merge pull request #33 from Kh4nq/fix/24120219-everyday-ux-polish
+| | |
+| | |     [Nguyen Le Minh Quan - 24120219] fix(mobile): resolve everyday-user UX, state sync, and input bugs
+| | |
+* | |   commit 5a47418b0233802030d487c24e0e1fb4d7f83438
+|\ \ \  Merge: e0cd279 77a63de
+| | | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| | | | Date:   Fri Dec 11 20:30:33 2026 +0700
+| | | |
+| | | |     Merge pull request #32 from Kh4nq/docs/24120063-dp12-template3-report
+| | | |
+| | | |     [Nguyen Quoc Huy - 24120063] docs(template3): complete DP12 personal drafts, RP2 merged reports and commit-history
+| | | |
+| * | | commit 77a63de01ed6b1694d69900587306ee421aee068
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
+| | | | Date:   Fri Dec 11 16:16:29 2026 +0700
+| | | |
+| | | |     [Nguyen Quoc Huy - 24120063] docs(template3): refresh commit-history.md for RP2 submission
+| | | |
+| | | |  .../template3/submission/commit-history.md    | 309 ++++++++++--------
+| | | |  1 file changed, 179 insertions(+), 130 deletions(-)
+| | | |
+| * | | commit c606ccfbf6113b7bf4bce42f840e4c72e6de2f76
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
+| | | | Date:   Fri Dec 11 16:14:02 2026 +0700
+| | | |
+| | | |     [Nguyen Quoc Huy - 24120063] docs(template3): merge RP2 report and AI usage report from all 4 drafts
+| | | |
+| | | |  .../template3/submission/ai_usage_report.md   | 538 +++++++++++++++
+| | | |  docs/reports/template3/submission/report.md   | 652 ++++++++++--------
+| | | |  2 files changed, 892 insertions(+), 298 deletions(-)
+| | | |
+| * | | commit bfa3f266470739fbee855663ee8d58ceba3e8d82
+|/ / /  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
+| | |   Date:   Fri Dec 11 14:14:25 2026 +0700
+| | |
+| | |       [Nguyen Quoc Huy - 24120063] docs(template3): add DP12 personal test report, AI log and README update
+| | |
+| | |    README.md                                     |  70 +-
+| | |    .../template3/draft/NguyenQuocHuy_ai.md       |  32 +
+| | |    .../template3/draft/NguyenQuocHuy_report.md   | 672 ++++++++++++++++++
+| | |    3 files changed, 753 insertions(+), 21 deletions(-)
+| | |
+| | * commit 00091b2fb83405dec5f9addae55e2f3201f3b330
+| |/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+| |   Date:   Sat Dec 12 00:38:58 2026 +0700
+| |
+| |       [Nguyen Le Minh Quan - 24120219] feat(backend,mobile): add ratio/percent split, multi-currency snapshot, and group leave/remove
+| |
+| |    .../versions/0006_ratio_currency_support.py     |  84 +++++
+| |    src/backend/app/features/bills/schemas.py       |  41 ++-
+| |    src/backend/app/features/bills/service.py       |  42 ++-
+| |    src/backend/app/features/bills/splitter.py      |  80 +++-
+| |    src/backend/app/features/groups/router.py       | 135 +++++++
+| |    src/backend/app/features/groups/service.py      | 211 ++++++++++-
+| |    src/backend/app/models.py                       |  19 +
+| |    src/backend/tests/test_core_refactor_units.py   |  11 +-
+| |    src/backend/tests/test_ratio_currency_groups.py | 251 +++++++++++++
+| |    src/backend/tests/test_ratio_currency_units.py  |  63 ++++
+| |    .../lib/core/domain/bill_splitter.dart          |  66 +++-
+| |    .../lib/core/storage/exma_local_db.dart         |  26 +-
+| |    .../application/bill_editor_controller.dart     | 106 +++++-
+| |    .../bills/data/mock_bill_repository.dart        |  21 +-
+| |    .../lib/features/bills/domain/bill_input.dart   |  63 +++-
+| |    .../lib/features/bills/domain/bill_models.dart  |  18 +
+| |    .../bills/presentation/bill_detail_screen.dart  |  29 +-
+| |    .../bills/presentation/bill_editor_screen.dart  | 118 +++++-
+| |    .../bills/presentation/bill_item_dialog.dart    | 215 ++++++++++-
+| |    .../groups/data/mock_group_repository.dart      | 130 +++++++
+| |    .../groups/data/remote_group_repository.dart    |  52 +++
+| |    .../groups/domain/group_repository.dart         |  11 +
+| |    .../presentation/group_detail_screen.dart       | 197 +++++++++-
+| |    .../guest/data/guest_bill_repository.dart       |  20 +
+| |    src/mobile_app/lib/shared/currency_format.dart  | 114 ++++++
+| |    .../ratio_currency_group_members_test.dart      | 342 ++++++++++++++++++
+| |    26 files changed, 2404 insertions(+), 61 deletions(-)
+| |
+| * commit a35a172df22b824ca3c91d44754b2b470b574ead
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
+|   Date:   Fri Dec 11 18:08:54 2026 +0700
+|
+|       [Nguyen Le Minh Quan - 24120219] fix(mobile): resolve everyday-user UX, state sync, and input bugs
+|
+|       Summary of everyday-user FE fixes (src/mobile_app/ only):
+|
+|       - Vietnamese number parsing (50.000 / 1,5), ExactQuantity value equality, removed-member & AI suggestion display fixes
+|
+|       - Bill Editor / Detail / Cancel / Vault / Guest sync: Riverpod provider invalidations, PopScope step-back & unsaved guard, filter dropdown defaults, Guest back navigation
+|
+|       - OCR Scan & Receipt viewer: preserve picked image on cancel, Back from review returns to scan, full-width InteractiveViewer zoom
+|
+|       - Groups / Claims / Auth / Notifications: await claims refresh before re-enabling buttons, reset filters across Guest->Account transition, catch NetworkUncertainException, pull-to-refresh on Home/Profile
+|
+|       - Settlement / VietQR / Search & Stats: hide Chưa thấy tiền when DISPUTED, non-tappable third-party batch transfers, DebtsScreen scope params, VietQR bank codes & diacritic-safe memo, debounced ItemSearchQuery + month bounds
+|
+|       - Verified: flutter analyze --no-pub (0 issues) and flutter test (331/331 passed on origin/main e0cd279)
+|
+|    src/mobile_app/lib/app/router.dart               |   5 +-
+|    .../auth/application/auth_controller.dart        |   4 +
+|    .../features/auth/presentation/login_screen.dart |   7 +-
+|    .../auth/presentation/profile_screen.dart        |  12 +
+|    .../auth/presentation/register_screen.dart       |  14 +-
+|    .../application/bill_cancel_controller.dart      |   6 +
+|    .../application/bill_editor_controller.dart      |  53 ++++-
+|    .../bills/presentation/bill_cancel_screen.dart   |  21 +-
+|    .../bills/presentation/bill_detail_screen.dart   |  41 +++-
+|    .../bills/presentation/bill_editor_screen.dart   | 153 +++++++++---
+|    .../bills/presentation/bill_item_dialog.dart     |  89 +++++--
+|    .../bills/presentation/bill_vault_screen.dart    | 143 ++++++------
+|    .../bills/presentation/bill_widgets.dart         |   5 +-
+|    .../groups/presentation/bill_claims_screen.dart  | 173 ++++++++------
+|    .../presentation/claim_submission_screen.dart    |  23 +-
+|    .../groups/presentation/group_detail_screen.dart |  21 +-
+|    .../groups/presentation/groups_list_screen.dart  |  62 +++--
+|    .../data/guest_search_stats_repository.dart      |  24 +-
+|    .../home/presentation/guest_home_screen.dart     |  14 +-
+|    .../features/home/presentation/home_screen.dart  |  21 +-
+|    .../application/notification_controller.dart     |  18 +-
+|    .../presentation/notifications_screen.dart       |  14 ++
+|    .../ocr/presentation/ocr_edit_line_screen.dart   |  16 +-
+|    .../ocr/presentation/ocr_scan_screen.dart        |  45 +++-
+|    .../ocr/presentation/receipt_image_screen.dart   |   6 +-
+|    .../domain/search_stats_repository.dart          |  27 +++
+|    .../presentation/item_search_screen.dart         |  43 +++-
+|    .../presentation/monthly_stats_screen.dart       |   7 +
+|    .../presentation/price_history_screen.dart       |  29 ++-
+|    .../application/settlement_providers.dart        |  67 +++++-
+|    .../settlement/presentation/debts_screen.dart    |  44 +++-
+|    .../presentation/settlement_create_screen.dart   |  97 +++++---
+|    .../presentation/settlement_detail_screen.dart   |  98 ++++----
+|    .../presentation/transfer_detail_screen.dart     |  36 ++-
+|    src/mobile_app/lib/shared/exact_quantity.dart    |   7 +
+|    src/mobile_app/lib/shared/vnd_format.dart        |  25 ++
+|    .../features/everyday_user_ux_fixes_test.dart    | 233 +++++++++++++++++++
+|    37 files changed, 1301 insertions(+), 402 deletions(-)
 |
 *   commit e0cd279bf2f2d3934bb87853aa4a6733dd469579
 |\  Merge: b0f47e6 2cb5599
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Dec 10 20:19:11 2026 +0700
 | |
 | |     Merge pull request #31 from Kh4nq/feat/24120234-be-smtp-qr-template3
@@ -124,7 +496,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Vo Dinh Truong - 24120234] fix(backend): SmtpEmailAdapter staging/prod support & Template 3 drafts
 | |
 | * commit 2cb559952fbd2eb0d980310bbb1e98df25c6092a
-| | Author: TruongVox656 <tvo56140@gmail.com>
+| | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | Date:   Thu Dec 10 19:55:34 2026 +0700
 | |
 | |     [Vo Dinh Truong - 24120234] docs(template3): sync backend test count to 59/59 CI result and fix report cross-refs
@@ -134,7 +506,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 20 insertions(+), 9 deletions(-)
 | |
 | * commit ea3023e3dc2f11fb1d9329640da62dbe54c282db
-| | Author: TruongVox656 <tvo56140@gmail.com>
+| | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | Date:   Thu Dec 10 19:35:11 2026 +0700
 | |
 | |     [Vo Dinh Truong - 24120234] docs(template3): add VoDinhTruong report and AI log drafts
@@ -144,7 +516,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 331 insertions(+)
 | |
 | * commit 6e80abe67080b7986ed0f88df3dbcac66da7c4b5
-|/  Author: TruongVox656 <tvo56140@gmail.com>
+|/  Author: Võ Đình Trường <tvo56140@gmail.com>
 |   Date:   Thu Dec 10 19:35:10 2026 +0700
 |
 |       [Vo Dinh Truong - 24120234] fix(backend): enable SmtpEmailAdapter on staging/prod with SMTP_SSL and STARTTLS support
@@ -165,7 +537,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Le Minh Quan - 24120219] docs(template3): sync FE12 verification/report/AI log on main (321/321) and draft commit-history
 | |
 | * commit 7598edf95068fe6f54bb6e27e77a5cb49f46aaf9
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Dec 10 12:43:01 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs(template3): sync FE12 verification/report/AI log on main (321/321) and draft commit-history
@@ -191,7 +563,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |       [Nguyen Quoc Huy - 24120063] feat(mobile,docs): DP11 release network config, DP automated tests and E2E verification log
 | |
 | * commit d862175a44a0844bbabb1a938e220473894df4b0
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Thu Dec 10 17:19:53 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] docs(template3): align DP11 E2E log with all 7 demo scenes and GUI smoke test
@@ -200,7 +572,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 12 insertions(+), 8 deletions(-)
 | |
 | * commit b2fc3d87a48801880c5ff8bee30a5a4b4063c2da
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Thu Dec 10 13:59:21 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] docs(template3): add DP11 E2E demo rehearsal and release APK verification log
@@ -209,7 +581,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 69 insertions(+)
 | |
 | * commit 172acadbc910609623b4de94de0dfb0ad911b8ae
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Thu Dec 10 12:28:47 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] test(mobile): complete DP11 automated coverage for TC-01..TC-05 and TC-36..TC-37
@@ -220,7 +592,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  3 files changed, 201 insertions(+)
 | |
 | * commit 378669ba133f0c7527199ed72b681e9d7396d5d2
-|/  Author: Quii29 <24120063@student.hcmus.edu.vn>
+|/  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 |   Date:   Thu Dec 10 12:06:28 2026 +0700
 |
 |       [Nguyen Quoc Huy - 24120063] feat(mobile): add local-only network_security_config for Android release APK
@@ -231,7 +603,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit 091c865015f357fb1f934499d52a24f68c0d3e5f
 |\  Merge: 44d09e7 39aa072
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Dec 10 01:34:56 2026 +0700
 | |
 | |     Merge pull request #28 from Kh4nq/feature/24120189-ai-verification
@@ -239,7 +611,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Phuoc Khang - 24120189] feat(ai): finalize Template 3 OCR pipeline and acceptance testing
 | |
 | * commit 39aa072ba3a770c130e2dbbb32675d06c91bf845
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Wed Dec 9 23:02:36 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] docs(template3): add missing AI usage evidence
@@ -307,7 +679,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |
 * |   commit 44d09e708c369dd66a0d3ef90d2f0b3c7b329198
 |\ \  Merge: f76d0ed 802e576
-| |/  Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| |/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |/|   Date:   Thu Dec 10 01:34:38 2026 +0700
 | |
 | |       Merge pull request #27 from Kh4nq/fix/24120219-real-mode-handoff
@@ -315,7 +687,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |       [Nguyen Le Minh Quan - 24120219] feat(mobile): harden real-mode cross-platform flows, offline session restore, and completion handoff
 | |
 | * commit 802e57635de082f4726884d066abe53397b4d665
-|/  Author: Wuandring <leminhquan0301@gmail.com>
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |   Date:   Wed Dec 9 03:43:32 2026 +0700
 |
 |       [Nguyen Le Minh Quan - 24120219] feat(mobile): harden real-mode cross-platform flows, offline session restore, and completion handoff
@@ -360,7 +732,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit f76d0ed2bf068f7504bf139ce464812d4784c104
 |\  Merge: 3183a74 1e33911
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Wed Dec 9 01:59:48 2026 +0700
 | |
 | |     Merge pull request #26 from Kh4nq/fix/24120219-workflow-concurrency-hardening
@@ -368,7 +740,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     fix: harden end-to-end workflows, concurrency locking, idempotency, and cache safety
 | |
 | * commit 1e3391139160b011bf63356ac6f3ce3a7ccb97aa
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 21:43:24 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] fix(mobile): localize raw Dio connection errors in Vietnamese
@@ -379,7 +751,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  3 files changed, 34 insertions(+), 2 deletions(-)
 | |
 | * commit 773f64e1b00cb41b9ac07f53534d361c49856aa6
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 21:26:09 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] fix(mobile): fix CircularDependencyError on bill confirm and enable Android ML Kit & SQLite guest
@@ -394,7 +766,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  7 files changed, 202 insertions(+), 19 deletions(-)
 | |
 | * commit 43a2cd1ad680f4dd71eb9d641847e83513b4d315
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 17:17:36 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] feat(mobile): polish UI, complete cross-platform flows, and add cross-role handoff
@@ -440,7 +812,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  38 files changed, 1397 insertions(+), 298 deletions(-)
 | |
 | * commit 67d0740109b17772bb4ccd5316b1e78f2cc998a4
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 14:01:49 2026 +0700
 | |
 | |     feat(ui): sync ExMa Figma mascot, quick-add + popover, contour hills, and cohesive headers
@@ -467,7 +839,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  19 files changed, 1509 insertions(+), 463 deletions(-)
 | |
 | * commit e3acfe215bbb463efabbe9b2d4797b5546703b60
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 13:26:55 2026 +0700
 | |
 | |     fix: use SQLAlchemy execution_options(populate_existing=True) on queries
@@ -477,7 +849,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 28 insertions(+), 14 deletions(-)
 | |
 | * commit 79ecbdb89123120d4a7d7a659f7065b6cbec399d
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 13:20:01 2026 +0700
 | |
 | |     fix: silence unused variable lint RUF059 in ledger test
@@ -486,7 +858,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 1 insertion(+), 1 deletion(-)
 | |
 | * commit b1e7865e23a4f6d9e4cb700c590d0f36afb44cc8
-|/  Author: Wuandring <leminhquan0301@gmail.com>
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |   Date:   Tue Dec 8 13:14:04 2026 +0700
 |
 |       fix: harden end-to-end workflows, concurrency locking, idempotency, and cache safety
@@ -543,7 +915,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit 3183a7417c207e0c05cd9c7e9e65b920ce5691db
 |\  Merge: 0a46a2f dccdeb5
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 8 01:19:11 2026 +0700
 | |
 | |     Merge pull request #25 from Kh4nq/feat/24120219-template3-fe
@@ -551,7 +923,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Le Minh Quan - 24120219] feat(fe): FE0-T3, FE9-FE12, Figma Visual UI & sync main
 | |
 | * commit dccdeb5c378966dac27abcbb03d0fb4b2fd92209
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Mon Dec 7 10:25:46 2026 +0700
 | |
 | |     feat(fe): complete Figma UI parity across auth/shell/home/notifications and interactive web demo
@@ -576,7 +948,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  17 files changed, 2482 insertions(+), 822 deletions(-)
 | |
 | * commit fdcacf6f4a424cef9231d764644b1865aad06427
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Sun Dec 6 16:19:34 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] test(fe): settle viewport layout after ensureVisible in OCR flow test
@@ -585,7 +957,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 14 insertions(+), 2 deletions(-)
 | |
 | * commit 56a3fe741e270636cd51996c7c0ae1605438c982
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Sun Dec 6 16:10:16 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] fix(fe): ensure lazy ListView scroll in 360x800 OCR test on Flutter 3.47 CI
@@ -596,14 +968,14 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |
 | *   commit bfdc7b5c94274f258c33dbca8f045fe81689f622
 | |\  Merge: fb5a3ef 0a46a2f
-| |/  Author: Wuandring <leminhquan0301@gmail.com>
+| |/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |/|   Date:   Sun Dec 6 15:13:37 2026 +0700
 | |
 | |       [Nguyen Le Minh Quan - 24120219] feat(fe): sync main (DP9/DP10/BE11-12/AI8) with FE9-FE12 Figma screens and tests
 | |
 * |   commit 0a46a2fd0c86cf3645980f350548c8e6962bee32
 |\ \  Merge: 61970ac 29af72d
-| | | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Sun Dec 6 13:59:42 2026 +0700
 | | |
 | | |     Merge pull request #24 from Kh4nq/feature/24120189-ai-template3
@@ -611,7 +983,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |     feat(ai): deliver Template 3 receipt OCR and AI8 integration
 | | |
 | * | commit 29af72d29c370742d580d5ee5e6a6aa517bd4356
-| | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | Date:   Sun Dec 6 13:48:05 2026 +0700
 | | |
 | | |     fix(ai): restore platform override in startup test
@@ -620,7 +992,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  1 file changed, 1 insertion(+), 3 deletions(-)
 | | |
 | * | commit 23d46b297e1e21080fa0b5ab9c576b72a0553e63
-| | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | Date:   Sun Dec 6 13:28:36 2026 +0700
 | | |
 | | |     feat(ai): complete receipt review and original image handoff
@@ -638,7 +1010,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  10 files changed, 433 insertions(+), 14 deletions(-)
 | | |
 | * | commit 88db1700157beda04ce402eff08e1dbd38f57f2f
-| | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | Date:   Sun Dec 6 13:28:24 2026 +0700
 | | |
 | | |     feat(ai): wire bundled Android receipt OCR
@@ -657,20 +1029,20 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |
 | * |   commit f91679d71e12b9be2eb91a23f3ee11c2823f2049
 | |\ \  Merge: fde9cef 3e78fef
-| | | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | | Date:   Sun Dec 6 12:54:36 2026 +0700
 | | | |
 | | | |     merge: sync current approved main for AI8 review
 | | | |
 | * | |   commit fde9cef55d104b9c5e3103778dc9cefffa095346
 | |\ \ \  Merge: cb833a1 0af8de5
-| | | | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | | | Date:   Sat Dec 5 09:50:06 2026 +0700
 | | | | |
 | | | | |     merge: sync approved main dependencies for AI8
 | | | | |
 | * | | | commit cb833a12a35e12506ac4b522404075e74bd48d88
-| | | | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | | | Date:   Sat Dec 5 09:31:25 2026 +0700
 | | | | |
 | | | | |     fix(ai): guard ambiguous receipt scope and parser safety
@@ -683,7 +1055,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  5 files changed, 222 insertions(+)
 | | | | |
 | * | | | commit 6f24587fe02032d7106e7500793824839d41a829
-| | | | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | | | Date:   Sat Dec 5 09:31:10 2026 +0700
 | | | | |
 | | | | |     feat(ai): finalize receipt boundary grouping and numeric inference
@@ -697,7 +1069,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  6 files changed, 366 insertions(+), 4 deletions(-)
 | | | | |
 | * | | | commit c39151b06f763a63b2337b319d202b7ffb7ca319
-| | | | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | | | Date:   Fri Dec 4 15:45:04 2026 +0700
 | | | | |
 | | | | |     feat(ai): add receipt evaluation framework
@@ -715,7 +1087,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  10 files changed, 572 insertions(+), 1 deletion(-)
 | | | | |
 | * | | | commit 5f9f8f28b97cf493450b9a3926d1d34feec1181a
-| | | | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | | | Date:   Fri Dec 4 15:36:42 2026 +0700
 | | | | |
 | | | | |     feat(ai): add receipt diagnostics and annotation tools
@@ -746,7 +1118,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |
 * | | | |   commit 61970ac89fd6020834cfc1afe657c1c6cf0bbcdf
 |\ \ \ \ \  Merge: 3e78fef e6ddfc7
-| |_|_|/ /  Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| |_|_|/ /  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |/| | | |   Date:   Sun Dec 6 13:29:08 2026 +0700
 | | | | |
 | | | | |       Merge pull request #23 from Kh4nq/24120234-BE11-BE12
@@ -755,14 +1127,14 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |
 | * | | |   commit e6ddfc7394019f78daa620ee664ab66ce7a35256
 | |\ \ \ \  Merge: 328c25e 3e78fef
-| |/ / / /  Author: TruongVox656 <tvo56140@gmail.com>
+| |/ / / /  Author: Võ Đình Trường <tvo56140@gmail.com>
 |/| | | |   Date:   Sun Dec 6 12:42:20 2026 +0700
 | | | | |
 | | | | |       Merge remote-tracking branch 'origin/main' into 24120234-BE11-BE12
 | | | | |
 * | | | |   commit 3e78fefd113ba2a245997550b300806b93faa7cb
 |\ \ \ \ \  Merge: ba8747f 549b8e9
-| | | | | | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | | | | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | | | | Date:   Sun Dec 6 00:34:30 2026 +0700
 | | | | | |
 | | | | | |     Merge pull request #22 from Kh4nq/feature/24120063-dp10-shell-home-ci
@@ -770,7 +1142,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile,ci): DP10 MainShell, Home/GuestHome screens, notification checks and Postgres CI
 | | | | | |
 | * | | | | commit 549b8e912cd40d70ac84becbd74983a78ae14657
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Sat Dec 5 00:37:52 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] fix(mobile): address DP10 PR review (badge prefetch, /home cold-start, FAB dedup, target tests)
@@ -784,7 +1156,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  6 files changed, 266 insertions(+), 16 deletions(-)
 | | | | | |
 | * | | | | commit a59c3c7d7c4eb70db6e686420d344568510d318d
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Sat Dec 5 00:02:42 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] fix(ci): use postgresql+psycopg2 driver for backend CI
@@ -793,7 +1165,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  1 file changed, 1 insertion(+), 1 deletion(-)
 | | | | | |
 | * | | | | commit c0ac916a949bb5eee0525745790bd48471e8b158
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Fri Dec 4 23:44:49 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] fix(mobile): harden MainShell insets, notification target checks, and DP10 tests
@@ -804,7 +1176,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  3 files changed, 188 insertions(+), 52 deletions(-)
 | | | | | |
 | * | | | | commit ce4bff5fe796fb4c6f89ee3f848d689da66e2333
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Fri Dec 4 15:35:23 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] test(mobile): add DP10 MainShell, HomeScreen and GuestHomeScreen tests
@@ -816,7 +1188,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  4 files changed, 214 insertions(+), 6 deletions(-)
 | | | | | |
 | * | | | | commit ccccacaeb956bc1ecd847313242dde7e1fa4d5aa
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Fri Dec 4 14:22:34 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] ci(backend): add PostgreSQL 16 service and alembic migration to CI workflow
@@ -825,7 +1197,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  1 file changed, 24 insertions(+), 2 deletions(-)
 | | | | | |
 | * | | | | commit 4af9ce97cc2beeeef10aeef48db017fabd6749cf
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Fri Dec 4 13:55:51 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): polish LoginScreen header and group NotificationsScreen sections
@@ -835,7 +1207,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  2 files changed, 94 insertions(+), 34 deletions(-)
 | | | | | |
 | * | | | | commit dab06ff401fed1406125071defb4e352a6fe0167
-| | | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | | Date:   Fri Dec 4 13:38:09 2026 +0700
 | | | | | |
 | | | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement HomeScreen (UI-04) and GuestHomeScreen (UI-57)
@@ -846,7 +1218,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | | |  3 files changed, 272 insertions(+), 2 deletions(-)
 | | | | | |
 | * | | | | commit 94455781739b89641f4bcc6571cd152d0aa4a5b7
-| | |_|/ /  Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | |_|/ /  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | |/| | |   Date:   Fri Dec 4 08:36:55 2026 +0700
 | | | | |
 | | | | |       [Nguyen Quoc Huy - 24120063] feat(mobile): add MainShell 4-tab navigation and switch post-login route to /home
@@ -857,7 +1229,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |    3 files changed, 200 insertions(+), 16 deletions(-)
 | | | | |
 | | * | | commit 328c25ea32b0fbb7d8fec6b74390d44ef1c4f9f0
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Sun Dec 6 00:26:02 2026 +0700
 | | | | |
 | | | | |     [Vo Dinh Truong - 24120234] fix(tests): strictly fail on unreachable Postgres when CI=true or APP_ENV=test
@@ -866,7 +1238,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  1 file changed, 3 insertions(+), 8 deletions(-)
 | | | | |
 | | * | | commit d925ba930fde2367436818ce46706bec0b5b0736
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Sun Dec 6 00:13:18 2026 +0700
 | | | | |
 | | | | |     [Vo Dinh Truong - 24120234] fix(tests): fail on unreachable Postgres in CI only when DATABASE_URL or APP_ENV=test is set
@@ -875,7 +1247,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  1 file changed, 8 insertions(+), 3 deletions(-)
 | | | | |
 | | * | | commit b6e8fa28e91fb13579c1ae26e72098bc4f7f2357
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Sat Dec 5 23:54:23 2026 +0700
 | | | | |
 | | | | |     [Vo Dinh Truong - 24120234] fix(backend): address PR review feedback (strict CI DB check, Windows QR redaction, Alembic log)
@@ -887,7 +1259,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  4 files changed, 47 insertions(+), 2 deletions(-)
 | | | | |
 | | * | | commit eedbe8f9def3942a51d74d2127fdf846e1e264f6
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Sat Dec 5 17:19:50 2026 +0700
 | | | | |
 | | | | |     [Vo Dinh Truong - 24120234] chore(repo): ignore backend backups and remove tracked dump files
@@ -898,7 +1270,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  3 files changed, 3 insertions(+), 1 deletion(-)
 | | | | |
 | | * | | commit c89e07756cd3ff26cd4aa66369710eda6b6f0d56
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Sat Dec 5 17:10:49 2026 +0700
 | | | | |
 | | | | |     [Vo Dinh Truong - 24120234] test(backend): add 31 Postgres integration tests and verify restore drill (BE12)
@@ -916,7 +1288,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  10 files changed, 2782 insertions(+), 1 deletion(-)
 | | | | |
 | | * | | commit f149714d0ceb9607c37489212e6059f0aa611f38
-| |/ / /  Author: TruongVox656 <tvo56140@gmail.com>
+| |/ / /  Author: Võ Đình Trường <tvo56140@gmail.com>
 |/| | |   Date:   Sat Dec 5 16:19:09 2026 +0700
 | | | |
 | | | |       [Vo Dinh Truong - 24120234] feat(backend): complete BE11 log redaction, backup/restore drill, and demo reset seed
@@ -929,7 +1301,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |    5 files changed, 479 insertions(+), 5 deletions(-)
 | | | |
 * | | | commit ba8747f219442985813616c496fb780c4b08f03a
-|/ / /  Author: TruongVox656 <tvo56140@gmail.com>
+|/ / /  Author: Võ Đình Trường <tvo56140@gmail.com>
 | | |   Date:   Sat Dec 5 16:02:52 2026 +0700
 | | |
 | | |       [Vo Dinh Truong - 24120234] fix(backend): auto-run alembic migrations in Dockerfile and pin sqlalchemy < 2.1.0
@@ -948,7 +1320,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): initialize Android & Web platforms for DP9
 | | | |
 | * | | commit bdd737745cfd1a2306bc1874fa8f2630a7b0861b
-| | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | Date:   Fri Dec 4 14:13:27 2026 +0700
 | | | |
 | | | |     [Nguyen Quoc Huy - 24120063] fix(mobile): address DP9 PR review feedback (gradle memory, manifest backup/queries, web/gradle cleanup)
@@ -960,7 +1332,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |  4 files changed, 8 insertions(+), 7 deletions(-)
 | | | |
 | * | | commit 11342e81394601071ac9487816058032b35a54c4
-| | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | Date:   Fri Dec 4 04:49:37 2026 +0700
 | | | |
 | | | |     [Nguyen Quoc Huy - 24120063] chore(mobile): configure Android minSdk 23, permissions, dev cleartext and Web metadata
@@ -974,7 +1346,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |  6 files changed, 15 insertions(+), 9 deletions(-)
 | | | |
 | * | | commit 41fbdcba852beae60e629f3ed3f0969adfb13cbd
-|/ / /  Author: Quii29 <24120063@student.hcmus.edu.vn>
+|/ / /  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | |   Date:   Fri Dec 4 04:33:48 2026 +0700
 | | |
 | | |       [Nguyen Quoc Huy - 24120063] feat(mobile): scaffold Android and Web platform runners (DP9)
@@ -1009,7 +1381,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |
 * | |   commit 61d846eb93f2705318f0bfc7a676b2f8a9b53c53
 |\ \ \  Merge: 675c750 475f7df
-| |/ /  Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| |/ /  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |/| |   Date:   Thu Dec 3 23:30:46 2026 +0700
 | | |
 | | |       Merge pull request #20 from Kh4nq/refactor/24120219-pre-template3-cleanup
@@ -1017,7 +1389,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |       [Nguyen Le Minh Quan - 24120219] refactor: pre-Template 3 cleanup, core utilities, contract fixes, and v1.1 work packages
 | | |
 | | * commit fb5a3ef5422580ce3586683dd611f94098f90d71
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Wed Dec 2 00:39:57 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(fe): upgrade visual UI across FE screens to match Figma and remove unused files
@@ -1057,7 +1429,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  32 files changed, 2632 insertions(+), 1719 deletions(-)
 | | |
 | | * commit e8d49fa285492c6712f8d0a8e3966e87646e1022
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 21:44:01 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] docs(fe12): update FE verification log, RP1 report, and AI log for 248 tests
@@ -1068,7 +1440,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  3 files changed, 58 insertions(+), 47 deletions(-)
 | | |
 | | * commit 85b3703fe2dcae940ee36584642005d3c0301bb4
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 21:44:01 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(ux-integration): wire Journey D demo sync and add E2E small-screen journey tests
@@ -1089,7 +1461,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  13 files changed, 938 insertions(+), 32 deletions(-)
 | | |
 | | * commit 20ab1d3bff61dca5c9d0a2b36a36ebc152da84c0
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 20:52:50 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(ux-search-stats): fix 360px filter clipping, unlock month picker, and enrich price/stats UX
@@ -1103,7 +1475,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  6 files changed, 1442 insertions(+), 253 deletions(-)
 | | |
 | | * commit d242aba6561957119dc3ccdc8928f941ae9b300b
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 21:05:21 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(ux-settlement): fix reconciliation/web QR bugs, isolate profile filters, and polish debt/transfer UX
@@ -1122,7 +1494,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  11 files changed, 1797 insertions(+), 454 deletions(-)
 | | |
 | | * commit 6b8adcdbba85b5da0ae0f7e8773676b8f7800679
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 20:56:38 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(ux-groups): streamline group creation, invitation display, and claims-to-confirm UX
@@ -1140,7 +1512,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  10 files changed, 2226 insertions(+), 827 deletions(-)
 | | |
 | | * commit dea9f7b49a46cfe06b44aab7d4ce419a7e1420b9
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 21:08:23 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(ux-bills): improve vault navigation, fallback back-buttons, bill editor/detail UX, and OCR review
@@ -1168,7 +1540,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  20 files changed, 3685 insertions(+), 1381 deletions(-)
 | | |
 | | * commit 9ae4c72453f5d760dccad769dd449da55a0a705c
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 19:18:45 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] docs(fe12): update screen-map, verification log, FE RP1 report, and AI log
@@ -1180,7 +1552,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  4 files changed, 850 insertions(+), 60 deletions(-)
 | | |
 | | * commit 9ed799b3801eb9183fddaad2c81d7961532f2eb2
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 19:01:45 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] test(mobile): add FE12 widget and repository suites for FE9, FE10, and FE11
@@ -1191,7 +1563,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  3 files changed, 2173 insertions(+)
 | | |
 | | * commit 53cfa66053562e432fb8ea8ca7d36c6682b32902
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 18:43:35 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(mobile): add FE10 settlements, private QR, transfers, and profile dashboard
@@ -1215,7 +1587,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  16 files changed, 4867 insertions(+), 46 deletions(-)
 | | |
 | | * commit a0b431def07882a1dd54eec3918354d5d97fc701
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 18:25:26 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(mobile): add FE11 remote search, unit-grouped price history, and monthly stats
@@ -1232,7 +1604,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  9 files changed, 2055 insertions(+), 10 deletions(-)
 | | |
 | | * commit 43ac91fd05c3c278e0c0e1547aa27bd5ec3d9c76
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Tue Dec 1 18:18:05 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(mobile): add FE9 groups, invitations, claims screens, and vault/trash tabs
@@ -1257,7 +1629,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  17 files changed, 3584 insertions(+), 27 deletions(-)
 | | |
 | | * commit f94b1ee54629df3e2dfb7bf59f9349a55ecec364
-| |/  Author: Wuandring <leminhquan0301@gmail.com>
+| |/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | |   Date:   Tue Dec 1 17:58:59 2026 +0700
 | |
 | |       [Nguyen Le Minh Quan - 24120219] docs(template3): initialize Template 3 directory tree and report skeleton (FE0-T3)
@@ -1276,7 +1648,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |    11 files changed, 665 insertions(+)
 | |
 | * commit 475f7df83b53504178931a164f2d46fe9ad0d696
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Dec 1 07:32:12 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] style(backend): fix Ruff UP017/SIM102/PLR1730/FURB136 lints for CI
@@ -1289,7 +1661,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  5 files changed, 17 insertions(+), 17 deletions(-)
 | |
 | * commit a99d6030fe99cac74c8dd23c734e92b6664ee44a
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Mon Nov 30 23:50:44 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs(tasks): sync Template 3 work packages with pre-T3 refactor branch
@@ -1298,7 +1670,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 92 insertions(+), 71 deletions(-)
 | |
 | * commit cc0c6834ebee023cf83a4072397f2eb2b016b16e
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Mon Nov 30 23:25:07 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] refactor(mobile): fix vault/editor/OCR/register screens, align normalizer, and add tests
@@ -1331,7 +1703,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  25 files changed, 1665 insertions(+), 153 deletions(-)
 | |
 | * commit 29c3743ffd5debf7a9eee6ba8c925aaba9eac358
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Mon Nov 30 23:25:07 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] refactor(mobile): decouple mock startup, stabilize router/logout, and wire bill read cache
@@ -1354,7 +1726,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  15 files changed, 572 insertions(+), 91 deletions(-)
 | |
 | * commit c7a9cd263d95d06e019fa34f02c946f3fdb112cf
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Mon Nov 30 23:19:21 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] refactor(backend): fix ledger netting, QR security, API envelopes, and unit tests
@@ -1384,7 +1756,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  22 files changed, 3236 insertions(+), 997 deletions(-)
 | |
 | * commit 941cc32b26de21f252a5973ea9e4ba3b52c2d580
-|/  Author: Wuandring <leminhquan0301@gmail.com>
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |   Date:   Mon Nov 30 23:19:20 2026 +0700
 |
 |       [Nguyen Le Minh Quan - 24120219] refactor(backend): extract shared core utilities, config, CORS, and Alembic 0005
@@ -1410,7 +1782,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |    18 files changed, 786 insertions(+), 84 deletions(-)
 |
 * commit 675c750100a55a1d73a23065e1ce04e3d9235283
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Mon Nov 30 22:11:47 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs(tasks): add Template 3 work packages and Live Demo plan
@@ -1419,7 +1791,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 395 insertions(+)
 |
 * commit 5cfda0d1749ec77e0d194b1f2e9cde9df463041f
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Sat Nov 28 23:37:47 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs(template2): refresh Git history after AI log correction
@@ -1429,7 +1801,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  2 files changed, 40 insertions(+), 20 deletions(-)
 |
 * commit 7919e42189e8a68a33822350a2b81f1e81aa1ad1
-| Author: TruongVox656 <tvo56140@gmail.com>
+| Author: Võ Đình Trường <tvo56140@gmail.com>
 | Date:   Sat Nov 28 23:32:20 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] docs: fix ai_logs template2
@@ -1439,7 +1811,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  2 files changed, 22 insertions(+), 10 deletions(-)
 |
 * commit 1ded33beae89bda51c1737c28756dbf3bed4b10e
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Sat Nov 28 21:11:17 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs(template2): add Git commit history and submission PDF
@@ -1449,7 +1821,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  2 files changed, 1953 insertions(+)
 |
 * commit 8ddd13dbeebfb7e458ea1a433b4a9caf43ef02df
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Sat Nov 28 18:46:41 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: add final Template 2 report PDF
@@ -1458,7 +1830,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 0 insertions(+), 0 deletions(-)
 |
 * commit 219c9f87fbee31903b9b2c9fd100aef86b52eddd
-| Author: TruongVox656 <tvo56140@gmail.com>
+| Author: Võ Đình Trường <tvo56140@gmail.com>
 | Date:   Sat Nov 28 17:21:27 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] docs(template2): summary ai_logs from drafts
@@ -1477,7 +1849,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  11 files changed, 604 insertions(+)
 |
 * commit 1714bc34f738988e7d2e1f332cb88bcc58b867e9
-| Author: TruongVox656 <tvo56140@gmail.com>
+| Author: Võ Đình Trường <tvo56140@gmail.com>
 | Date:   Sat Nov 28 17:00:03 2026 +0700
 |
 |     [24120234 - VoDinhTruong] docs(template2): BE draft report
@@ -1486,7 +1858,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 34 insertions(+)
 |
 * commit 85a45f906b180b1ab2c6321c240f62ed3ba0c17b
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Sat Nov 28 16:17:47 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: update final Template 2 report
@@ -1508,7 +1880,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement DP5 notifications, FCM token sync & permission-checked deep linking
 | |
 | * commit c2333dceaeecacf0f52aa5bba307e4b564a631db
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Sat Nov 28 09:18:53 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] fix(mobile): fix DP5 analyzer warnings and harden FCM/unread handling
@@ -1519,7 +1891,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  3 files changed, 48 insertions(+), 7 deletions(-)
 | |
 | * commit 169d7e20b47a86c4c2f9a1dfeee203a73a45b89d
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Sat Nov 28 09:11:01 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] feat(mobile): add NotificationsScreen, wire /notifications route and tests
@@ -1530,7 +1902,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  3 files changed, 399 insertions(+), 2 deletions(-)
 | |
 | * commit c4473157f6cc5b621a85096830702dcdb4ba061f
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Fri Nov 27 23:55:06 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] feat(mobile): add NotificationController with permission-checked deep linking
@@ -1539,7 +1911,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 187 insertions(+)
 | |
 | * commit f69b111411c2d4923fb569d99dc48b867ffa00ff
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Fri Nov 27 22:13:18 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement RemoteNotificationRepository over ApiClient
@@ -1548,7 +1920,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 65 insertions(+)
 | |
 | * commit 7f71ce58ffd315873162dfe87ceec2a4f742ed94
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Fri Nov 27 21:43:18 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] feat(mobile): add DP5 notification domain models and repository contracts
@@ -1568,7 +1940,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |     [Nguyen Phuoc Khang - 24120189] feat(ai): integrate category and beneficiary suggestions
 | | |
 | * | commit c68ed294218178b69746a3cc6ef222575449dbf8
-| | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | Date:   Sat Nov 28 08:50:45 2026 +0700
 | | |
 | | |     [Nguyen Phuoc Khang - 24120189] feat(ai): integrate category and beneficiary suggestions
@@ -1584,7 +1956,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  8 files changed, 920 insertions(+), 21 deletions(-)
 | | |
 * | | commit c565b10bd4a1cb8ddf115eb490897856dfd54ecf
-| | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | Date:   Sat Nov 28 11:03:44 2026 +0700
 | | |
 | | |     [Nguyen Quoc Huy - 24120063] docs(template2): update DP draft report, AI log and DP5 evidence
@@ -1595,7 +1967,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  3 files changed, 31 insertions(+), 14 deletions(-)
 | | |
 * | | commit 0d965f87aeafc55e17149b6c4c9c3d5096096ef4
-| | | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | | Date:   Sat Nov 28 10:44:19 2026 +0700
 | | |
 | | |     [Nguyen Phuoc Khang - 24120189] docs: add Template 2 AI usage report and evidence
@@ -1609,7 +1981,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  6 files changed, 29 insertions(+)
 | | |
 * | | commit 7372ca69b3292fa2ff4cbbeddc39f6c2c0a644c6
-|/ /  Author: Kh4nq <nguyentuvt3112@gmail.com>
+|/ /  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | |   Date:   Sat Nov 28 10:04:14 2026 +0700
 | |
 | |       [Nguyen Phuoc Khang - 24120189] docs: finalize consolidated Template 2 report
@@ -1672,7 +2044,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |    55 files changed, 2288 insertions(+), 343 deletions(-)
 | |
 * | commit 2916ceae014ad3684e2834ae4abf5c85dbddf713
-| | Author: TruongVox656 <tvo56140@gmail.com>
+| | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | Date:   Sat Nov 28 01:52:07 2026 +0700
 | |
 | |     [24120234 - Vo Dinh Truong] fix(backend): align auth, bill visibility, cancel codes, and list wrappers with FE
@@ -1695,7 +2067,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |     [Nguyen Quoc Huy - 24120063] fix(mobile): clear account read cache on logout & use owner consumedVnd in cancel preview
 | | |
 | * | commit faa1a2e6b3f55ec4fc46ad9aa679814f7479c577
-| |/  Author: Quii29 <24120063@student.hcmus.edu.vn>
+| |/  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | |   Date:   Sat Nov 28 00:10:05 2026 +0700
 | |
 | |       [Nguyen Quoc Huy - 24120063] fix(mobile): clear account read cache on logout and use owner consumedVnd in cancel preview
@@ -1707,7 +2079,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |
 * |   commit e1cbaab51c717671ee4f38bcadb929dcc6a4766e
 |\ \  Merge: 237e7be 4ffa9f3
-| |/  Author: Kh4nq <nguyentuvt3112@gmail.com>
+| |/  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 |/|   Date:   Fri Nov 27 22:21:26 2026 +0700
 | |
 | |       Merge pull request #16 from Kh4nq/feature/24120189-ai-template2
@@ -1715,7 +2087,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |       [Nguyen Phuoc Khang - 24120189] docs: complete AI Template 2 design r…
 | |
 | * commit 4ffa9f3ca28206df3ecef484744177551df5348c
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Fri Nov 27 21:53:21 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] docs: complete AI Template 2 design report
@@ -1739,7 +2111,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |
 * |   commit 237e7beefe569607ea8f87792769bac13282f4c9
 |\ \  Merge: f3661b3 0eae21f
-| | | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Fri Nov 27 20:48:03 2026 +0700
 | | |
 | | |     Merge pull request #15 from Kh4nq/docs/24120219-rp1-final
@@ -1747,7 +2119,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |     [Nguyen Le Minh Quan - 24120219] feat(FE8) & docs(template2): integrate FE8 trash/cancel, RP1 report & AI log
 | | |
 | * | commit 0eae21f8cc33cab1600811b2361ed4bed505f3db
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Fri Nov 27 19:26:22 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] feat(FE8): integrate trash and cancellation with RP1 report and AI log
@@ -1771,7 +2143,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  16 files changed, 2338 insertions(+), 154 deletions(-)
 | | |
 | * | commit 435dc4d802f0c3caa4c1e60f45a95832b4426184
-| | | Author: Wuandring <leminhquan0301@gmail.com>
+| | | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | | Date:   Fri Nov 27 15:56:45 2026 +0700
 | | |
 | | |     [Nguyen Le Minh Quan - 24120219] docs(template2): finalize RP1 FE design report and AI usage log
@@ -1781,7 +2153,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  2 files changed, 217 insertions(+), 41 deletions(-)
 | | |
 * | | commit f3661b38ab57216f7de8a50564942c72e88ff617
-| | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | Date:   Fri Nov 27 19:33:35 2026 +0700
 | | |
 | | |     [24120234 - Vo Dinh Truong] docs: report for template 2
@@ -1802,7 +2174,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |  13 files changed, 290 insertions(+)
 | | |
 * | | commit 098f75431bfd7b0027203c99c505d21e73ae8647
-| | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | Date:   Fri Nov 27 19:19:29 2026 +0700
 | | |
 | | |     [24120234 - Vo Dinh Truong] fix(backend): align bills and claims APIs with FE RemoteBillRepository and RP1 report
@@ -1825,7 +2197,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |     [Nguyen Quoc Huy - 24120063] docs(template2): add DP RP1 draft report, diagrams & AI usage log
 | | | |
 | * | | commit 8f56205064d44b1949433cd1d0fe6bb66e587205
-| | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | Date:   Fri Nov 27 16:57:43 2026 +0700
 | | | |
 | | | |     [Nguyen Quoc Huy - 24120063] docs(template2): add DP AI usage log and evidence summaries
@@ -1837,7 +2209,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |  4 files changed, 52 insertions(+)
 | | | |
 | * | | commit ee89576238d0a5c3fc8b976956ff416e1af39cc2
-| | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | Date:   Fri Nov 27 16:40:00 2026 +0700
 | | | |
 | | | |     [Nguyen Quoc Huy - 24120063] docs(template2): add DP RP1 draft report
@@ -1846,7 +2218,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |  1 file changed, 243 insertions(+)
 | | | |
 | * | | commit a04d38e0cbeb9b95d2b1a3c6d55929ceeb39bfd4
-| | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | Date:   Fri Nov 27 16:20:04 2026 +0700
 | | | |
 | | | |     [Nguyen Quoc Huy - 24120063] docs(template2): add DP architecture and SQLite schema diagrams
@@ -1871,7 +2243,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement DP4 SQLite guest offline storage, cache & search/stats
 | | | | |
 | * | | | commit 5d0bce0e00530705bb480b2e10f18d29265471ff
-| | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | Date:   Fri Nov 27 16:10:06 2026 +0700
 | | | | |
 | | | | |     [Nguyen Quoc Huy - 24120063] test(mobile): add SQLite FFI tests for DP4 guest mode and cache isolation
@@ -1881,7 +2253,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  2 files changed, 242 insertions(+), 20 deletions(-)
 | | | | |
 | * | | | commit 7a6ec84090037df6c1b41a35e3e84e252bc37e49
-| | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | Date:   Fri Nov 27 15:55:03 2026 +0700
 | | | | |
 | | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement GuestBillRepository, offline search/stats and wire provider
@@ -1892,7 +2264,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  3 files changed, 712 insertions(+)
 | | | | |
 | * | | | commit b197aadbba7a855bb0c9fc9c89bfb7fde1702852
-| | | | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | | | Date:   Fri Nov 27 15:27:33 2026 +0700
 | | | | |
 | | | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement ExmaLocalDb, LocalBillImageStore and AccountReadCacheStore
@@ -1902,7 +2274,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  2 files changed, 261 insertions(+)
 | | | | |
 | * | | | commit c7bdf8ab36bbc7726c978ba49d7212b1ccea2c6b
-| |/ / /  Author: Quii29 <24120063@student.hcmus.edu.vn>
+| |/ / /  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | |   Date:   Fri Nov 27 14:44:39 2026 +0700
 | | | |
 | | | |       [Nguyen Quoc Huy - 24120063] feat(mobile): add sqflite dependencies and Vietnamese text normalizer
@@ -1922,7 +2294,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |     Implement BE1-8
 | | | | |
 | * | | | commit 9c1dde6374e1601b077096dc2210719daf87c0c6
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Fri Nov 27 16:26:44 2026 +0700
 | | | | |
 | | | | |     [24120234 - Vo Dinh Truong] fix CI fail
@@ -1979,7 +2351,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  49 files changed, 3182 insertions(+), 95 deletions(-)
 | | | | |
 | * | | | commit b70cfb96fefe27a5e265e16bf0c1568db9731309
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Fri Nov 27 15:45:29 2026 +0700
 | | | | |
 | | | | |     [24120234 - Vo Dinh Truong] feat: Update BE4 calculator and Implement BE7,8
@@ -2013,7 +2385,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  26 files changed, 1957 insertions(+), 269 deletions(-)
 | | | | |
 | * | | | commit a58e5f0f63a0ad4730e57ba202b6bf655932c321
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Fri Nov 27 15:21:50 2026 +0700
 | | | | |
 | | | | |     [24120234 - Vo Dinh Truong] feat: implement BE3,4,5,6
@@ -2039,7 +2411,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  18 files changed, 2688 insertions(+)
 | | | | |
 | * | | | commit d7484f5249663d1240bae7c1e81af6648c620c9b
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Fri Nov 27 14:56:12 2026 +0700
 | | | | |
 | | | | |     [24120234 - Vo Dinh Truong] feat: implement BE1,2
@@ -2063,7 +2435,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | | |  16 files changed, 2593 insertions(+), 10 deletions(-)
 | | | | |
 | * | | | commit 245cf9caf3e4a8f95ef8876995be69cf7a7b7978
-| | | | | Author: TruongVox656 <tvo56140@gmail.com>
+| | | | | Author: Võ Đình Trường <tvo56140@gmail.com>
 | | | | | Date:   Fri Nov 27 14:30:40 2026 +0700
 | | | | |
 | | | | |     [24120234 - Vo Dinh Truong] feat: implement BE1
@@ -2103,7 +2475,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | | |         [Nguyen Phuoc Khang - 24120189] feat(ai): deliver Template 2 AI modules
 | | | |
 | * | | commit 166a74eddbb1e4783323f2f2ede7d1a54ae77d75
-|/ / /  Author: Kh4nq <nguyentuvt3112@gmail.com>
+|/ / /  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | |   Date:   Fri Nov 27 12:02:26 2026 +0700
 | | |
 | | |       [Nguyen Phuoc Khang - 24120189] feat(ai): deliver Template 2 AI modules
@@ -2149,7 +2521,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |
 * | |   commit c154d20e39c9123dcc24a2313e24dd449fe19d39
 |\ \ \  Merge: c1ac43c 25d9653
-| |_|/  Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| |_|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |/| |   Date:   Fri Nov 27 01:05:16 2026 +0700
 | | |
 | | |       Merge pull request #8 from Kh4nq/feature/24120063-dp3-auth
@@ -2157,7 +2529,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |       [Nguyen Quoc Huy - 24120063] feat(mobile): implement DP3 auth, 6-digit email OTP & secure JWT storage
 | | |
 | * | commit 25d9653617ed9cfdb85ed1b23beeea94e764168b
-| | | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | | Date:   Thu Nov 26 16:51:01 2026 +0700
 | | |
 | | |     [Nguyen Quoc Huy - 24120063] feat(mobile): implement DP3 auth, 6-digit email OTP, and secure JWT storage
@@ -2181,7 +2553,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |
 * | |   commit c1ac43ccb2c8ce4ac655ec86f699bc8b9d5581b6
 |\ \ \  Merge: f7ff315 fe80155
-| |/ /  Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| |/ /  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |/| |   Date:   Thu Nov 26 23:26:21 2026 +0700
 | | |
 | | |       Merge pull request #7 from Kh4nq/docs/24120219-rp1-fe-report
@@ -2189,7 +2561,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | | |       [Nguyen Le Minh Quan - 24120219] docs: complete Nguyen Le Minh Quan RP1 frontend design report
 | | |
 | * | commit fe80155636ac2fbcd832ea283b376848e2f81abb
-|/ /  Author: Wuandring <leminhquan0301@gmail.com>
+|/ /  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | |   Date:   Thu Nov 26 16:47:24 2026 +0700
 | |
 | |       docs: complete Nguyen Le Minh Quan RP1 frontend design report
@@ -2212,7 +2584,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |       [Nguyen Le Minh Quan - 24120219] feat(mobile): add RemoteBillRepository connecting FE2 to ApiClient
 | |
 | * commit b9d31b20aa172a3526d3a2ac343ae27da8b4bf29
-|/  Author: Wuandring <leminhquan0301@gmail.com>
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |   Date:   Thu Nov 26 02:18:27 2026 +0700
 |
 |       [Nguyen Le Minh Quan - 24120219] feat: connect FE2 to DP2 remote bill API
@@ -2226,7 +2598,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit 56a76ea2b6e0b8c3fddebd171d4ab10b04bda9bc
 |\  Merge: 045633c 10f5bc3
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Nov 26 02:07:49 2026 +0700
 | |
 | |     Merge pull request #5 from Kh4nq/docs/24120219-fe0-hd-v101-report-template
@@ -2234,7 +2606,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Le Minh Quan - 24120219] docs: patch HD01–HD04 v1.0.1 and add Template 2 skeleton (FE0)
 | |
 | * commit 10f5bc3f46602e13f6b232a118f7d4637410e38b
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Nov 26 02:00:49 2026 +0700
 | |
 | |     docs(report): add Template 2 report skeleton (FE0)
@@ -2245,7 +2617,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  3 files changed, 448 insertions(+)
 | |
 | * commit 138e9de7a25893c73cf643b1cb0ecb13b3c3a17d
-|/  Author: Wuandring <leminhquan0301@gmail.com>
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |   Date:   Thu Nov 26 02:00:40 2026 +0700
 |
 |       docs(contracts): patch HD01-HD04 to v1.0.1
@@ -2258,7 +2630,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit 045633c9a3688ea13e33b926378bc85dd433c060
 |\  Merge: 9c75c4b c36f589
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Nov 26 01:21:26 2026 +0700
 | |
 | |     Merge pull request #4 from Kh4nq/feature/24120063-dp1-dp2
@@ -2266,7 +2638,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Quoc Huy - 24120063] feat(mobile,ci): implement DP1 core foundation, DP2 Dio ApiClient & DP7 GitHub Actions CI
 | |
 | * commit c36f5899a309e84dfd6d8ae82ef106294c94d2d6
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Wed Nov 25 23:20:25 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] fix(mobile): remove unnecessary session_state import in router.dart
@@ -2275,7 +2647,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 1 deletion(-)
 | |
 | * commit c2d8813d2b82b68b2c136fc79658393f0e5200fe
-|/  Author: Quii29 <24120063@student.hcmus.edu.vn>
+|/  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 |   Date:   Wed Nov 25 23:14:25 2026 +0700
 |
 |       [Nguyen Quoc Huy - 24120063] feat(mobile,ci): implement DP1 core foundation, DP2 Dio ApiClient, and DP7 GitHub Actions CI
@@ -2299,7 +2671,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit 9c75c4bbffb08d0682f519ece5799799a11bf20e
 |\  Merge: f993bef f4b0da5
-| | Author: Nguyễn Lê Minh Quân <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Nov 24 22:26:24 2026 +0700
 | |
 | |     Merge pull request #3 from Kh4nq/feature/24120219-fe1-fe2-fe6
@@ -2307,7 +2679,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Le Minh Quan - 24120219] feat(mobile): implement FE1, FE2 bill flows and FE6 OCR screens
 | |
 | * commit f4b0da5f27dfc617d71703f8c235077245e94358
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Nov 24 01:55:46 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs: update screen map and add FE test verification
@@ -2317,7 +2689,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 271 insertions(+), 86 deletions(-)
 | |
 | * commit fe07493af40b81adf53f89e9a8875653f6a473b7
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Tue Nov 24 01:39:57 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] feat: implement FE6 OCR review scaffold
@@ -2346,7 +2718,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  21 files changed, 1418 insertions(+), 7 deletions(-)
 | |
 | * commit 351d3b24c05b9cfdcb967bb0514920caf43357a4
-|/  Author: Wuandring <leminhquan0301@gmail.com>
+|/  Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 |   Date:   Tue Nov 24 01:06:47 2026 +0700
 |
 |       [Nguyen Le Minh Quan - 24120219] feat: implement FE2 manual bill flow
@@ -2372,7 +2744,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |    18 files changed, 2071 insertions(+), 2 deletions(-)
 |
 * commit f993bef058dd0f3997a7b6c3b206b005ca8a8a82
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Mon Nov 23 21:42:21 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] feat: implement FE1 bill domain and mock fixtures
@@ -2401,7 +2773,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  21 files changed, 2162 insertions(+)
 |
 * commit 0400f5e057ed787ffc8fd6dc891908b02b67914a
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Mon Nov 23 20:57:35 2026 +0700
 |
 |     docs: add template 2 tasks and technical contracts
@@ -2417,7 +2789,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  8 files changed, 1880 insertions(+)
 |
 * commit dcbf755bb17eec2493e350dc7bfb27e4856c03e2
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Sat Nov 14 15:40:57 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: add commit history
@@ -2427,7 +2799,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  2 files changed, 887 insertions(+)
 |
 * commit 602ebfba10273a513053fc04c643b7fc71cef947
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Fri Nov 13 17:08:01 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: adjust report md and pdf
@@ -2437,7 +2809,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  2 files changed, 133 insertions(+), 141 deletions(-)
 |
 * commit d46250591040114730a71dfbf04f3fdb786b20c7
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Fri Nov 13 15:27:12 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: modify report
@@ -2544,7 +2916,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  99 files changed, 664 insertions(+), 175 deletions(-)
 |
 * commit 7c1819912d93b8dabeba5516537ea7e6f0c3fedb
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Fri Nov 13 08:53:00 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: finalize template1 report and AI usage submission
@@ -2566,7 +2938,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  14 files changed, 930 insertions(+), 17 deletions(-)
 |
 * commit 7f2ad474d6a4aa064ffbe3a0fc39294f995c035b
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Fri Nov 13 07:46:43 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: add template1 submission report and images
@@ -2620,7 +2992,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  46 files changed, 1429 insertions(+)
 |
 * commit ddc7c3a97e94f0757fdebe8853065f73eb6400c2
-| Author: TruongVox656 <tvo56140@gmail.com>
+| Author: Võ Đình Trường <tvo56140@gmail.com>
 | Date:   Thu Nov 12 22:18:27 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] docs: add report and ai_logs for template1
@@ -2672,13 +3044,13 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit f996392b851d7258192df623366533fb5b828800
 |\  Merge: a5ff715 809a131
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Nov 12 14:38:58 2026 +0700
 | |
 | |     Merge origin/main into main
 | |
 | * commit 809a131d381a152e76b12e42718d78f500cd4792
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Thu Nov 12 10:01:21 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] misc: move NguyenQuocHuy_ai.md out into draft/
@@ -2687,7 +3059,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 5 insertions(+), 5 deletions(-)
 | |
 | * commit 3ab9847d4c0e17cae8234b10dd18c1e7e703e0a5
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Thu Nov 12 00:35:49 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] docs: add template1 AI usage log and evidence
@@ -2700,7 +3072,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  5 files changed, 34 insertions(+)
 | |
 | * commit 1edf39b85ad1f25a0e0a2b1b4766856346e9095c
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Wed Nov 11 23:43:55 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] docs: add template1 draft and assets
@@ -2771,7 +3143,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  63 files changed, 2720 insertions(+)
 | |
 | * commit 1bb0ca8bab89f34d450b08213c2fae20174ac8c7
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Wed Nov 11 10:14:23 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] docs: add template1 draft
@@ -2787,7 +3159,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  8 files changed, 1105 insertions(+)
 | |
 | * commit ddebfcc4432a91bb151bb3fd8c22998305b99375
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Wed Nov 11 10:03:37 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] docs: add ai_logs for template1
@@ -2801,7 +3173,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  6 files changed, 652 insertions(+)
 | |
 * | commit a5ff715466ae9da2dfd74121fa217b4271f2e49f
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Thu Nov 12 14:34:21 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs: add template1 personal ai log
@@ -2828,7 +3200,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 5 insertions(+), 5 deletions(-)
 | |
 * | commit 42478d77f9fa8422203dcb1c290717e797d02923
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Wed Nov 11 10:14:23 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] docs: add template1 draft
@@ -2844,7 +3216,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  8 files changed, 1105 insertions(+)
 | |
 * | commit 68e1e79a84fe9edf90ca996fbc486f7107840ba0
-|/  Author: Quii29 <24120063@student.hcmus.edu.vn>
+|/  Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 |   Date:   Wed Nov 11 10:03:37 2026 +0700
 |
 |       [Nguyen Quoc Huy - 24120063] docs: add ai_logs for template1
@@ -2858,7 +3230,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |    6 files changed, 652 insertions(+)
 |
 | * commit 9690547fc6b23763fdce7aa1eaf7f5b85f2f71d9
-|/  Author: Kh4nq <nguyentuvt3112@gmail.com>
+|/  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 |   Date:   Tue Nov 10 22:10:20 2026 +0700
 |
 |       docs: add ExMa Figma export pack (20 PNG at 2x, keep main files)
@@ -2887,7 +3259,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |    21 files changed, 1 insertion(+)
 |
 * commit 8aeb2aa584c23613bae5b024dee95aa4d9c9d365
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Tue Nov 10 13:25:26 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: add ExMa requirements report
@@ -2937,7 +3309,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  42 files changed, 1085 insertions(+)
 |
 * commit 9a9c3cb4efe73057edf9710fe8ffcb2ea38086d0
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Tue Nov 10 09:34:28 2026 +0700
 |
 |     docs: initialize template1 AI usage and reports
@@ -2951,7 +3323,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |
 *   commit 51a077898304e75e2b7dec6a4e19751bc7c17ac5
 |\  Merge: eedd1e5 333d7bf
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Sat Oct 31 16:10:49 2026 +0700
 | |
 | |     Merge pull request #2 from Kh4nq/feature/24120219-docs-renderer
@@ -2959,7 +3331,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     [Nguyen Le Minh Quan - 24120219] docs: finalize Git commit history and submission PDF
 | |
 | * commit 333d7bfdca5d903753bbac86ce209cd44329b873
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Sat Oct 31 15:32:43 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs: finalize Git history and render submission PDF
@@ -2969,7 +3341,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 129 insertions(+), 109 deletions(-)
 | |
 | * commit ede3e125bff72bcd3bb75ab477bb5b4b1a73dded
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Sat Oct 31 15:21:07 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs: add Git commit history snapshot
@@ -2987,7 +3359,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 1 insertion(+), 1 deletion(-)
 | |
 * | commit ba30fd154ad63d05127ab76648704fe15e25b884
-| | Author: Quii29 <24120063@student.hcmus.edu.vn>
+| | Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | | Date:   Sat Oct 31 14:21:15 2026 +0700
 | |
 | |     [Nguyen Quoc Huy - 24120063] docs: summarize draft into 1 final md file and convert to pdf
@@ -2997,7 +3369,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 312 insertions(+)
 | |
 * | commit 50e6968b4fe9fac25847d9b856ef67d5d474fa22
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Sat Oct 31 10:54:37 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] docs: standardize AI usage report
@@ -3007,7 +3379,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  2 files changed, 240 insertions(+), 92 deletions(-)
 | |
 * | commit 2a9ab379a2b31b7c20f59edffe89376b41d42800
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Sat Oct 31 10:44:04 2026 +0700
 | |
 | |     [Nguyen Phuoc Khang - 24120189] chore(docs): remove legacy AI report stylesheet
@@ -3017,7 +3389,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |
 * | commit 442fa2ba84930246041a353d4772f2f440f23ca3
 |\| Merge: b7f11f6 2831c99
-| | Author: Kh4nq <nguyentuvt3112@gmail.com>
+| | Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | | Date:   Sat Oct 31 10:43:55 2026 +0700
 | |
 | |     Merge pull request #1 from Kh4nq/feature/24120219-docs-renderer
@@ -3025,7 +3397,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |     feat(docs): add shared Markdown to PDF renderer
 | |
 | * commit 2831c993ea03d7023d99644c80d3c4f97b1292cb
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Sat Oct 31 02:28:11 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] docs: clarify Windows renderer usage
@@ -3036,7 +3408,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  3 files changed, 47 insertions(+), 11 deletions(-)
 | |
 | * commit a1c4e2243cefda400be4d02e6d39807698fe5dd4
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Sat Oct 31 02:20:35 2026 +0700
 | |
 | |     [Nguyen Le Minh Quan - 24120219] feat: add shared Markdown to PDF renderer
@@ -3056,7 +3428,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  12 files changed, 566 insertions(+)
 | |
 | * commit 9bf5229c8c54e9f150e203bc84a58baaf6181773
-| | Author: Wuandring <leminhquan0301@gmail.com>
+| | Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | | Date:   Fri Oct 30 22:49:47 2026 +0700
 | |
 | |     chore: update root gitignore for docker and local db
@@ -3065,7 +3437,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 | |  1 file changed, 6 insertions(+), 1 deletion(-)
 | |
 * | commit b7f11f6e9fe5e00cc358d0197a98b58d2b8d9598
-|/  Author: Kh4nq <nguyentuvt3112@gmail.com>
+|/  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 |   Date:   Sat Oct 31 00:21:24 2026 +0700
 |
 |       [Nguyen Phuoc Khang - 24120189] docs: add AI report render stylesheet
@@ -3076,7 +3448,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |    3 files changed, 264 insertions(+)
 |
 * commit 01f1eb4b9515aa3fb307c07195e31fb8bda61f16
-| Author: TruongVox656 <tvo56140@gmail.com>
+| Author: Võ Đình Trường <tvo56140@gmail.com>
 | Date:   Fri Oct 30 21:40:06 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] docs: add AI logs
@@ -3089,7 +3461,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  5 files changed, 239 insertions(+), 13 deletions(-)
 |
 * commit 9f58d85c8ca5a10be503bd3458eff6b131ca5618
-| Author: TruongVox656 <tvo56140@gmail.com>
+| Author: Võ Đình Trường <tvo56140@gmail.com>
 | Date:   Fri Oct 30 14:57:55 2026 +0700
 |
 |     [Vo Dinh Truong - 24120234] feat: init FastAPI backend, Docker setup, and PostgreSQL schema
@@ -3104,7 +3476,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  7 files changed, 59 insertions(+)
 |
 * commit 0219b72169fa84a0c420f9e2abe0b61a82ad54d7
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Fri Oct 30 01:21:23 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: refine personal AI usage report
@@ -3113,7 +3485,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 10 insertions(+), 14 deletions(-)
 |
 * commit e714ee1cd8e995ae1649f881ddda0cd5f6f7535a
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Fri Oct 30 01:12:32 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs: add personal AI usage report and evidence
@@ -3128,7 +3500,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  7 files changed, 725 insertions(+), 10 deletions(-)
 |
 * commit 5c34a85128cc2ce0d969cdc316786dd20091be9b
-| Author: Quii29 <24120063@student.hcmus.edu.vn>
+| Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | Date:   Thu Oct 29 23:32:48 2026 +0700
 |
 |     [Nguyen Quoc Huy - 24120063] docs: reformat ai_logs and add evidence
@@ -3142,7 +3514,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  6 files changed, 479 insertions(+), 494 deletions(-)
 |
 * commit 086eaf1f4fa44f37869b66143b409325179c2c6f
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Thu Oct 29 23:11:05 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: add ai log and edit proposal
@@ -3158,7 +3530,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  8 files changed, 308 insertions(+), 362 deletions(-)
 |
 * commit 688cf9ca405c647dc6bd9c906b87953f66024699
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Thu Oct 29 22:36:47 2026 +0700
 |
 |     [Nguyen Phuoc Khang - 24120189] docs(template0): add personal report draft
@@ -3167,7 +3539,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 223 insertions(+), 9 deletions(-)
 |
 * commit b3fbbb67b1c562fa85bf5a0f5ac968f1d9f64ad7
-| Author: Wuandring <leminhquan0301@gmail.com>
+| Author: Nguyễn Lê Minh Quân <24120219@student.hcmus.edu.vn>
 | Date:   Thu Oct 29 21:58:39 2026 +0700
 |
 |     [Nguyen Le Minh Quan - 24120219] docs: add proposal
@@ -3176,7 +3548,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 363 insertions(+), 9 deletions(-)
 |
 * commit 0f844c89a3f9f62f1d8f1f367826acf92f907fa7
-| Author: Quii29 <24120063@student.hcmus.edu.vn>
+| Author: Nguyễn Quốc Huy <24120063@student.hcmus.edu.vn>
 | Date:   Thu Oct 29 18:06:33 2026 +0700
 |
 |     [Nguyen Quoc Huy - 24120063] docs: add ai_logs and proposal
@@ -3186,7 +3558,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  2 files changed, 788 insertions(+), 25 deletions(-)
 |
 * commit 7356b49705c0cc0f8b441edd893f97baf4a39d26
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Thu Oct 29 16:33:29 2026 +0700
 |
 |     docs: initialize Template 0 documentation workspace
@@ -3209,7 +3581,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  15 files changed, 156 insertions(+)
 |
 * commit e2d41feb1052047e8bb0e64807740e18cd2b83de
-| Author: Kh4nq <nguyentuvt3112@gmail.com>
+| Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
 | Date:   Thu Oct 29 11:19:31 2026 +0700
 |
 |     docs: add contribution guidelines
@@ -3218,7 +3590,7 @@ Dữ liệu dưới đây được trích nguyên trạng từ lệnh trên (ch�
 |  1 file changed, 11 insertions(+)
 |
 * commit 0cb06c183a75b0918bb80a0312e0fe82a14ff073
-  Author: Kh4nq <nguyentuvt3112@gmail.com>
+  Author: Nguyễn Phước Khang <nguyentuvt3112@gmail.com>
   Date:   Wed Oct 28 23:08:25 2026 +0700
 
       chore: initialize ExMa project structure
