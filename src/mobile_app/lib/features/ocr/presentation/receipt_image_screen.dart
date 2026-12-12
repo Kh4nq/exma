@@ -47,6 +47,7 @@ class ReceiptImageScreen extends StatelessWidget {
       return Image.memory(
         cachedBytes,
         key: const Key('ocr-original-image'),
+        cacheWidth: 1440,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => _buildImageError(),
       );
@@ -55,13 +56,18 @@ class ReceiptImageScreen extends StatelessWidget {
       return Image.network(
         path,
         key: const Key('ocr-original-image'),
+        cacheWidth: 1440,
         fit: BoxFit.contain,
+        loadingBuilder: (_, child, progress) => progress == null
+            ? child
+            : const Center(child: CircularProgressIndicator()),
         errorBuilder: (_, __, ___) => _buildImageError(),
       );
     }
     return Image.file(
       File(path),
       key: const Key('ocr-original-image'),
+      cacheWidth: 1440,
       fit: BoxFit.contain,
       errorBuilder: (_, __, ___) => _buildImageError(),
     );

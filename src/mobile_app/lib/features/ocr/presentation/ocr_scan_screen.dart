@@ -56,8 +56,13 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       error = null;
       busy = true;
     });
-    await _releaseSelection();
-    if (mounted) setState(() => busy = false);
+    try {
+      await _releaseSelection();
+    } catch (_) {
+      // Best-effort cleanup before returning to picker options.
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -185,7 +190,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       }
     } finally {
       if (!mounted || generation != ReceiptImageMemoryStore.generation) {
-        await _releaseSelection();
+        try {
+          await _releaseSelection();
+        } catch (_) {}
       }
       if (mounted) setState(() => busy = false);
     }

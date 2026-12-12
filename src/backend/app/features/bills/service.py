@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
-from app.core.permissions import can_view_bill
+from app.core.permissions import can_view_bill, visible_bills_clause
 from app.core.time_utils import to_utc_iso, utc_now
 from app.features.bills.schemas import (
     BillDetailOut,
@@ -462,7 +462,10 @@ def list_bills(
     if view.upper() == "TRASH":
         stmt = stmt.where(Bill.status == "TRASHED", Bill.owner_id == current_user_id)
     else:
-        stmt = stmt.where(Bill.status != "TRASHED")
+        stmt = stmt.where(
+            Bill.status != "TRASHED",
+            visible_bills_clause(current_user_id),
+        )
 
     if from_date is not None:
         stmt = stmt.where(Bill.purchase_date >= from_date)

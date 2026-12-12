@@ -198,13 +198,23 @@ class GalleryQrImagePicker implements BytesQrImagePicker {
 
   @override
   Future<String?> pickQrImagePath() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 88,
+    );
     return picked?.path;
   }
 
   @override
   Future<PickedQrImage?> pickQrImageWithBytes() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 88,
+    );
     if (picked == null) return null;
     Uint8List? bytes;
     try {

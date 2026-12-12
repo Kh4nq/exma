@@ -185,7 +185,16 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
                         key: const Key('recipient-vietqr-image'),
                         width: 220,
                         height: 220,
+                        cacheWidth: 660,
                         fit: BoxFit.contain,
+                        loadingBuilder: (_, child, progress) {
+                          if (progress == null) return child;
+                          return const SizedBox(
+                            width: 220,
+                            height: 220,
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        },
                         errorBuilder: (_, __, ___) => const Icon(
                           Icons.qr_code_2_rounded,
                           size: 160,
@@ -238,6 +247,7 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
                     key: const Key('recipient-qr-image'),
                     width: 220,
                     height: 220,
+                    cacheWidth: 660,
                     fit: BoxFit.contain,
                     errorBuilder: (_, __, ___) => const Icon(
                       Icons.qr_code_2_rounded,

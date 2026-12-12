@@ -46,6 +46,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   bool _guestParticipantsLoaded = false;
   bool _seededInitialQuery = false;
   bool _didAutoStartOcr = false;
+  bool _discardDialogOpen = false;
 
   @override
   void dispose() {
@@ -218,6 +219,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   }
 
   Future<void> _confirmDiscardAndPop() async {
+    if (_discardDialogOpen) return;
+    _discardDialogOpen = true;
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -237,8 +240,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         ],
       ),
     );
+    _discardDialogOpen = false;
     if (leave == true && mounted) {
-      Navigator.of(context).pop();
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/bills');
+      }
     }
   }
 
@@ -577,7 +585,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 : 'Ngày không hợp lệ';
                           },
                           onChanged: (v) {
-                            c.purchaseDate = v.trim();
+                            c.purchaseDate = v;
                             c.purchaseDateEdited = true;
                             c.changed();
                           },

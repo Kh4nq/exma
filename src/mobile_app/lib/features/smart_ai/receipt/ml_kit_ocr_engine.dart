@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../domain/ocr.dart';
@@ -26,7 +28,7 @@ class MlKitOcrEngine implements OcrEngine {
       final output = await channel.invokeMapMethod<String, Object?>(
         'recognizeLatin',
         {'path': localFilePath},
-      );
+      ).timeout(const Duration(seconds: 30));
       final text = output?['text'];
       final lines = output?['lines'];
       if (text is! String ||
@@ -53,6 +55,8 @@ class MlKitOcrEngine implements OcrEngine {
       );
     } on MissingPluginException {
       return failure(OcrErrorCode.engineUnavailable);
+    } on TimeoutException {
+      return failure(OcrErrorCode.engineUnavailable, 'OCR timed out');
     } on PlatformException catch (error) {
       final code = switch (error.code) {
         'permission_denied' => OcrErrorCode.permissionDenied,

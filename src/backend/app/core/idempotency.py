@@ -78,7 +78,7 @@ def _load_record(
 
 def _reset_lock_timeout(db: Session, is_postgres: bool) -> None:
     if is_postgres:
-        db.execute(text("SET LOCAL lock_timeout = '0'"))
+        db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
 
 
 def check_idempotency(
@@ -196,7 +196,7 @@ def check_idempotency(
                 )
                 db.flush()
     except IntegrityError:
-        _reset_lock_timeout(db, is_postgres)
+        db.rollback()
         winner = _load_record(
             db, actor_user_id=actor_user_id, method=method, path=path, key=key
         )

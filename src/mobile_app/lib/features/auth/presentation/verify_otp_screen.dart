@@ -45,12 +45,17 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || _challengeReceivedAt == null) return;
       final elapsed = DateTime.now().difference(_challengeReceivedAt!).inSeconds;
+      final nextExp = (challenge.expiresInSeconds - elapsed)
+          .clamp(0, challenge.expiresInSeconds);
+      final nextResend = (challenge.resendAfterSeconds - elapsed)
+          .clamp(0, challenge.resendAfterSeconds);
       setState(() {
-        _expiresRemaining = (challenge.expiresInSeconds - elapsed)
-            .clamp(0, challenge.expiresInSeconds);
-        _resendRemaining = (challenge.resendAfterSeconds - elapsed)
-            .clamp(0, challenge.resendAfterSeconds);
+        _expiresRemaining = nextExp;
+        _resendRemaining = nextResend;
       });
+      if (nextExp == 0 && nextResend == 0) {
+        _timer?.cancel();
+      }
     });
   }
 

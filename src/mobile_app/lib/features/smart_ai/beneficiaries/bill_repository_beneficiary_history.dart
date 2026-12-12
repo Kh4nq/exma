@@ -59,11 +59,14 @@ class BillRepositoryBeneficiaryHistorySource
     final rows = <BeneficiaryHistoryItem>[];
     final seenBills = <String>{};
     var offset = 0;
-    while (true) {
+    var pagesFetched = 0;
+    var detailLookups = 0;
+    while (seenBills.length < 500 && pagesFetched < 200) {
       _checkActive();
       final page = await repository.listBills(
         BillFilter(groupId: groupId, limit: _pageSize, offset: offset),
       );
+      pagesFetched++;
       _requireFresh(page);
       if (page.data.isEmpty) break;
 
@@ -75,6 +78,8 @@ class BillRepositoryBeneficiaryHistorySource
 
         var bill = summary;
         if (!_hasItemAllocations(bill)) {
+          if (detailLookups >= 30) continue;
+          detailLookups++;
           final detail = await repository.getBillDetail(summary.id);
           _requireFresh(detail);
           bill = detail.data;

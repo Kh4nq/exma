@@ -317,6 +317,7 @@ def _cleanup_member_from_draft_bills(
                 Bill.group_id == group_id,
                 Bill.status == "DRAFT",
             )
+            .order_by(Bill.id.asc())
             .with_for_update()
         ).all()
     )
@@ -505,12 +506,7 @@ def remove_member(
 
 
 def get_group(db: Session, *, group_id: str, current_user_id: str) -> dict:
-    group = db.scalar(
-        select(Group)
-        .where(Group.id == group_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    group = db.scalar(select(Group).where(Group.id == group_id))
     if group is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
     is_member = db.scalar(

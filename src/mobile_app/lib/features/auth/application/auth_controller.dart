@@ -300,7 +300,9 @@ class AuthController extends StateNotifier<AuthState> {
       if (e.statusCode == 401 ||
           e.code == 'TOKEN_EXPIRED' ||
           e.code == 'UNAUTHORIZED') {
-        await _session.logout();
+        try {
+          await _session.logout();
+        } catch (_) {}
         state = state.copyWith(
           isLoading: false,
           sessionExpiredNotice: true,
@@ -310,25 +312,33 @@ class AuthController extends StateNotifier<AuthState> {
         return false;
       }
       if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+        try {
+          final restoredOffline = await _tryRestoreOfflineCachedSession(
+            tokenStore: tokenStore,
+            accessToken: token,
+          );
+          if (restoredOffline) return true;
+        } catch (_) {}
+      }
+      _setError(e);
+      return false;
+    } on NetworkUncertainException catch (e) {
+      try {
         final restoredOffline = await _tryRestoreOfflineCachedSession(
           tokenStore: tokenStore,
           accessToken: token,
         );
         if (restoredOffline) return true;
-      }
-      _setError(e);
-      return false;
-    } on NetworkUncertainException catch (e) {
-      final restoredOffline = await _tryRestoreOfflineCachedSession(
-        tokenStore: tokenStore,
-        accessToken: token,
-      );
-      if (restoredOffline) return true;
+      } catch (_) {}
       _setError(e);
       return false;
     } catch (e) {
       _setError(e);
       return false;
+    } finally {
+      if (state.isLoading) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 
@@ -395,23 +405,32 @@ class AuthController extends StateNotifier<AuthState> {
     final prevUserId = _ref.read(sessionProvider).userId;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      await _ref.read(notificationControllerProvider.notifier).clearFcmToken();
-    } catch (_) {
-      // Best-effort FCM unregister before clearing JWT.
-    }
-    await _repo.logout();
-    await _session.logout();
-    if (prevUserId != null && prevUserId.isNotEmpty) {
       try {
-        await _ref.read(accountReadCacheProvider).clearForUser(prevUserId);
+        await _ref.read(notificationControllerProvider.notifier).clearFcmToken();
       } catch (_) {
-        // Non-fatal if local SQLite is unavailable (e.g. widget tests without sqflite).
+        // Best-effort FCM unregister before clearing JWT.
       }
+      try {
+        await _repo.logout();
+      } catch (_) {
+        // Always clear local session even if token store or network throws.
+      }
+      try {
+        await _session.logout();
+      } catch (_) {}
+      if (prevUserId != null && prevUserId.isNotEmpty) {
+        try {
+          await _ref.read(accountReadCacheProvider).clearForUser(prevUserId);
+        } catch (_) {
+          // Non-fatal if local SQLite is unavailable (e.g. widget tests without sqflite).
+        }
+      }
+    } finally {
+      _ref.read(notificationControllerProvider.notifier).reset();
+      _ref.read(addedParticipantsProvider.notifier).clear();
+      _invalidateAccountState();
+      state = const AuthState();
     }
-    _ref.read(notificationControllerProvider.notifier).reset();
-    _ref.read(addedParticipantsProvider.notifier).clear();
-    _invalidateAccountState();
-    state = const AuthState();
   }
 
   void _setError(Object error) {
