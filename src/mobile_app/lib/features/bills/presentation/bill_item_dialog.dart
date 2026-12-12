@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -320,6 +321,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
   @override
   void initState() {
     super.initState();
+    widget.editor.addListener(_editorChanged);
     final i = widget.index == null ? null : widget.editor.items[widget.index!];
     if (i != null) {
       name.text = i.name;
@@ -353,6 +355,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
 
   @override
   void dispose() {
+    widget.editor.removeListener(_editorChanged);
     name.dispose();
     price.dispose();
     foreignPrice.dispose();
@@ -362,6 +365,23 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
       ctrl.dispose();
     }
     super.dispose();
+  }
+
+  void _editorChanged() {
+    if (!mounted) return;
+    setState(() {
+      revision++;
+      suggestion = null;
+      suggesting = false;
+      suggestionMessage = null;
+    });
+  }
+
+  bool _validSuggestion(BeneficiarySuggestion? candidate) {
+    final allowed = widget.editor.allowedParticipants.map((p) => p.id).toSet();
+    return !widget.editor.disposed && candidate != null &&
+        candidate.beneficiaryIds.isNotEmpty &&
+        candidate.beneficiaryIds.every(allowed.contains);
   }
 
   Future<void> suggest() async {
@@ -381,8 +401,8 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
           );
       if (!mounted || current != revision) return;
       setState(() {
-        suggestion = result;
-        suggestionMessage = result == null ? 'Chưa có gợi ý từ lịch sử' : null;
+        suggestion = _validSuggestion(result) ? result : null;
+        suggestionMessage = suggestion == null ? 'Chưa có gợi ý từ lịch sử' : null;
       });
     } catch (_) {
       if (mounted && current == revision) {
@@ -509,22 +529,16 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                       decimal: true,
                     ),
                     decoration: exmaEmbeddedDecoration(
+                      errorText: foreignPrice.text.isNotEmpty && price.text.isEmpty
+                          ? 'Nhập giá không tách hàng nghìn, tối đa 2 số lẻ'
+                          : null,
                       labelText: 'Đơn giá (${widget.editor.currencyCode})',
                       helperText:
                           'Tỷ giá: 1 ${widget.editor.currencyCode} = ${formatVnd(widget.editor.exchangeRateToVnd)}',
                     ),
                     onChanged: (v) {
-                      if (v.trim().isEmpty) {
-                        price.clear();
-                      } else {
-                        final parsedForeign = parseForeignDecimal(v);
-                        if (parsedForeign != null && parsedForeign >= 0) {
-                          final vnd =
-                              (parsedForeign * widget.editor.exchangeRateToVnd)
-                                  .round();
-                          price.text = vnd.toString();
-                        }
-                      }
+                      final amount = foreignPriceVnd(v, widget.editor.exchangeRateToVnd);
+                      price.text = amount?.toString() ?? '';
                       setState(() {
                         _submitError = null;
                       });
@@ -807,16 +821,17 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                     ),
                   ),
                 Text(suggestion!.reasonText),
+                if (effectiveMode != 'EQUAL' && effectiveIds.isNotEmpty &&
+                    !setEquals(effectiveIds.toSet(), suggestion!.beneficiaryIds.toSet()))
+                  const Text('Đã có trọng số. Hãy tự sửa người hưởng và phần chia.')
+                else
                 TextButton(
                   onPressed: () {
+                    if (!_validSuggestion(suggestion)) return;
                     setState(() {
-                      ids = suggestion!.beneficiaryIds
-                          .where(allowedSet.contains)
-                          .toSet()
-                          .toList();
-                      if (splitMode != 'EQUAL') {
-                        _seedWeightsForMode(splitMode, ids);
-                      }
+                      final seed = ids.isEmpty && splitMode != 'EQUAL';
+                      ids = suggestion!.beneficiaryIds.toSet().toList();
+                      if (seed) _seedWeightsForMode(splitMode, ids);
                     });
                   },
                   child: const Text('Dùng gợi ý'),

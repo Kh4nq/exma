@@ -14,6 +14,7 @@ import '../application/ocr_review_controller.dart';
 import '../data/receipt_image_picker.dart';
 import '../data/receipt_image_memory_store.dart';
 import '../domain/ocr_contracts.dart';
+import '../domain/receipt_currency.dart';
 import 'ocr_review_screen.dart';
 import 'receipt_image_screen.dart';
 
@@ -155,6 +156,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         });
         return;
       }
+      if (hasForeignMoney(raw.fullText)) {
+        setState(() => error = foreignReceiptWarning);
+        return;
+      }
       final result = parser.parse(raw);
       if (result.status == OcrParseStatus.failedNoItems ||
           result.items.isEmpty) {
@@ -204,6 +209,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       setState(
         () => error = 'Hãy dán nội dung hóa đơn trước khi tách dòng tự động.',
       );
+      return;
+    }
+    if (hasForeignMoney(text)) {
+      setState(() => error = foreignReceiptWarning);
       return;
     }
     final rawLines = [

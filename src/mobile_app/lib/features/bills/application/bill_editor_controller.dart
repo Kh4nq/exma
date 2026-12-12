@@ -67,7 +67,7 @@ class BillEditorController extends ChangeNotifier {
   bool purchaseDateEdited = false;
   String? groupId;
   String? _preferredGroupId;
-  List<List<String>>? _stashedSharedBeneficiaries;
+  List<BillItemInput>? _stashedSharedBeneficiaries;
   String? pendingImagePath;
   String? attachedImagePath;
   String? imageError;
@@ -386,9 +386,7 @@ class BillEditorController extends ChangeNotifier {
     }
     final previousScope = scope;
     if (previousScope != 'PERSONAL' && value == 'PERSONAL') {
-      _stashedSharedBeneficiaries = [
-        for (final i in items) [...i.beneficiaryIds],
-      ];
+      _stashedSharedBeneficiaries = List.of(items);
     }
     scope = value;
     if (value == 'GROUP') {
@@ -411,24 +409,14 @@ class BillEditorController extends ChangeNotifier {
     }
 
     items = [
-      for (var idx = 0; idx < items.length; idx++)
+      for (final item in canRestoreStashed ? _stashedSharedBeneficiaries! : items)
         _withIds(
-          items[idx],
+          item,
           value == 'PERSONAL'
               ? [ownerId]
-              : (canRestoreStashed &&
-                      _stashedSharedBeneficiaries![idx]
-                          .where(allowed.contains)
-                          .isNotEmpty
-                  ? _stashedSharedBeneficiaries![idx]
-                      .where(allowed.contains)
-                      .toList()
-                  : clearAutoPersonalOcr
-                      ? const []
-                      : items[idx]
-                          .beneficiaryIds
-                          .where(allowed.contains)
-                          .toList()),
+              : clearAutoPersonalOcr
+                  ? const []
+                  : item.beneficiaryIds.where(allowed.contains).toList(),
           forceEqual: value == 'PERSONAL',
         ),
     ];
@@ -461,7 +449,7 @@ class BillEditorController extends ChangeNotifier {
   }
 
   bool appendOcrItems(List<BillItemInput> incoming) {
-    if (disposed || locked || incoming.isEmpty) return false;
+    if (disposed || locked || currencyCode != 'VND' || incoming.isEmpty) return false;
     _stashedSharedBeneficiaries = null;
     if (scope == 'PERSONAL') {
       _ocrAssignedPersonal = true;

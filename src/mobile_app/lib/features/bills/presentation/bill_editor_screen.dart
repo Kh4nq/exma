@@ -134,6 +134,12 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     BillEditorController c, {
     bool autoTitleIfEmpty = false,
   }) async {
+    if (c.currencyCode != 'VND') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('OCR chỉ hỗ trợ hóa đơn VND. Hãy nhập tay đơn giá ngoại tệ.')),
+      );
+      return;
+    }
     final result = await context.push<Object?>('/bills/${widget.draftId}/ocr');
     if (!mounted || result == null) return;
     final applied = switch (result) {
@@ -652,6 +658,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                 },
                         ),
                       ),
+                      if (c.items.isNotEmpty)
+                        const Text('Đổi tiền tệ hoặc tỷ giá giữ nguyên đơn giá VND đã lưu. Hãy kiểm tra lại từng món.'),
                       if (c.currencyCode != 'VND') ...[
                         const SizedBox(height: 8),
                         ExmaFieldCard(

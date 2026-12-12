@@ -98,17 +98,27 @@ String formatForeignApprox(
   return '$formatted $upper';
 }
 
+// Reject ambiguous grouping rather than silently scaling a price by 1000.
+BigInt? _minorUnits(String raw) {
+  final match =
+      RegExp(r'^(\d{1,16})(?:[.,](\d{1,2}))?$').firstMatch(raw.trim());
+  if (match == null) return null;
+  return BigInt.parse(match[1]! + (match[2] ?? '').padRight(2, '0'));
+}
+
 double? parseForeignDecimal(String raw) {
-  var s = raw.trim();
-  if (s.isEmpty) return null;
-  if (s.contains(',') && !s.contains('.')) {
-    s = s.replaceAll(',', '.');
-  } else {
-    s = s.replaceAll(',', '');
-  }
-  final parsed = double.tryParse(s);
-  if (parsed == null || parsed.isNaN || parsed.isInfinite || parsed < 0) {
+  final cents = _minorUnits(raw);
+  return cents == null ? null : cents.toDouble() / 100;
+}
+
+/// Convert once, rounding half up to a whole VND without binary floats.
+int? foreignPriceVnd(String raw, int rate) {
+  final cents = _minorUnits(raw);
+  if (cents == null || rate <= 0) return null;
+  final vnd = (cents * BigInt.from(rate) + BigInt.from(50)) ~/ BigInt.from(100);
+  if (vnd > BigInt.from(9007199254740991) ||
+      (vnd == BigInt.zero && cents > BigInt.zero)) {
     return null;
   }
-  return parsed;
+  return vnd.toInt();
 }

@@ -64,7 +64,7 @@ class OcrReviewScreen extends StatelessWidget {
               if (c.source.purchaseDateGuess != null)
                 Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
               const Text(
-                'Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
+                'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
               ),
               if (onRetake != null || hasImagePath) ...[
                 const SizedBox(height: 10),
@@ -222,7 +222,7 @@ class OcrReviewScreen extends StatelessWidget {
                       context.pop<OcrApplyPayload>(payload);
                     }
                   : null,
-              child: const Text('Đưa vào nháp & gán người hưởng'),
+              child: const Text('Xác nhận tiền VND và đưa vào nháp'),
             ),
           );
         },
