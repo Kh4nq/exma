@@ -328,4 +328,56 @@ class RemoteGroupRepository implements GroupRepository {
     );
     return ProposalReviewResultDto.fromJson(res.data);
   }
+
+  @override
+  Future<void> leaveGroup(
+    String groupId, {
+    required String idempotencyKey,
+  }) async {
+    await _client.post(
+      '/groups/$groupId/leave',
+      idempotencyKey: idempotencyKey,
+      body: const <String, dynamic>{},
+    );
+    if (_canUseCache) {
+      try {
+        await _cacheStore!.delete(
+          userId: _userId!,
+          entityType: 'GROUP',
+          entityId: groupId,
+        );
+        await _cacheStore.delete(
+          userId: _userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+      } catch (_) {}
+    }
+  }
+
+  @override
+  Future<void> removeMember(
+    String groupId,
+    String memberUserId, {
+    required String idempotencyKey,
+  }) async {
+    await _client.delete(
+      '/groups/$groupId/members/$memberUserId',
+      idempotencyKey: idempotencyKey,
+    );
+    if (_canUseCache) {
+      try {
+        await _cacheStore!.delete(
+          userId: _userId!,
+          entityType: 'GROUP',
+          entityId: groupId,
+        );
+        await _cacheStore.delete(
+          userId: _userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+      } catch (_) {}
+    }
+  }
 }

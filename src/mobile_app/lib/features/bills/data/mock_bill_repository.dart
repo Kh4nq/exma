@@ -203,6 +203,7 @@ class MockBillRepository implements BillRepository {
             );
       updatedItems.add({
         ...item.toJson(),
+        'split_mode': 'EQUAL',
         'allocations': [
           for (final entry in shares.entries)
             {
@@ -397,7 +398,13 @@ class MockBillRepository implements BillRepository {
               (query.scope == null || b.scope.jsonValue == query.scope) &&
               (query.groupId == null || b.groupId == query.groupId) &&
               (query.paymentStatus == null ||
-                  b.paymentStatus.jsonValue == query.paymentStatus) &&
+                  (query.paymentStatus!.toUpperCase() == 'PAID'
+                      ? b.status == BillStatus.confirmed &&
+                          (b.paymentStatus == BillPaymentStatus.paid ||
+                              b.paymentStatus ==
+                                  BillPaymentStatus.notApplicable)
+                      : b.paymentStatus.jsonValue ==
+                          query.paymentStatus!.toUpperCase())) &&
               (query.fromDate == null ||
                   b.purchaseDate.compareTo(query.fromDate!) >= 0) &&
               (query.toDate == null ||
@@ -517,24 +524,37 @@ class MockBillRepository implements BillRepository {
       final ids = input.scope == 'PERSONAL' && item.beneficiaryIds.isEmpty
           ? [ownerId]
           : item.beneficiaryIds;
+      final effectiveSplitMode =
+          input.scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+      final effectiveWeights =
+          input.scope == 'PERSONAL' || effectiveSplitMode == 'EQUAL'
+              ? null
+              : item.beneficiaryWeights;
       final shares = ids.isEmpty
           ? <String, int>{}
           : splitAmountVnd(
               lineTotalVnd: item.lineTotalVnd,
               beneficiaryIds: ids,
+              splitMode: effectiveSplitMode,
+              beneficiaryWeights: effectiveWeights,
             );
       items.add({
-        ...item.toJson()..remove('beneficiary_ids'),
+        ...item.toJson()
+          ..remove('beneficiary_ids')
+          ..remove('beneficiary_weights'),
         'id': old != null && n < old.items.length
             ? old.items[n].id
             : 'guest_item_${_sequence++}',
         'line_total_vnd': item.lineTotalVnd,
+        if (effectiveSplitMode != 'EQUAL') 'split_mode': effectiveSplitMode,
         'allocations': [
           for (final e in shares.entries)
             {
               'beneficiary_id': e.key,
               'display_name': _name(e.key),
               'share_amount_vnd': e.value,
+              if (effectiveWeights?[e.key] != null)
+                'split_weight': effectiveWeights![e.key],
             },
         ],
       });
@@ -569,6 +589,9 @@ class MockBillRepository implements BillRepository {
         : null;
     j.addAll({
       ...input.toJson(),
+      'currency_code': input.currencyCode,
+      'exchange_rate_to_vnd':
+          input.currencyCode == 'VND' ? 1 : input.exchangeRateToVnd,
       'id': id,
       'owner_id': ownerId,
       'payer_id': ownerId,
@@ -647,6 +670,12 @@ class MockBillRepository implements BillRepository {
                       ...i.toJson(),
                       'beneficiary_ids':
                           i.allocations.map((a) => a.beneficiaryId).toList(),
+                      if (i.splitMode != 'EQUAL')
+                        'beneficiary_weights': {
+                          for (final a in i.allocations)
+                            if (a.splitWeight != null)
+                              a.beneficiaryId: a.splitWeight!,
+                        },
                     },
                   )
                   .toList(),

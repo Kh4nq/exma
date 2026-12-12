@@ -26,7 +26,7 @@ table:has(th:nth-child(3):last-child) th:nth-child(3) { width: 24%; }
 
 Báo cáo tổng hợp việc sử dụng công cụ trí tuệ nhân tạo (AI) trong quá trình thực hiện **Kiểm thử phần mềm & Hoàn thiện sản phẩm – Template 3** của đề tài **ExMa – Expense Management**, môn **Nhập môn Công nghệ phần mềm**, **Nhóm 08**, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM.
 
-**Ngày tổng hợp:** 11/12/2026.
+**Ngày tổng hợp:** 12/12/2026.
 
 Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành viên tại `docs/ai_logs/template3/draft/`. Các nội dung về công cụ, thời gian, prompt, mục đích, nội dung AI tạo và công việc sinh viên tự thực hiện, chỉnh sửa và kiểm chứng được giữ nguyên trung thực theo từng nguồn.
 
@@ -36,10 +36,10 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 | :--- | :--- | ---: |
 | 24120063 | Nguyễn Quốc Huy | 7 |
 | 24120189 | Nguyễn Phước Khang | 6 |
-| 24120219 | Nguyễn Lê Minh Quân | 12 |
+| 24120219 | Nguyễn Lê Minh Quân | 14 |
 | 24120234 | Võ Đình Trường | 15 |
 
-**Tổng cộng: 40 phiên sử dụng AI được ghi nhận từ nhật ký nguồn của 4 thành viên.**
+**Tổng cộng: 42 phiên sử dụng AI được ghi nhận từ nhật ký nguồn của 4 thành viên.**
 
 # 2. Nhật ký sử dụng AI theo thành viên
 
@@ -353,6 +353,28 @@ Báo cáo được hợp nhất từ nhật ký cá nhân của bốn thành vi�
 | **Mục đích sử dụng** | Cập nhật số liệu kiểm chứng thực tế mới nhất của `main` và chuẩn bị trước lịch sử Git Template 3 đúng mẫu Template 2. |
 | **Nội dung AI tạo** | Kéo `main` (`091c865`), chạy `flutter analyze --no-pub` (`0` issues, `101.1s`), `flutter test --no-pub --machine` (**`321/321` pass** trên `38` file, `61.5s`) và `flutter build web --no-pub` (exit `0`, `116.0s`); cập nhật `fe_widget_verification.md`, `NguyenLeMinhQuan_report.md` và `NguyenLeMinhQuan_ai.md`; sinh `docs/git_history/template3/submission/commit-history.md` từ `git log --graph --all --stat` (`180` commits `origin/main` / `185` `--all`, tăng `75` commits so với snapshot Template 2); chạy `render.py` kiểm chứng xuất PDF khổ A4 cho cả 3 tài liệu. |
 | **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Yêu cầu rà soát các phần việc FE & AI có thể làm trước trong lúc chờ BE/DP hoàn tất hồ sơ, và ra lệnh thực hiện ngay cập nhật `FE12` + dựng `commit-history.md`. |
+
+### Phiên 13 — Google Antigravity — IDE agent trên Windows, chạy emulator Pixel 7, Docker Backend & sửa lỗi UX (`PR #33`)
+
+| Trường thông tin | Nội dung |
+| :--- | :--- |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, điều phối emulator `Pixel_7` + Docker Desktop Backend, chỉnh sửa Dart/Flutter & kiểm thử `flutter analyze` / `flutter test`. |
+| **Thời gian truy cập** | 11/12/2026 |
+| **Câu prompt** | Tóm tắt: Đánh giá khả năng dùng thật của app trên emulator với Backend Docker, quét toàn bộ lỗi lặt vặt khi sử dụng như người dùng bình thường và tiến hành sửa triệt để rồi mở `PR #33`. |
+| **Mục đích sử dụng** | Kiểm nghiệm thực tế ứng dụng chạy với Backend Docker trên Android emulator và khắc phục các lỗi UX phát sinh mà kiểm thử unit thông thường dễ bỏ sót. |
+| **Nội dung AI tạo** | Khởi chạy emulator + kết nối Docker Backend, kiểm tra các luồng sử dụng hàng ngày, sửa 7 nhóm lỗi UX (bố cục `ProfileScreen`/`HomeScreen` trên `360×800`, cô lập bộ lọc `billFilterProvider` trên `/profile`, giữ dirty state ở `PaymentProfileScreen`, copy nhanh STK/số tiền/nội dung ở `TransferDetailScreen`, 1 chạm chuyển scope khi tất toán, giữ opt-in AI ở `BillItemDialog` và quét hóa đơn Bước 1), mở rộng bộ test Flutter lên **`331/331` pass**, mở và hợp nhất `PR #33` vào `main`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Trực tiếp chạy emulator Pixel 7, bật Docker Desktop, kiểm tra đăng nhập tài khoản mẫu `an@example.com`, chỉ đạo rà soát lỗi thường ngày, xác nhận fix và duyệt hợp nhất `PR #33`. |
+
+### Phiên 14 — Google Antigravity — IDE agent trên Windows, triển khai full-stack 3 tính năng Template 1, gia cố luồng Demo & cập nhật report chính (`PR #35`)
+
+| Trường thông tin | Nội dung |
+| :--- | :--- |
+| **Công cụ, phiên bản, nền tảng** | **Google Antigravity**<br>IDE agent trên Windows, chỉnh sửa Python FastAPI/Alembic + Dart/Flutter, chạy Docker `ruff`/`pytest`, `flutter analyze`/`test` và cập nhật tài liệu `submission/`. |
+| **Thời gian truy cập** | 12/12/2026 |
+| **Câu prompt** | Tóm tắt: Triển khai nốt 3 phần góp ý từ Template 1 (chia theo tỷ lệ/`%`, đa tiền tệ quy đổi VNĐ, rời/gỡ thành viên nhóm `MR-07`), kiểm tra & merge `PR #34` của Trường tránh xung đột, kiểm tra trên emulator, rà soát vá lỗi toàn bộ các luồng chính quay demo và cập nhật thẳng vào báo cáo chính `submission/`. |
+| **Mục đích sử dụng** | Hoàn thiện đủ 3 tính năng giảng viên góp ý xuyên suốt Backend–Mobile, xử lý dứt điểm lỗi tiềm ẩn ở các luồng quay video demo và đồng bộ báo cáo nộp cuối cùng. |
+| **Nội dung AI tạo** | Xây dựng migration `0006_ratio_currency_support`, `ExmaLocalDb` v2, mở rộng `BillSplitter` Python/Dart (`PERCENT`/`RATIO`), đa tiền tệ snapshot trên `bills`/`BillEditorScreen`/`BillItemDialog`/`BillDetailScreen`, endpoint `/groups/{id}/leave` & `/members/{id}` cùng UI `GroupDetailScreen`; kiểm tra & merge `PR #34` (`5966cdf`) không xung đột; rebuild Docker test `ruff` + `66/66` `pytest`; tiếp tục rà soát các luồng demo vá lỗi `split_mode` khi duyệt claim, tự dọn phân bổ nháp `DRAFT` khi rời/gỡ, chặn `confirm_bill` với cựu thành viên, đồng bộ lọc `PAID` với `NOT_APPLICABLE`, bộ chọn tháng `MonthlyStatsScreen`, VietQR fallback trên `TransferQrScreen`, `fieldErrors` ở `RegisterScreen`, định tuyến `GROUP_MEMBER_REMOVED`, đồng bộ ô ngoại tệ & `"Chọn tất cả"` trong `BillItemDialog`, `sys.path` cho `reset_demo_seed.py`; bổ sung test đạt **`341/341` Flutter pass** (`0` lỗi analyze) và cập nhật `docs/reports/template3/submission/report.md` + `docs/ai_logs/template3/submission/ai_usage_report.md`. |
+| **Nội dung sinh viên tự thực hiện, chỉnh sửa và kiểm chứng** | Chỉ đạo thực hiện cả 3 phần để kịp tiến độ, test trực tiếp trên `emulator-5554` sau khi rebuild Backend Docker (`alembic` `0006`), yêu cầu rà soát lỗi các luồng demo chính và cập nhật trực tiếp vào báo cáo submission. |
 
 ### Minh chứng & Nguồn đối chiếu
 

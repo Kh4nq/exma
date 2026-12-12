@@ -209,8 +209,11 @@ class NotificationController extends StateNotifier<NotificationsState> {
       return null;
     }
 
-    final target =
-        resolveNotificationTargetRoute(item.resourceType, item.resourceId);
+    final target = resolveNotificationTargetRoute(
+      item.resourceType,
+      item.resourceId,
+      eventType: item.eventType,
+    );
     if (target == null) {
       state = state.copyWith(
         navigationBlockedMessage: 'Không xác định được đích điều hướng.',

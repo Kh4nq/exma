@@ -541,6 +541,8 @@ def dispatch_fcm_post_commit(
         select(DeviceToken).where(DeviceToken.user_id.in_(user_ids))
     ).all():
         tokens_by_user.setdefault(dt.user_id, []).append(dt.fcm_token)
+    # Release the read-only DB transaction and pool connection before external HTTPS push calls.
+    db.rollback()
 
     for ev in events:
         tokens = tokens_by_user.get(ev.user_id, [])

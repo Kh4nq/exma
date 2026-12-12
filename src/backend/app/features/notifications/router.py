@@ -75,14 +75,14 @@ def update_me_payment_profile_hd06(
 
 
 @user_payment_profile_router.post("/qr")
-async def upload_my_qr(
+def upload_my_qr(
     request: Request,
     file: UploadFile = File(...),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    content = await file.read()
+    content = file.file.read(service.MAX_QR_BYTES + 1)
     cached, req_hash = check_idempotency(
         db,
         actor_user_id=current_user.id,

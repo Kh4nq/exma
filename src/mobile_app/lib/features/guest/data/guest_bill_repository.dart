@@ -140,6 +140,9 @@ class GuestBillRepository implements BillRepository {
         'merchant_name': input.merchantName?.trim(),
         'purchase_date': input.purchaseDate,
         'total_amount_vnd': totalVnd,
+        'currency_code': input.currencyCode,
+        'exchange_rate_to_vnd':
+            input.currencyCode == 'VND' ? 1 : input.exchangeRateToVnd,
         'status': 'DRAFT',
         'version': 1,
         'content_version': 1,
@@ -204,6 +207,9 @@ class GuestBillRepository implements BillRepository {
           'merchant_name': input.merchantName?.trim(),
           'purchase_date': input.purchaseDate,
           'total_amount_vnd': totalVnd,
+          'currency_code': input.currencyCode,
+          'exchange_rate_to_vnd':
+              input.currencyCode == 'VND' ? 1 : input.exchangeRateToVnd,
           'version': (existing['version'] as int) + 1,
           'content_version':
               (existing['content_version'] as int) + (contentChanged ? 1 : 0),
@@ -418,6 +424,12 @@ class GuestBillRepository implements BillRepository {
     for (var idx = 0; idx < items.length; idx++) {
       final item = items[idx];
       final itemId = 'guest_item_${_uuid.v4()}';
+      final effectiveSplitMode =
+          scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+      final effectiveWeights =
+          scope == 'PERSONAL' || effectiveSplitMode == 'EQUAL'
+              ? null
+              : item.beneficiaryWeights;
       await txn.insert('guest_bill_items', {
         'id': itemId,
         'bill_id': billId,
@@ -429,6 +441,7 @@ class GuestBillRepository implements BillRepository {
         'quantity': item.quantity.toString(),
         'line_total_vnd': item.lineTotalVnd,
         'category_code': item.categoryCode.toJson(),
+        'split_mode': effectiveSplitMode,
       });
 
       final beneficiaries =
@@ -437,12 +450,15 @@ class GuestBillRepository implements BillRepository {
       final shares = splitAmountVnd(
         lineTotalVnd: item.lineTotalVnd,
         beneficiaryIds: beneficiaries,
+        splitMode: effectiveSplitMode,
+        beneficiaryWeights: effectiveWeights,
       );
       for (final entry in shares.entries) {
         await txn.insert('guest_item_allocations', {
           'bill_item_id': itemId,
           'beneficiary_id': entry.key,
           'share_amount_vnd': entry.value,
+          'split_weight': effectiveWeights?[entry.key],
         });
       }
     }
@@ -484,6 +500,7 @@ class GuestBillRepository implements BillRepository {
           beneficiaryId: bid,
           displayName: names[bid] ?? bid,
           shareAmountVnd: amt,
+          splitWeight: ar['split_weight'] as int?,
         ));
       }
       items.add(BillItem(
@@ -494,6 +511,7 @@ class GuestBillRepository implements BillRepository {
         quantity: ExactQuantity.parse(ir['quantity'] as String),
         lineTotalVnd: ir['line_total_vnd'] as int,
         categoryCode: ItemCategory.fromJson(ir['category_code'] as String),
+        splitMode: (ir['split_mode'] as String?) ?? 'EQUAL',
         allocations: shares,
       ));
     }
@@ -521,6 +539,8 @@ class GuestBillRepository implements BillRepository {
       merchantName: row['merchant_name'] as String?,
       purchaseDate: row['purchase_date'] as String,
       totalAmountVnd: totalVnd,
+      currencyCode: (row['currency_code'] as String?) ?? 'VND',
+      exchangeRateToVnd: (row['exchange_rate_to_vnd'] as int?) ?? 1,
       status: BillStatus.fromJson(row['status'] as String),
       claimStatus: BillClaimStatus.none,
       paymentStatus: BillPaymentStatus.notApplicable,

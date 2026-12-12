@@ -26,12 +26,30 @@ class ExmaLocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       ),
     );
     return _db!;
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        "ALTER TABLE guest_bills ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'VND'",
+      );
+      await db.execute(
+        'ALTER TABLE guest_bills ADD COLUMN exchange_rate_to_vnd INTEGER NOT NULL DEFAULT 1',
+      );
+      await db.execute(
+        "ALTER TABLE guest_bill_items ADD COLUMN split_mode TEXT NOT NULL DEFAULT 'EQUAL'",
+      );
+      await db.execute(
+        'ALTER TABLE guest_item_allocations ADD COLUMN split_weight INTEGER',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -52,6 +70,8 @@ class ExmaLocalDb {
         merchant_name TEXT,
         purchase_date TEXT NOT NULL,
         total_amount_vnd INTEGER NOT NULL,
+        currency_code TEXT NOT NULL DEFAULT 'VND',
+        exchange_rate_to_vnd INTEGER NOT NULL DEFAULT 1,
         status TEXT NOT NULL,
         cancel_reason TEXT,
         cancelled_at TEXT,
@@ -72,7 +92,8 @@ class ExmaLocalDb {
         unit_price_vnd INTEGER NOT NULL,
         quantity TEXT NOT NULL,
         line_total_vnd INTEGER NOT NULL,
-        category_code TEXT NOT NULL
+        category_code TEXT NOT NULL,
+        split_mode TEXT NOT NULL DEFAULT 'EQUAL'
       )
     ''');
     await db.execute('''
@@ -80,6 +101,7 @@ class ExmaLocalDb {
         bill_item_id TEXT NOT NULL REFERENCES guest_bill_items(id) ON DELETE CASCADE,
         beneficiary_id TEXT NOT NULL,
         share_amount_vnd INTEGER NOT NULL,
+        split_weight INTEGER,
         PRIMARY KEY (bill_item_id, beneficiary_id)
       )
     ''');

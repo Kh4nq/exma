@@ -61,7 +61,9 @@ class BillEditorController extends ChangeNotifier {
   String title = '',
       merchantName = '',
       purchaseDate = DateTime.now().toIso8601String().substring(0, 10),
-      scope = 'PERSONAL';
+      scope = 'PERSONAL',
+      currencyCode = 'VND';
+  int exchangeRateToVnd = 1;
   bool purchaseDateEdited = false;
   String? groupId;
   String? _preferredGroupId;
@@ -208,10 +210,15 @@ class BillEditorController extends ChangeNotifier {
     final totals = <String, int>{ownerId: 0};
     for (final item in items) {
       if (item.beneficiaryIds.isEmpty) continue;
+      final mode = scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+      final weights =
+          scope == 'PERSONAL' || mode == 'EQUAL' ? null : item.beneficiaryWeights;
       for (final e in splitAmountVnd(
-              lineTotalVnd: item.lineTotalVnd,
-              beneficiaryIds: item.beneficiaryIds)
-          .entries) {
+        lineTotalVnd: item.lineTotalVnd,
+        beneficiaryIds: item.beneficiaryIds,
+        splitMode: mode,
+        beneficiaryWeights: weights,
+      ).entries) {
         totals.update(e.key, (v) => v + e.value, ifAbsent: () => e.value);
       }
     }
@@ -224,6 +231,8 @@ class BillEditorController extends ChangeNotifier {
       purchaseDate: purchaseDate,
       scope: scope,
       groupId: groupId,
+      currencyCode: currencyCode,
+      exchangeRateToVnd: currencyCode == 'VND' ? 1 : exchangeRateToVnd,
       items: List.unmodifiable(items));
 
   bool get _contentChangedFromSaved {
@@ -248,11 +257,24 @@ class BillEditorController extends ChangeNotifier {
     final old = saved;
     if (old == null || old.items.length != items.length) return true;
     for (var k = 0; k < items.length; k++) {
-      final prevIds =
-          old.items[k].allocations.map((a) => a.beneficiaryId).toSet();
-      final curIds = items[k].beneficiaryIds.toSet();
+      final prevItem = old.items[k];
+      final curItem = items[k];
+      final effectiveMode = scope == 'PERSONAL' ? 'EQUAL' : curItem.splitMode;
+      if (prevItem.splitMode != effectiveMode) return true;
+      final prevIds = prevItem.allocations.map((a) => a.beneficiaryId).toSet();
+      final curIds = curItem.beneficiaryIds.toSet();
       if (prevIds.length != curIds.length || !prevIds.containsAll(curIds)) {
         return true;
+      }
+      if (effectiveMode != 'EQUAL') {
+        final prevWeights = {
+          for (final a in prevItem.allocations) a.beneficiaryId: a.splitWeight,
+        };
+        for (final id in curIds) {
+          if (prevWeights[id] != curItem.beneficiaryWeights[id]) {
+            return true;
+          }
+        }
       }
     }
     return false;
@@ -263,6 +285,9 @@ class BillEditorController extends ChangeNotifier {
       title.trim() != saved!.title.trim() ||
       merchantName.trim() != (saved!.merchantName?.trim() ?? '') ||
       purchaseDate != saved!.purchaseDate ||
+      currencyCode != saved!.currencyCode ||
+      (currencyCode == 'VND' ? 1 : exchangeRateToVnd) !=
+          saved!.exchangeRateToVnd ||
       _contentChangedFromSaved ||
       _allocationsChangedFromSaved;
 
@@ -302,13 +327,55 @@ class BillEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  BillItemInput _withIds(BillItemInput i, List<String> ids) => BillItemInput(
+  void setCurrency(String code, {int? defaultRate}) {
+    if (locked) return;
+    final normalized = code.trim().toUpperCase();
+    currencyCode = normalized;
+    if (normalized == 'VND') {
+      exchangeRateToVnd = 1;
+    } else if (defaultRate != null && defaultRate > 0) {
+      exchangeRateToVnd = defaultRate;
+    } else if (exchangeRateToVnd <= 1) {
+      exchangeRateToVnd = 1;
+    }
+    changed();
+  }
+
+  void setExchangeRate(int rate) {
+    if (locked || currencyCode == 'VND') return;
+    exchangeRateToVnd = rate < 1 ? 1 : rate;
+    changed();
+  }
+
+  BillItemInput _withIds(BillItemInput i, List<String> ids,
+      {bool forceEqual = false}) {
+    var nextMode = forceEqual ? 'EQUAL' : i.splitMode;
+    var nextWeights = nextMode == 'EQUAL'
+        ? const <String, int>{}
+        : {
+            for (final id in ids)
+              if (i.beneficiaryWeights.containsKey(id))
+                id: i.beneficiaryWeights[id]!,
+          };
+    if (nextMode != 'EQUAL' && ids.isNotEmpty) {
+      final hasAllPositive = ids.every((id) => (nextWeights[id] ?? 0) > 0);
+      final sumW = nextWeights.values.fold<int>(0, (a, b) => a + b);
+      if (!hasAllPositive || (nextMode == 'PERCENT' && sumW != 100)) {
+        nextMode = 'EQUAL';
+        nextWeights = const <String, int>{};
+      }
+    }
+    return BillItemInput(
       name: i.name,
       unit: i.unit,
       unitPriceVnd: i.unitPriceVnd,
       quantity: i.quantity,
       categoryCode: i.categoryCode,
-      beneficiaryIds: ids);
+      beneficiaryIds: ids,
+      splitMode: nextMode,
+      beneficiaryWeights: nextWeights,
+    );
+  }
 
   void setScope(String value, {String? group}) {
     if (locked) return;
@@ -362,6 +429,7 @@ class BillEditorController extends ChangeNotifier {
                           .beneficiaryIds
                           .where(allowed.contains)
                           .toList()),
+          forceEqual: value == 'PERSONAL',
         ),
     ];
     changed();
@@ -372,7 +440,7 @@ class BillEditorController extends ChangeNotifier {
     final allIds = allowedParticipants.map((p) => p.id).toList();
     if (allIds.isEmpty) return;
     _stashedSharedBeneficiaries = null;
-    items = [for (final i in items) _withIds(i, allIds)];
+    items = [for (final i in items) _withIds(i, allIds, forceEqual: true)];
     changed();
   }
 
@@ -383,7 +451,7 @@ class BillEditorController extends ChangeNotifier {
       throw ArgumentError('Người hưởng không thuộc phạm vi');
     }
     _stashedSharedBeneficiaries = null;
-    final value = _withIds(item, ids);
+    final value = _withIds(item, ids, forceEqual: scope == 'PERSONAL');
     if (index == null) {
       items = [...items, value];
     } else {
@@ -533,6 +601,8 @@ class BillEditorController extends ChangeNotifier {
       purchaseDateEdited = true;
       scope = b.scope.jsonValue;
       groupId = b.groupId;
+      currencyCode = b.currencyCode;
+      exchangeRateToVnd = b.currencyCode == 'VND' ? 1 : b.exchangeRateToVnd;
       _preferredGroupId = b.groupId;
       _stashedSharedBeneficiaries = null;
       _ocrAssignedPersonal = false;
@@ -576,13 +646,19 @@ class BillEditorController extends ChangeNotifier {
       }
       items = b.items
           .map((i) => BillItemInput(
-              name: i.name,
-              unit: i.unit,
-              unitPriceVnd: i.unitPriceVnd,
-              quantity: i.quantity,
-              categoryCode: i.categoryCode,
-              beneficiaryIds:
-                  i.allocations.map((a) => a.beneficiaryId).toList()))
+                name: i.name,
+                unit: i.unit,
+                unitPriceVnd: i.unitPriceVnd,
+                quantity: i.quantity,
+                categoryCode: i.categoryCode,
+                beneficiaryIds:
+                    i.allocations.map((a) => a.beneficiaryId).toList(),
+                splitMode: i.splitMode,
+                beneficiaryWeights: {
+                  for (final a in i.allocations)
+                    if (a.splitWeight != null) a.beneficiaryId: a.splitWeight!,
+                },
+              ))
           .toList();
       await refreshClaimState();
       if (disposed) return;
@@ -611,6 +687,8 @@ class BillEditorController extends ChangeNotifier {
                 purchaseDate: i.purchaseDate,
                 scope: i.scope,
                 groupId: i.groupId,
+                currencyCode: i.currencyCode,
+                exchangeRateToVnd: i.exchangeRateToVnd,
                 items: i.items),
             idempotencyKey: saveKey!);
   }

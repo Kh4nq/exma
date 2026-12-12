@@ -163,27 +163,79 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
             padding: EdgeInsets.all(40),
             child: Center(child: CircularProgressIndicator()),
           ),
-          error: (e, _) => Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.qr_code_scanner_rounded,
-                    size: 48,
-                    color: ExmaColors.olive,
+          error: (e, _) {
+            final fallbackUri = cleanAccount.isEmpty
+                ? null
+                : buildVietQrQuickLinkUri(
+                    bankName: detail?.bankName,
+                    accountNumber: cleanAccount,
+                    amountVnd: detail?.amountVnd ?? 0,
+                    accountHolder: detail?.accountHolder,
+                    memo: memo,
+                  );
+            if (fallbackUri != null) {
+              return Card(
+                key: const Key('recipient-vietqr-fallback-card'),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Image.network(
+                        fallbackUri.toString(),
+                        key: const Key('recipient-vietqr-image'),
+                        width: 220,
+                        height: 220,
+                        cacheWidth: 660,
+                        fit: BoxFit.contain,
+                        loadingBuilder: (_, child, progress) {
+                          if (progress == null) return child;
+                          return const SizedBox(
+                            width: 220,
+                            height: 220,
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        },
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.qr_code_2_rounded,
+                          size: 160,
+                          color: ExmaColors.olive,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'VIETQR TỰ ĐỘNG · ${recipientName.toUpperCase()}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: ExmaColors.olive,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    e is ApiError
-                        ? e.message
-                        : 'Người nhận chưa đăng tải mã QR hoặc bạn không có quyền xem.',
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+                ),
+              );
+            }
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      size: 48,
+                      color: ExmaColors.olive,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      e is ApiError
+                          ? e.message
+                          : 'Người nhận chưa đăng tải mã QR hoặc bạn không có quyền xem.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
           data: (bytes) => Card(
             key: const Key('recipient-qr-image-card'),
             child: Padding(
@@ -195,6 +247,7 @@ class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
                     key: const Key('recipient-qr-image'),
                     width: 220,
                     height: 220,
+                    cacheWidth: 660,
                     fit: BoxFit.contain,
                     errorBuilder: (_, __, ___) => const Icon(
                       Icons.qr_code_2_rounded,

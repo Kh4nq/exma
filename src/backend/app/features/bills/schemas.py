@@ -5,9 +5,21 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 VALID_SCOPES = ("PERSONAL", "DIRECT", "GROUP")
+VALID_CURRENCIES = (
+    "VND",
+    "USD",
+    "EUR",
+    "JPY",
+    "KRW",
+    "THB",
+    "SGD",
+    "GBP",
+    "AUD",
+    "CNY",
+)
 VALID_CATEGORIES = (
     "FOOD_DRINK",
     "GROCERIES",
@@ -28,6 +40,13 @@ class BillItemInputSchema(BaseModel):
     quantity: str = Field(..., min_length=1)
     category_code: str = Field(default="UNCATEGORIZED")
     beneficiary_ids: list[str] = Field(default_factory=list)
+    split_mode: Literal["EQUAL", "PERCENT", "RATIO"] = "EQUAL"
+    beneficiary_weights: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("split_mode", mode="before")
+    @classmethod
+    def normalize_split_mode(cls, v: object) -> object:
+        return v.strip().upper() if isinstance(v, str) else v
 
     @field_validator("name", "unit")
     @classmethod
@@ -52,7 +71,23 @@ class CreateBillRequest(BaseModel):
     purchase_date: date
     scope: Literal["PERSONAL", "DIRECT", "GROUP"]
     group_id: str | None = None
+    currency_code: str = Field(default="VND", min_length=3, max_length=8)
+    exchange_rate_to_vnd: int = Field(default=1, ge=1, le=1_000_000_000)
     items: list[BillItemInputSchema] = Field(default_factory=list)
+
+    @field_validator("currency_code")
+    @classmethod
+    def check_currency_code(cls, v: str) -> str:
+        code = v.strip().upper()
+        if code not in VALID_CURRENCIES:
+            raise ValueError(f"Mã tiền tệ không được hỗ trợ: {v}")
+        return code
+
+    @model_validator(mode="after")
+    def normalize_vnd_rate(self) -> CreateBillRequest:
+        if self.currency_code == "VND":
+            self.exchange_rate_to_vnd = 1
+        return self
 
     @field_validator("title")
     @classmethod
@@ -101,6 +136,7 @@ class BillItemShareOut(BaseModel):
     beneficiary_id: str
     display_name: str
     share_amount_vnd: int
+    split_weight: int | None = None
 
 
 class ParticipantSummaryOut(BaseModel):
@@ -132,6 +168,7 @@ class BillItemOut(BaseModel):
     quantity: str
     line_total_vnd: int
     category_code: str
+    split_mode: str = "EQUAL"
     allocations: list[BillItemShareOut]
 
 
@@ -146,6 +183,8 @@ class BillDetailOut(BaseModel):
     merchant_name: str | None
     purchase_date: str
     total_amount_vnd: int
+    currency_code: str = "VND"
+    exchange_rate_to_vnd: int = 1
     status: str
     claim_status: str
     payment_status: str

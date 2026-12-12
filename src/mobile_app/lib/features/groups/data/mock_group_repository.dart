@@ -25,6 +25,7 @@ class MockGroupRepository implements GroupRepository {
   FutureOr<BillDetail?> Function(String billId)? readBillDetail;
   void Function(BillDetail updatedBill)? onBillSynced;
   void Function(GroupDetailDto group)? onGroupChanged;
+  bool Function(String groupId, String userId)? hasBlockingMemberDebt;
   void Function({
     required String userId,
     required String eventType,
@@ -459,6 +460,7 @@ class MockGroupRepository implements GroupRepository {
         }
         updatedItems.add({
           ...item.toJson(),
+          'split_mode': 'EQUAL',
           'allocations': [
             for (final e in shares.entries)
               {
@@ -872,6 +874,135 @@ class MockGroupRepository implements GroupRepository {
       statusCode: 404,
       code: 'NOT_FOUND',
       message: 'Không tìm thấy đề nghị khai phần.',
+    );
+  }
+
+  @override
+  Future<void> leaveGroup(
+    String groupId, {
+    required String idempotencyKey,
+  }) async {
+    final g = _groups[groupId];
+    if (g == null) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Không tìm thấy nhóm.',
+      );
+    }
+    if (!g.members.any((m) => m.userId == currentUserId)) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Bạn không còn là thành viên của nhóm này.',
+      );
+    }
+    if (g.ownerId == currentUserId && g.members.length > 1) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'OWNER_CANNOT_LEAVE',
+        message: 'Chủ nhóm không thể rời nhóm khi vẫn còn thành viên khác.',
+      );
+    }
+    if (hasBlockingMemberDebt?.call(groupId, currentUserId) == true) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'MEMBER_HAS_OPEN_DEBT',
+        message: 'Không thể rời nhóm khi bạn vẫn còn công nợ chưa tất toán.',
+      );
+    }
+    if (g.ownerId == currentUserId) {
+      _groups[groupId] = GroupDetailDto(
+        id: g.id,
+        name: g.name,
+        description: g.description,
+        ownerId: g.ownerId,
+        isArchived: true,
+        version: g.version + 1,
+        createdAt: g.createdAt,
+        members: g.members,
+        pendingInvitations: g.pendingInvitations,
+      );
+      return;
+    }
+    final updated = GroupDetailDto(
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      ownerId: g.ownerId,
+      isArchived: g.isArchived,
+      version: g.version + 1,
+      createdAt: g.createdAt,
+      members: g.members.where((m) => m.userId != currentUserId).toList(),
+      pendingInvitations: g.pendingInvitations,
+    );
+    _groups[groupId] = updated;
+    onGroupChanged?.call(updated);
+  }
+
+  @override
+  Future<void> removeMember(
+    String groupId,
+    String memberUserId, {
+    required String idempotencyKey,
+  }) async {
+    final g = _groups[groupId];
+    if (g == null) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Không tìm thấy nhóm.',
+      );
+    }
+    if (g.ownerId != currentUserId) {
+      throw const ApiError(
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Chỉ chủ nhóm mới có quyền gỡ thành viên.',
+      );
+    }
+    if (memberUserId == g.ownerId) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'CANNOT_REMOVE_OWNER',
+        message: 'Không thể gỡ chủ nhóm khỏi nhóm.',
+      );
+    }
+    if (!g.members.any((m) => m.userId == memberUserId)) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Không tìm thấy thành viên trong nhóm.',
+      );
+    }
+    if (hasBlockingMemberDebt?.call(groupId, memberUserId) == true) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'MEMBER_HAS_OPEN_DEBT',
+        message:
+            'Không thể gỡ thành viên khi họ vẫn còn công nợ chưa tất toán.',
+      );
+    }
+    final updated = GroupDetailDto(
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      ownerId: g.ownerId,
+      isArchived: g.isArchived,
+      version: g.version + 1,
+      createdAt: g.createdAt,
+      members: g.members.where((m) => m.userId != memberUserId).toList(),
+      pendingInvitations: g.pendingInvitations,
+    );
+    _groups[groupId] = updated;
+    onGroupChanged?.call(updated);
+    onNotification?.call(
+      userId: memberUserId,
+      eventType: 'GROUP_MEMBER_REMOVED',
+      resourceType: 'GROUP',
+      resourceId: groupId,
+      title: 'Bạn đã được gỡ khỏi nhóm',
+      body: g.name,
     );
   }
 }

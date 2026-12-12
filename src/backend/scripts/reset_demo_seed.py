@@ -10,11 +10,16 @@ from __future__ import annotations
 import argparse
 import os
 import struct
+import sys
 import time
 import zlib
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session

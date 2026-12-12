@@ -151,28 +151,44 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
 
   Future<void> _pickAndUploadQr() async {
     if (_busy) return;
+    setState(() {
+      _busy = true;
+      _feedback = null;
+      _isError = false;
+    });
     final picker = ref.read(qrImagePickerProvider);
     String? path;
     Uint8List? pickedBytes;
     String? pickedFileName;
-    if (picker is BytesQrImagePicker) {
-      final picked = await picker.pickQrImageWithBytes();
-      path = picked?.path;
-      pickedBytes = picked?.bytes;
-      pickedFileName = picked?.fileName;
-    } else {
-      path = await picker.pickQrImagePath();
+    try {
+      if (picker is BytesQrImagePicker) {
+        final picked = await picker.pickQrImageWithBytes();
+        path = picked?.path;
+        pickedBytes = picked?.bytes;
+        pickedFileName = picked?.fileName;
+      } else {
+        path = await picker.pickQrImagePath();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _feedback = 'Không thể mở thư viện ảnh lúc này. Vui lòng thử lại.';
+        _isError = true;
+      });
+      return;
     }
-    if (path == null || path.isEmpty || !mounted) return;
+    if (path == null || path.isEmpty) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    if (!mounted) return;
 
     final key = (_pendingUploadQrPath == path ? _pendingUploadQrKey : null) ??
         const Uuid().v4();
     setState(() {
-      _busy = true;
       _pendingUploadQrPath = path;
       _pendingUploadQrKey = key;
-      _feedback = null;
-      _isError = false;
     });
 
     try {
@@ -456,6 +472,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                             _localPreviewBytes!,
                             key: const Key('local-qr-preview-image'),
                             height: 160,
+                            cacheWidth: 660,
                             fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) => const Icon(
                               Icons.qr_code_2_rounded,

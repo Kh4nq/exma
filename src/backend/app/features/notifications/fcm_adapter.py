@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import logging
+import threading
 from abc import ABC, abstractmethod
 
 logger = logging.getLogger(__name__)
+_FCM_INIT_LOCK = threading.Lock()
 
 
 class FcmSender(ABC):
@@ -62,10 +64,11 @@ class FirebaseFcmAdapter(FcmSender):
         import firebase_admin  # type: ignore[import-untyped]
         from firebase_admin import credentials  # type: ignore[import-untyped]
 
-        if not firebase_admin._apps:
-            cred = credentials.Certificate(self.credentials_path)
-            firebase_admin.initialize_app(cred)
-        self._initialized = True
+        with _FCM_INIT_LOCK:
+            if not firebase_admin._apps:
+                cred = credentials.Certificate(self.credentials_path)
+                firebase_admin.initialize_app(cred)
+            self._initialized = True
 
     def send_push(
         self,

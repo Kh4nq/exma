@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../../ocr/data/receipt_image_picker.dart';
@@ -40,7 +42,8 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
       // The picker can return a short-lived cache path. Save a separate copy
       // without rewriting its encoding, extension or orientation metadata.
       originalPath = await channel
-              .invokeMethod<String>('retainOriginal', {'path': pickedPath}) ??
+              .invokeMethod<String>('retainOriginal', {'path': pickedPath})
+              .timeout(const Duration(seconds: 15)) ??
           pickedPath;
       final reply = await channel.invokeMethod<Object?>(
         'correctImage',
@@ -48,7 +51,7 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
           'path': originalPath,
           if (saveDebugOverlay) 'debugOverlay': true,
         },
-      );
+      ).timeout(const Duration(seconds: 15));
       final decision = reply is Map && reply.keys.every((key) => key is String)
           ? Map<String, Object?>.from(reply)
           : null;
@@ -65,6 +68,9 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
       _lastSelection =
           (originalPath: originalPath, ocrPath: jpeg, corrected: true);
       return jpeg;
+    } on TimeoutException {
+      _lastCorrection = const {'corrected': false, 'reason': 'timeout'};
+      return _useOriginal(originalPath);
     } on MissingPluginException {
       _lastCorrection = const {'corrected': false, 'reason': 'missing_plugin'};
       return _useOriginal(originalPath);
@@ -100,7 +106,9 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
             selection.ocrPath,
           if (overlay is String) overlay
         ],
-      });
+      }).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      // Cache cleanup is best-effort.
     } on MissingPluginException {
       // The source picker owns its original in the fallback flow.
     } on PlatformException {

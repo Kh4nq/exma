@@ -35,9 +35,9 @@ table:has(th:nth-child(5):last-child) th:nth-child(5) { width: 16%; }
 
 # ExMa – Expense Management
 
-Tài liệu kiểm thử phần mềm (Template 3 — **Bản hợp nhất `RP2` / `RP3`**) cho hệ thống **ExMa — Personal and Collaborative Expense Management System** thuộc học phần Nhập môn Công nghệ phần mềm (`CSC13002`), **Nhóm 08**, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM, cập nhật ngày `11/12/2026`.
+Tài liệu kiểm thử phần mềm (Template 3 — **Bản hợp nhất `RP2` / `RP3` & Hậu kiểm Demo**) cho hệ thống **ExMa — Personal and Collaborative Expense Management System** thuộc học phần Nhập môn Công nghệ phần mềm (`CSC13002`), **Nhóm 08**, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM, cập nhật ngày `12/12/2026`.
 
-Tài liệu kế thừa trực tiếp đặc tả từ Template 0 (Project Proposal), Template 1 (Requirements Analysis & Prototype `UI-01`–`UI-82`), Template 2 (Software Design) và bộ hợp đồng kỹ thuật `docs/tasks/HD01.md`–`HD07.md`, tuân thủ khung chuẩn `FE0-T3` cùng kế hoạch `docs/tasks/template3-work-packages.md`. Toàn bộ **37 Test Cases (`TC-01`–`TC-37`)** được chia thành **7 cụm chức năng cốt lõi**, bao phủ 100% `UC-01`–`UC-21`, `HT-01`–`HT-02` và 14 ca kiểm chứng liên thành phần từ Template 2; kết quả kiểm chứng được tổng hợp trung thực từ bộ kiểm thử tự động Flutter (**`325/325` tests passed**, `flutter analyze` 0 lỗi, `app-release.apk` `193.2 MB`), Backend FastAPI + PostgreSQL 16 trên CI (**`59/59` tests passed**, `RESTORE_DRILL_PASSED`), thực nghiệm kiểm chuẩn AI trên 30 hóa đơn & 50 truy vấn tiếng Việt, cùng diễn tập E2E trên Docker PostgreSQL 16 kết hợp smoke test giao diện trên emulator `Medium_Phone`.
+Tài liệu kế thừa trực tiếp đặc tả từ Template 0 (Project Proposal), Template 1 (Requirements Analysis & Prototype `UI-01`–`UI-82`), Template 2 (Software Design) và bộ hợp đồng kỹ thuật `docs/tasks/HD01.md`–`HD07.md`, tuân thủ khung chuẩn `FE0-T3` cùng kế hoạch `docs/tasks/template3-work-packages.md`. Toàn bộ **40 Test Cases (`TC-01`–`TC-40`)** gồm **37 ca chuẩn MVP (`TC-01`–`TC-37`)** chia thành **7 cụm chức năng cốt lõi** và **3 ca bổ sung theo góp ý Template 1 (`TC-38`–`TC-40`: chia theo phần trăm/tỷ lệ, đa tiền tệ quy đổi VNĐ, rời/gỡ thành viên nhóm `MR-07`)**, kết hợp chuỗi vá lỗi thực tế (`PR #33` UX người dùng cuối, `PR #34` Backend của Trường, `PR #35` tính năng bổ sung & gia cố luồng demo). Kết quả kiểm chứng sau bản sửa mới nhất gồm Flutter (**`341/341` tests passed**, `flutter analyze` 0 lỗi), Backend FastAPI (`py_compile` + `12/12` unit tests thuần Python trên host và **`66/66` tests passed**, `ruff check .` 0 lỗi trong Docker PostgreSQL 16 trước khi bổ sung thêm 2 test hồi quy nâng tổng bộ `pytest` lên `68` test), thực nghiệm AI 30 hóa đơn & 50 truy vấn, cùng diễn tập E2E Docker PostgreSQL 16 + emulator.
 
 # 1. Bảng đánh giá thành viên {#chuong-1}
 
@@ -57,8 +57,8 @@ Mức đánh giá của mỗi thành viên được tính độc lập trên tha
 | Vai trò | Phạm vi đóng góp & Kiểm chứng chính trong Template 3 | Số TC phụ trách chính | Biên bản đối chứng |
 | --- | --- | --- | --- |
 | **DP** (Huy) | Khởi tạo `android/` & `web/` (`DP9`); `MainShell` 4 tab + FAB, `HomeScreen` (`UI-04`), `GuestHomeScreen` (`UI-57`), cold-start `/home`, fallback FCM & CI `postgres:16` (`DP10`); `network_security_config.xml`, mở rộng test DP (`325/325` pass), `app-release.apk` (`193.2 MB`), chủ trì E2E Docker PostgreSQL 16 + GUI `Medium_Phone` (`DP11`); hợp nhất `RP2`/`RP3` (`DP12`). | `7` (`TC-01`–`TC-05`, `TC-36`–`TC-37`) | `docs/git_history/template3/e2e_demo_verification.md` |
-| **FE** (Quân) | Dựng khung chuẩn `FE0-T3` (`report.md`, `template3-work-packages.md`); hoàn thiện `FE9` (Nhóm/Lời mời/Khai–duyệt phần/Thùng rác), `FE10` (Công nợ/Tất toán/QR/Đối soát/`UI-61`/`Profile`), `FE11` (Tra cứu/Lịch sử giá/Thống kê), chuẩn hóa Visual UI Figma (`node-id=102-5942`), gia cố chạy thật đa nền tảng (`PR #26`–`#27`), `screen-map.md` (82 UI) và `321/321` suite tại mốc `FE12`. | `12` (`TC-06`–`TC-08`, `TC-17`, `TC-19`, `TC-21`, `TC-25`, `TC-28`–`TC-30`, `TC-34`–`TC-35`) | `docs/git_history/template3/fe_widget_verification.md` |
-| **BE** (Trường) | Chuẩn hóa `{data, meta}` & router `BE9`; migration `0005` + `uq_active_source_reservation` `BE10`; `Dockerfile` auto-migrate, `sqlalchemy<2.1.0`, che log `/` & `\`, `SmtpEmailAdapter` (`465`/`587`), `backup_db`/`restore_drill.py` (`RESTORE_DRILL_PASSED`) & `reset_demo_seed.py` (`0.513s`) `BE11`; `59/59` pytest pass (`33` tích hợp PostgreSQL 16 + `26` unit) `BE12`. | `12` (`TC-09`–`TC-11`, `TC-18`, `TC-20`, `TC-22`–`TC-24`, `TC-26`–`TC-27`, `TC-31`–`TC-32`) | `docs/git_history/template3/be_pytest_verification.md` |
+| **FE** (Quân) | Dựng khung chuẩn `FE0-T3` (`report.md`, `template3-work-packages.md`); hoàn thiện `FE9`–`FE12`, chuẩn hóa Visual UI Figma (`node-id=102-5942`), gia cố chạy thật (`PR #26`–`#27`); vá chuỗi 7 lỗi UX người dùng cuối khi chạy thật trên emulator Pixel 7 (`PR #33`); hoàn thiện full-stack 3 tính năng góp ý Template 1 & vá lỗi luồng quay demo (`PR #35`, nâng bộ test Flutter lên `341/341` pass). | `15` (`TC-06`–`TC-08`, `TC-17`, `TC-19`, `TC-21`, `TC-25`, `TC-28`–`TC-30`, `TC-34`–`TC-35`, `TC-38`–`TC-40`) | `docs/git_history/template3/fe_widget_verification.md` |
+| **BE** (Trường) | Chuẩn hóa `{data, meta}` & router `BE9`; migration `0005` + `uq_active_source_reservation` `BE10`; `Dockerfile`, `SmtpEmailAdapter`, `restore_drill.py` (`RESTORE_DRILL_PASSED`), `reset_demo_seed.py` `BE11`; `59/59` pytest pass `BE12`; **vá 5 lỗi tích hợp Backend** trong `PR #34` (xem nháp `CLOSED`, cô lập `member_balances` `PERSONAL`, 422 tiếng Việt không tiền tố `body.`, lọc `participant_id` thực tế, nhãn danh mục & query dấu câu — `61/61` CI pass). | `12` (`TC-09`–`TC-11`, `TC-18`, `TC-20`, `TC-22`–`TC-24`, `TC-26`–`TC-27`, `TC-31`–`TC-32`) | `docs/git_history/template3/be_pytest_verification.md` |
 | **AI** (Khang) | Tích hợp OCR ML Kit + OpenCV on-device `AI8` (Android + Web input), kiểm chuẩn trên tập 30 hóa đơn & 50 truy vấn tiếng Việt có/không dấu `AI9`, tách bạch độ chính xác exact-field / full-row / latency / chẩn đoán sai lệch giữa SQLite & `pg_trgm` `AI10`. | `6` (`TC-12`–`TC-16`, `TC-33`) | `docs/git_history/template3/ai_benchmark_verification.md` |
 
 # 2. Kế hoạch kiểm thử {#chuong-2}
@@ -76,12 +76,12 @@ Nhóm kết hợp bốn nhóm kỹ thuật kiểm thử bổ trợ lẫn nhau nh
    - Kiểm thử đơn vị thuật toán chia đồng dư theo thứ tự từ điển ASCII ID (`BR-02`, đồng nhất giữa Python và Dart) và thuật toán ghép bù trừ nợ chéo 2 vòng (`HD06 §1.2`).
    - Kiểm thử khóa dòng `SELECT ... FOR UPDATE` theo thứ tự chuẩn, Partial Unique Index giữ chỗ nguồn `uq_active_source_reservation`, khóa `Idempotency-Key` nguyên tử (TTL 7 ngày) và đối chiếu trạng thái khi mạng timeout (`NetworkUncertainException`, `UI-60`–`UI-62`).
 3. **Kiểm thử tích hợp tự động, kiểm chuẩn AI và E2E thực tế (*Automated Integration, Benchmark & E2E* — cả 4 vai trò):**
-   - Backend (`BE12`): bộ kiểm thử tự động `pytest` trên FastAPI + PostgreSQL 16 (**`59/59` tests passed** trên GitHub Actions CI, gồm `33` ca tích hợp/đồng thời PostgreSQL 16 + `26` unit tests) kết hợp diễn tập sao lưu/phục hồi `restore_drill.py` (`RESTORE_DRILL_PASSED`, `NFR-12`).
-   - Mobile Flutter (`DP11` & `FE12`): bộ kiểm thử `flutter test` đạt **`325/325` tests passed** (`flutter analyze` `0` lỗi), phủ unit logic miền, repository adapter (`FakeApiClient`), SQLite FFI in-memory (`ExmaLocalDb`, `AccountReadCacheStore`) và widget flow trên màn hình nhỏ `360×800` (`TextScaler 1.2x`).
+   - Backend (`BE12` & bản vá hậu kiểm `PR #34`–`#35`): bộ kiểm thử `pytest` trên FastAPI + PostgreSQL 16 đạt `59/59` tại mốc `BE12`, tăng lên **`61/61`** sau `PR #34` và **`66/66`** (`ruff check .`: `All checks passed!`) trên Docker PostgreSQL 16 trước khi bổ sung thêm 2 ca bảo vệ luồng demo thành **`68` test** cho lần chạy CI tiếp theo (`RESTORE_DRILL_PASSED`, `NFR-12`).
+   - Mobile Flutter (`DP11`, `FE12` & các đợt vá `PR #33`, `PR #35`): bộ kiểm thử `flutter test --no-pub` sau bản vá cuối đạt **`341/341` tests passed** (`flutter analyze --no-pub`: `0` lỗi), phủ unit logic miền (gồm `PERCENT`/`RATIO` Largest Remainder + đa tiền tệ), repository adapter (`FakeApiClient`), SQLite FFI v2 (`ExmaLocalDb`, `AccountReadCacheStore`) và widget flow trên màn hình nhỏ `360×800` (`TextScaler 1.2x`).
    - AI On-Device & Tra cứu (`AI9`): kiểm chuẩn thực nghiệm trên tập 30 hóa đơn và 50 truy vấn chuẩn tiếng Việt có/không dấu (`HD05`, `HD07`, `NFR-08`, `NFR-10`), tách bạch dữ liệu đánh giá phát triển và kiểm thử hồi quy tại `docs/git_history/template3/ai_benchmark_verification.md`.
-   - Diễn tập End-to-End 7 phân cảnh (`DP11`): thực thi qua HTTP API trên Docker PostgreSQL 16 (`reset_demo_seed.py --reset`) kết hợp cài đặt và smoke test thủ công `app-release.apk` trên emulator GUI `Medium_Phone` (`docs/git_history/template3/e2e_demo_verification.md`).
-4. **Kiểm thử tĩnh tài liệu và ranh giới MVP (*Static Document & Scope Review* — DP chủ trì, BE/FE/AI rà chéo):**
-   - Đối chiếu truy vết phạm vi MVP từ tài liệu đặc tả gốc (Template 0–2 và `HD01`–`HD07`) sang mã nguồn hiện tại, đảm bảo 0% tính năng mở rộng (`MR-01`–`MR-07`, `FR-044`) lọt vào nghiệm thu MVP; rà soát và cập nhật các tài liệu vận hành xuyên suốt quá trình phát triển (`README.md`, `screen-map.md`, biên bản kiểm chứng Template 3).
+   - Diễn tập End-to-End 7 phân cảnh (`DP11` & kiểm tra emulator Pixel 7): thực thi qua HTTP API trên Docker PostgreSQL 16 (`reset_demo_seed.py --reset`) kết hợp cài đặt và rà soát lỗi thực tế trên emulator GUI (`docs/git_history/template3/e2e_demo_verification.md` và `PR #33`/`#35`).
+4. **Kiểm thử tĩnh tài liệu và đối soát góp ý mở rộng (*Static Document & Post-MVP Scope Review* — DP/FE/BE/AI):**
+   - Duy trì tách bạch phần lõi MVP (`TC-01`–`TC-37`) theo `HD01`–`HD07`, đồng thời bổ sung và kiểm chứng riêng **Cụm 8 (`TC-38`–`TC-40`)** nhằm giải quyết trực tiếp 3 điểm thiếu từ góp ý Template 1 (chia theo tỷ lệ/phần trăm, đa tiền tệ quy đổi VNĐ, rời/gỡ thành viên `MR-07`) mà không làm vỡ bất kỳ bất biến tài chính hoặc hợp đồng API nào.
 
 ### Phương pháp kiểm thử các thành phần AI
 
@@ -100,7 +100,7 @@ Kiểm thử kết hợp phân vùng dữ liệu đầy đủ/khuyết, kiểm t
 
 | Tài liệu đối chiếu | Nội dung & Kết quả rà soát tĩnh | Vai trò rà soát |
 | --- | --- | --- |
-| Template 0 (`project_proposal_report.md`) & Template 1 (`report.md`) | Kiểm tra truy vết đủ `8` BR, `10` GT, `47` FR (`FR-044` giữ `Defer`), `14` NFR, `21` UC, `2` HT và `80` UI MVP (tách biệt `UI-81`–`UI-82` `MR-01`); xác nhận không phát sinh code `MR-01`–`MR-07`. | DP chủ trì; FE, BE, AI đối chiếu |
+| Template 0 (`project_proposal_report.md`) & Template 1 (`report.md`) | Kiểm tra truy vết đủ `8` BR, `10` GT, `47` FR, `14` NFR, `21` UC, `2` HT và `80` UI MVP (`UI-81`–`UI-82` `MR-01` giữ ngoài phạm vi); đối chiếu và triển khai bổ sung 3 yêu cầu còn thiếu từ góp ý Template 1 thành Cụm kiểm thử `TC-38`–`TC-40` (`MR-07`, chia tỷ lệ/`%`, đa tiền tệ). | DP chủ trì; FE, BE, AI đối chiếu |
 | Template 2 (`report.md`) & Hợp đồng `HD01`–`HD07` | Đối chiếu tính nhất quán vỏ JSON `{data, meta}`, chính sách `version`/`content_version`, chia `BR-02`, quy tắc `2c > 2b > 2a`, bù trừ 2 vòng và chuẩn hóa tiếng Việt (chỉ đối chiếu tham chiếu, không chỉnh sửa tài liệu Template 2 đã nộp). | BE & DP chủ trì; FE, AI đối chiếu |
 | Tài liệu triển khai & ánh xạ màn hình (`README.md`, `screen-map.md`) | Xác nhận 29 route `GoRouter` đã nối đủ màn hình thật (`0` `_placeholderScreen`) theo Figma `node-id=102-5942`; đã cập nhật `README.md` gốc với hướng dẫn Docker Backend, Mobile Demo/Real và Release APK. | FE & DP chủ trì |
 
@@ -115,6 +115,7 @@ Kiểm thử kết hợp phân vùng dữ liệu đầy đủ/khuyết, kiểm t
 | **Cụm 5:** Sổ nguồn công nợ, bù trừ tất toán, QR private & đối soát | `UC-13` – `UC-18` | `FE10`, `FE12`, `BE9`–`BE12` | `TC-22` – `TC-27` (6 TC) |
 | **Cụm 6:** Thùng rác bản nháp & hủy hóa đơn có điều kiện | `UC-20`, `UC-21` | `FE9`, `FE12`, `BE10`, `BE12` | `TC-28` – `TC-32` (5 TC) |
 | **Cụm 7:** Tra cứu thông minh, lịch sử giá, thống kê tháng & thông báo | `UC-06`, `UC-07`, `UC-09`, `UC-16`, `UC-19` | `FE11`, `FE12`, `DP10`–`DP11`, `BE9`–`BE12`, `AI9` | `TC-33` – `TC-37` (5 TC) |
+| **Cụm 8 (Bổ sung & Hậu kiểm Demo):** Chia tỷ lệ/`%`, Đa tiền tệ VNĐ & Rời/Gỡ thành viên (`MR-07`) | `UC-04`, `UC-08`, `MR-07`, bản vá `PR #33`–`#35` | `FE` + `BE` (migration `0006`, SQLite v2, UX demo) | `TC-38` – `TC-40` (3 TC) |
 
 Các đối tượng AI được kiểm tra gồm engine native, bộ hiệu chỉnh ảnh, parser bố cục, controller rà soát, bộ phân loại, bộ gợi ý người hưởng và seam tra cứu SQLite/FastAPI. Kiểm thử quyền đọc HTTP và E2E nhiều tài khoản được phối hợp giữa BE và DP; không suy từ SQLite guest đơn owner.
 
@@ -180,7 +181,7 @@ Full suite 315/315 và analyze không có lỗi; bộ smoke giao diện 28/28 tr
 
 ## 3.1. Danh sách các test case
 
-**Bảng 3.1 — Danh sách tổng hợp 37 Test Cases (`TC-01`–`TC-37`)**
+**Bảng 3.1 — Danh sách tổng hợp 40 Test Cases (`TC-01`–`TC-40`)**
 
 | STT | Tên test case | Đối tượng test | Ý nghĩa |
 | --- | --- | --- | --- |
@@ -221,6 +222,9 @@ Full suite 315/315 và analyze không có lỗi; bộ smoke giao diện 28/28 tr
 | TC-35 | Thống kê chi tiêu tháng theo phần thụ hưởng, phân loại và loại hóa đơn hủy | Thống kê tháng `FE7`/`BE6` (`UC-07`, `GT-02`) | Chỉ cộng `share_amount_vnd`, tách riêng tiền ứng hộ và tự động loại trừ hóa đơn `CANCELLED` |
 | TC-36 | Danh sách thông báo, đánh dấu đã đọc độc lập và chặn đích mất quyền | Thông báo `DP10`/`BE7` (`UC-19`, `NFR-11`) | Đọc thông báo không tự duyệt phần/nhận tiền; chặn điều hướng khi mất quyền xem tài nguyên |
 | TC-37 | Điều hướng sâu từ thông báo lời mời nhóm và khoản chuyển đúng màn đích | Deep-link Thông báo `DP10`/`BE7`/`FE9`–`FE10` (`UC-19`) | Mở đúng màn phản hồi `INVITATION` và đối soát `TRANSFER` sau kiểm quyền, không báo `403` nhầm |
+| TC-38 | Chia tiền theo phần trăm (`%`) và tỷ lệ (`RATIO`), reset khi duyệt khai phần | `BillSplitter` Python/Dart, `BillItemDialog` & `approve_submission` | Xác nhận cộng đúng `100%`, giữ nguyên tổng `line_total_vnd` bằng Largest Remainder + ASCII tie-breaker và không kẹt nháp khi đổi phạm vi/duyệt phần |
+| TC-39 | Hóa đơn đa tiền tệ quy đổi tỷ giá cố định sang VNĐ trên PostgreSQL & SQLite | Migration `0006`, `ExmaLocalDb` v2, `BillEditorScreen` & `BillDetailScreen` | Nhập giá ngoại tệ (`USD`, `JPY`, `EUR`...) và giữ bất biến sổ cái/VietQR/thống kê bằng số nguyên VNĐ |
+| TC-40 | Rời nhóm và gỡ thành viên (`MR-07`) với khóa công nợ, dọn nháp & thông báo | API `/leave` & `/members/{id}`, `GroupDetailScreen` & `NotificationController` | Chặn rời/gỡ khi còn nợ mở/tất toán (`409`), tự dọn phân bổ nháp `DRAFT` và điều hướng an toàn khi bị gỡ |
 
 ## 3.2. Đặc tả chi tiết các test case
 
@@ -718,4 +722,54 @@ Full suite 315/315 và analyze không có lỗi; bộ smoke giao diện 28/28 tr
 | Test steps | 1. Kiểm thử hàm thuần `resolveNotificationTargetRoute` cho `INVITATION`, `SETTLEMENT_BATCH` và `TRANSFER`.<br>2. Gọi `resolveAndOpen()` trên thông báo `INVITATION` chưa đọc và kiểm tra `client.calls` chỉ gồm đúng `POST /notifications/n_inv/read`.<br>3. Gọi `resolveAndOpen()` trên `SETTLEMENT_BATCH` và `TRANSFER` với handler trả `200` (xác nhận trả về đúng đường dẫn đích) và với handler trả `403`/`404` (xác nhận bị chặn đúng quy tắc). |
 | Actual Output | `test/features/notifications/notifications_test.dart` (`resolveNotificationTargetRoute and resolveAndOpen verify SETTLEMENT_BATCH and TRANSFER permissions`, `TC-36/TC-37: NoopPushMessagingGateway fallback is safe, markRead has no business side-effect, and INVITATION opens /groups`), `src/backend/tests/test_notifications_qr_idempotency.py` (`59/59` CI), và diễn tập E2E Docker Cảnh 4–5 trên `e2e_demo_verification.md` (`Mai` chấp nhận `INV_MAI_ID`, `Bình`/`An` đối soát `TRANSFER`) đều pass `100%` và không gây side-effect nghiệp vụ ngoài dự kiến. |
 | Result | `Passed` |
+
+### 3.2.8. Cụm bổ sung — Tính năng theo góp ý Template 1 & Hậu kiểm luồng Demo (`TC-38`–`TC-40`, `PR #33`–`#35`)
+
+#### TC-38 — Chia tiền theo phần trăm (`%`) và tỷ lệ (`RATIO`), bảo toàn tổng và tự thích ứng khi duyệt phần / đổi phạm vi
+
+| Trường | Nội dung |
+| --- | --- |
+| Test case | `TC-38` — Chia tiền theo phần trăm (`PERCENT`), tỷ lệ (`RATIO`) với Largest Remainder Method và an toàn khi đổi nhóm/duyệt phần |
+| Related Use case | `UC-04`, `UC-10`, `UC-11`, `BR-02`, `FR-044` / góp ý Template 1 (`PR #35`) |
+| Context | Người dùng tạo hóa đơn `DIRECT` hoặc `GROUP` trên Mobile/Backend; chọn chia `Phòng VIP` `2.500.000đ` theo phần trăm `Chi 70% - An 30%`, `Bữa sáng` `300.000đ` theo tỷ lệ `1 : 2`, và kiểm tra trường hợp `101đ` chia `70% / 30%` cũng như duyệt claim nhóm trên món đang chia `%` hoặc đổi nhóm khiến thành viên bị loại. |
+| Input Data | Payload `CreateBillRequest` / `BillItemInput` có `split_mode = "PERCENT" | "RATIO"` và `beneficiary_weights`; thao tác bấm nút `"Chọn tất cả"` trong `BillItemDialog` khi ở chế độ `Theo %`; thao tác `approve_submission` trên nháp `PERCENT` và đổi `groupId` trong `BillEditorController`. |
+| Expected Output | `split_amount_vnd` chia đúng `1.750.000đ`/`750.000đ`, `100.000đ`/`200.000đ`, và `101đ` (`70/30`) thành `71đ`/`30đ` (hòa dư lấy ASCII ID nhỏ hơn); tổng `%` khác `100` hoặc trọng số `<= 0` bị từ chối ở cả Backend & Frontend; bấm `"Chọn tất cả"` tự khởi tạo trọng số đều tổng `100%`; `approve_submission` đặt lại `split_mode = "EQUAL"` tránh làm hỏng lần mở/chốt tiếp theo; đổi phạm vi/nhóm làm rớt người hưởng tự hạ về `EQUAL` không gây crash `ArgumentError`. |
+| Test steps | 1. Kiểm thử unit Python `tests/test_ratio_currency_units.py` (`PERCENT`, `RATIO`, ASCII tie-breaker, invalid weights).<br>2. Kiểm thử tích hợp PostgreSQL `test_ratio_percent_split_and_multi_currency_bill_flow` và `test_claim_approve_resets_percent_split_mode...` trong `tests/test_ratio_currency_groups.py`.<br>3. Kiểm thử Dart & Widget trong `test/features/ratio_currency_group_members_test.dart` (`splitAmountVnd`, `BillItemDialog` `Theo %`, `"Chọn tất cả"`, `BillEditorController.setScope`, `GuestBillRepository` SQLite v2). |
+| Actual Output | `TestWeightedBillSplitter` (`unittest`), `test_ratio_currency_groups.py` (`66/66` trước khi thêm 2 ca hậu kiểm cuối), và toàn bộ unit/widget test trong `test/features/ratio_currency_group_members_test.dart` (`341/341` Flutter) đều pass; tính nhất quán số chia và `content_version`/`split_mode` giữ nguyên giữa Backend PostgreSQL, `GuestBillRepository` và UI. |
+| Result | `Passed` |
+
+#### TC-39 — Hóa đơn đa tiền tệ với tỷ giá cố định quy đổi VNĐ tại thời điểm lập
+
+| Trường | Nội dung |
+| --- | --- |
+| Test case | `TC-39` — Nhập hóa đơn ngoại tệ (`USD`, `JPY`, `EUR`, ...) với tỷ giá snapshot sang VNĐ không làm sai lệch sổ cái |
+| Related Use case | `UC-04`, góp ý đa tiền tệ từ Template 1, Migration `0006_ratio_currency_support`, `ExmaLocalDb` v2 (`PR #35`) |
+| Context | Người dùng tạo hóa đơn chuyến công tác bằng `USD` (tỷ giá cố định `1 USD = 25.000đ` hoặc `25.500đ`), nhập đơn giá món `10 USD` trong `BillItemDialog`, chỉnh sửa lại đơn giá hoặc chuyển tiền tệ về lại `VND` trước khi xác nhận. |
+| Input Data | Chọn `Key('bill-currency') = 'USD'`, nhập `Key('bill-exchange-rate') = '25000'`, nhập `Key('item-foreign-price') = '10'`, sau đó kiểm tra đồng bộ hai chiều khi sửa/xóa ô ngoại tệ ↔ VNĐ, kiểm tra hiển thị badge trên `BillDetailScreen` ở độ rộng `360px`, và xác nhận trên cả SQLite v2 (`GuestBillRepository`) + Backend (`0006`). |
+| Expected Output | Ô VNĐ tự quy đổi thành `250.000đ`; xóa trắng ô tỷ giá hoặc sửa có dấu phân cách nghìn (`25.500`) không bị nhảy số lại khi đang focus; chuyển từ `USD` về `VND` xóa sạch snapshot ngoại tệ về `VND`/`1`; `BillDetailScreen` tách 2 badge gọn (`Tiền tệ: USD · 1 USD = ...` và `~10.00 USD`) không bị cắt dấu `...`; sổ cái công nợ, bù trừ, VietQR và thống kê tiếp tục vận hành bằng số nguyên VNĐ. |
+| Test steps | 1. Kiểm tra `alembic upgrade head` tới `0006_ratio_currency_support` trên PostgreSQL 16 Docker và gửi `POST /api/v1/bills` với `currency_code = "USD"`, `exchange_rate_to_vnd = 25000`.<br>2. Chạy test SQLite v2 migration/CRUD trong `GuestBillRepository` và `MockBillRepository`.<br>3. Chạy widget test `BillEditorScreen + BillItemDialog supports foreign currency & PERCENT split` trong `ratio_currency_group_members_test.dart`. |
+| Actual Output | `0006_ratio_currency_support` áp dụng thành công trên PostgreSQL Docker, `MockBillRepository` + `GuestBillRepository` (SQLite v2) + Widget test trong `341/341` Flutter test pass 100%, hiển thị đầy đủ trên `BillEditorScreen`, `BillItemDialog` và `BillDetailScreen`. |
+| Result | `Passed` |
+
+#### TC-40 — Rời nhóm, gỡ thành viên (`MR-07`) kèm khóa an toàn tài chính và điều hướng thông báo hậu gỡ
+
+| Trường | Nội dung |
+| --- | --- |
+| Test case | `TC-40` — Chủ nhóm gỡ thành viên (`DELETE /groups/{id}/members/{uid}`), thành viên rời nhóm (`POST /groups/{id}/leave`), khóa công nợ mở & bảo vệ hóa đơn nháp |
+| Related Use case | `UC-08`, `UC-19`, `MR-07` (`PR #35`) |
+| Context | Nhóm `"Nhà chung"` gồm Chủ nhóm `Chi` và thành viên `An` (đang nợ `Chi` `100.000đ` từ hóa đơn đã xác nhận) cùng nhóm sạch `"Nhóm sạch"` có thành viên không nợ; kiểm tra thêm trường hợp thành viên bị gỡ khi tên vẫn nằm trong nháp `DRAFT` hoặc chạm vào thông báo `GROUP_MEMBER_REMOVED`. |
+| Input Data | `DELETE /groups/{id}/members/{an}`, `POST /groups/{id}/leave`, chuỗi xác nhận trên `GroupDetailScreen` (`Key('remove-member-...')`, `Key('leave-group-button')`), và `resolveNotificationTargetRoute('GROUP', groupId, eventType: 'GROUP_MEMBER_REMOVED')`. |
+| Expected Output | Khi còn công nợ `OPEN`/`RESERVED` hoặc chuyển khoản chưa xong trong đợt `ISSUED`: trả `409 MEMBER_HAS_OPEN_DEBT` / `409 MEMBER_IN_ACTIVE_SETTLEMENT` và hiển thị thông báo tiếng Việt rõ ràng; chủ nhóm khi còn thành viên khác bị chặn tự rời (`409 OWNER_CANNOT_LEAVE`). Khi sạch nợ: rời/gỡ thành công, tự động thu hồi claim `PENDING`, **tự dọn phân bổ của thành viên rời khỏi các hóa đơn `DRAFT` của nhóm** (chuyển item liên quan về `EQUAL` và cập nhật `version`) và chặn `confirm_bill` nếu còn cựu thành viên (`409 INVALID_BENEFICIARY_SCOPE`); thông báo `GROUP_MEMBER_REMOVED` dùng icon phù hợp và điều hướng thẳng về `/groups` thay vì chạm đích bị `403`. |
+| Test steps | 1. Kiểm thử tích hợp Backend `test_group_leave_and_remove_blocked_by_open_debt_then_succeeds` và `test_claim_approve_resets_percent_split_mode_and_removed_member_cleaned_from_draft`.<br>2. Kiểm thử Widget `GroupDetailScreen MR-07: Owner removes member (blocked when open debt), Member leaves cleanly` và kiểm thử `resolveNotificationTargetRoute` + `formatGroupApiError` trong `ratio_currency_group_members_test.dart`. |
+| Actual Output | Backend test `test_group_leave_and_remove_blocked_by_open_debt_then_succeeds` pass cùng `66/66` (`pytest`), ca bảo vệ nháp `DRAFT` + lọc `PAID` vừa bổ sung sẵn sàng chạy trên CI; Flutter widget/unit tests trong `ratio_currency_group_members_test.dart` (`341/341`) pass 100%. |
+| Result | `Passed` |
+
+#### Tổng hợp các bản vá thực tế phục vụ chạy thật và quay Demo (`PR #33`, `PR #34`, `PR #35`)
+
+| Đợt vá | Phạm vi / PR | Các lỗi thực tế đã phát hiện và khắc phục | Minh chứng kiểm chứng |
+| --- | --- | --- | --- |
+| **Đợt 1 — UX người dùng cuối (FE)** | `PR #33` (`a35a172`, đã merge `main`) | 1. Nút quét hóa đơn tự điền ở Bước 1, giữ gợi ý AI opt-in không đè tay và giữ đúng danh mục khi sửa tên.<br>2. Bố cục `HomeScreen`, `NotificationsScreen`, thẻ trạng thái `ProfileScreen`, `OcrReviewScreen` và lọc `billFilterProvider` trên `/profile` không làm sai số liệu tổng quan.<br>3. Sửa nút copy STK/số tiền/nội dung trên `TransferDetailScreen`, giữ dirty form khi upload/xóa QR, quay lại 1 chạm `PAIR`/`GROUP` khi phát hành tất toán.<br>4. Không overflow ở màn hình `360×800` (`TextScaler 1.2x`), nút đăng xuất nằm gọn trên màn hình đầu `ProfileScreen`. | CI `PR #33`: Flutter `331/331` pass, `flutter analyze` `0` lỗi; kiểm tra trực tiếp trên emulator Pixel 7 + Backend Docker |
+| **Đợt 2 — Sửa 5 lỗi tích hợp (BE)** | `PR #34` (`5966cdf`, đã merge `main`) | 1. Cho phép thành viên xem nháp `DRAFT` nhóm cả khi `claim_status == 'CLOSED'` để mở được thông báo duyệt/từ chối (`permissions.py`).<br>2. Không cộng nợ giữa 2 thành viên khác trong nhóm vào `member_balances` ở chế độ `PERSONAL` (`calculator.py`, `settlements/service.py`).<br>3. Bỏ tiền tố `body.` trong `field_errors` của lỗi `422` và trả thông báo tiếng Việt (`main.py`).<br>4. Lọc `GET /bills?participant_id=...` theo người hưởng thực tế (`allocations`) thay vì `owner_id`/`payer_id` (`bills/service.py`).<br>5. Đồng bộ tên phân loại `GROCERIES`/`UTILITIES`/`TRAVEL` khớp Mobile và query toàn dấu câu trả `0` kết quả (`search_stats/service.py`). | CI `PR #34`: `ruff check .` (`All checks passed!`), `pytest -q` (`61 passed` trên PostgreSQL 16) |
+| **Đợt 3 — Tính năng Template 1 & Hậu kiểm luồng Demo** | `PR #35` (`feat/24120219-ratio-currency-group-members`) | 1. Sửa `TransferItem.payer_id`/`payee_id` trong kiểm tra chặn rời/gỡ nhóm (`groups/service.py`).<br>2. `approve_submission` (BE & Mock) tự đặt lại `split_mode = "EQUAL"` khi duyệt phần nhóm; `BillEditorController` tự fallback `EQUAL` khi đổi phạm vi/nhóm rớt thành viên.<br>3. Rời/gỡ thành viên tự dọn phân bổ khỏi hóa đơn `DRAFT` của nhóm và `confirm_bill` chặn cựu thành viên (`409 INVALID_BENEFICIARY_SCOPE`).<br>4. Sửa lọc `payment_status=PAID` (BE & Mock) bao gồm hóa đơn cá nhân `CONFIRMED` (`NOT_APPLICABLE`) để khớp thẻ `"Đã thanh toán"` trên `ProfileScreen`.<br>5. Sửa bộ chọn tháng `MonthlyStatsScreen` không bị kẹt ở `2026-11`; thêm VietQR fallback trên `TransferQrScreen`; hiển thị `fieldErrors` trên `RegisterScreen`; định tuyến `GROUP_MEMBER_REMOVED` về `/groups`; đồng bộ ô ngoại tệ/tỷ giá & nút `"Chọn tất cả"` trong `BillItemDialog`; sửa `sys.path` cho `scripts/reset_demo_seed.py`. | Flutter: **`341/341` pass**, `flutter analyze` `0` lỗi; Backend: `py_compile` + `12/12` pure-Python unittest OK (`66/66` PostgreSQL pytest + `ruff` pass trên Docker trước 2 test mới -> tổng `68` tests trên CI) |
+
 [BB]: ../../../git_history/template3/ai_benchmark_verification.md

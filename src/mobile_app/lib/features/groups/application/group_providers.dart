@@ -288,7 +288,8 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
     );
   }
 
-  // Prioritize DRAFT bills currently collecting claims, then any other GROUP bills.
+  // Prioritize DRAFT bills currently collecting claims, then other DRAFT GROUP bills,
+  // capped to avoid unbounded sequential network fan-out.
   final candidates = [
     ...listEnv.data.where(
       (b) =>
@@ -296,10 +297,11 @@ final memberClaimRequestContextProvider = FutureProvider.autoDispose
           b.claimStatus == BillClaimStatus.collecting,
     ),
     ...listEnv.data.where(
-      (b) => !(b.status == BillStatus.draft &&
-          b.claimStatus == BillClaimStatus.collecting),
+      (b) =>
+          b.status == BillStatus.draft &&
+          b.claimStatus != BillClaimStatus.collecting,
     ),
-  ];
+  ].take(20);
 
   Object? transientError;
   for (final candidate in candidates) {

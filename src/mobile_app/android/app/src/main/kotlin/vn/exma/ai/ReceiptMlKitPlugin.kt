@@ -17,6 +17,8 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
@@ -55,7 +57,10 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val current = session ?: return
+        val current = session ?: run {
+            result.error("engine_unavailable", "Receipt plugin is not attached", null)
+            return
+        }
         if (call.method == "discardImages") {
             val paths = call.argument<List<String>>("paths").orEmpty()
             runOnWorker(current, result) {
@@ -139,7 +144,11 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         try {
             val bitmap = decodeUprightReceipt(file)
             try {
-                val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
+                val text = Tasks.await(
+                    recognizer.process(InputImage.fromBitmap(bitmap, 0)),
+                    25L,
+                    TimeUnit.SECONDS,
+                )
                 if (current.active) result.success(mapOf(
                     "text" to text.text,
                     "lines" to text.textBlocks.flatMap { block -> block.lines.map { it.text } },
@@ -160,6 +169,10 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         },
                     ),
                 ))
+            } catch (_: TimeoutException) {
+                if (current.active) {
+                    result.error("engine_unavailable", "OCR timed out", null)
+                }
             } catch (failure: ExecutionException) {
                 val error = failure.cause as? MlKitException
                 val code = when (error?.errorCode) {

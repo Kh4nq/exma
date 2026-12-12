@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
-from app.core.permissions import can_view_bill
+from app.core.permissions import can_view_bill, visible_bills_clause
 from app.core.time_utils import to_utc_iso, utc_now
 from app.features.bills.schemas import (
     BillDetailOut,
@@ -250,6 +250,7 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
                     beneficiary_id=al.beneficiary_id,
                     display_name=u.display_name if u else al.beneficiary_id,
                     share_amount_vnd=al.share_amount_vnd,
+                    split_weight=al.split_weight,
                 )
             )
         item_dtos.append(
@@ -261,6 +262,7 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
                 quantity=_format_quantity(it.quantity),
                 line_total_vnd=it.line_total_vnd,
                 category_code=it.category_code,
+                split_mode=it.split_mode,
                 allocations=share_dtos,
             )
         )
@@ -307,6 +309,8 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
         merchant_name=bill.merchant_name,
         purchase_date=bill.purchase_date.isoformat(),
         total_amount_vnd=bill.total_amount_vnd,
+        currency_code=bill.currency_code,
+        exchange_rate_to_vnd=bill.exchange_rate_to_vnd,
         status=bill.status,
         claim_status=bill.claim_status,
         payment_status=payment_status,
@@ -366,6 +370,7 @@ def _save_items_and_allocations(
     db: Session,
     *,
     bill_id: str,
+    scope: str,
     items_input: list,
     resolved_beneficiaries: list[list[str]],
 ) -> int:
@@ -382,6 +387,13 @@ def _save_items_and_allocations(
                 message="Tổng tiền hóa đơn vượt quá giới hạn int64.",
             )
 
+        effective_mode = "EQUAL" if scope == "PERSONAL" else item_in.split_mode
+        norm_weights = (
+            {normalize_beneficiary_id(k): v for k, v in item_in.beneficiary_weights.items()}
+            if effective_mode != "EQUAL"
+            else {}
+        )
+
         item_id = uuid7_str()
         db.add(
             BillItem(
@@ -395,11 +407,17 @@ def _save_items_and_allocations(
                 quantity=qty_dec,
                 line_total_vnd=line_total,
                 category_code=item_in.category_code,
+                split_mode=effective_mode,
             )
         )
         db.flush()
 
-        shares = split_amount_vnd(line_total, bids)
+        shares = split_amount_vnd(
+            line_total,
+            bids,
+            split_mode=effective_mode,
+            beneficiary_weights=norm_weights,
+        )
         for bid, share_vnd in shares.items():
             db.add(
                 ItemAllocation(
@@ -407,6 +425,7 @@ def _save_items_and_allocations(
                     bill_item_id=item_id,
                     beneficiary_id=bid,
                     share_amount_vnd=share_vnd,
+                    split_weight=norm_weights.get(bid) if effective_mode != "EQUAL" else None,
                 )
             )
     return total_bill_vnd
@@ -443,7 +462,10 @@ def list_bills(
     if view.upper() == "TRASH":
         stmt = stmt.where(Bill.status == "TRASHED", Bill.owner_id == current_user_id)
     else:
-        stmt = stmt.where(Bill.status != "TRASHED")
+        stmt = stmt.where(
+            Bill.status != "TRASHED",
+            visible_bills_clause(current_user_id),
+        )
 
     if from_date is not None:
         stmt = stmt.where(Bill.purchase_date >= from_date)
@@ -469,8 +491,16 @@ def list_bills(
             }
             if participant_id not in beneficiary_ids:
                 continue
-        if payment_status and detail["payment_status"] != payment_status.upper():
-            continue
+        if payment_status:
+            target_ps = payment_status.upper()
+            if target_ps == "PAID":
+                if not (
+                    detail["status"] == "CONFIRMED"
+                    and detail["payment_status"] in ("PAID", "NOT_APPLICABLE")
+                ):
+                    continue
+            elif detail["payment_status"] != target_ps:
+                continue
         results.append(detail)
 
     return results[offset : offset + limit]
@@ -514,6 +544,8 @@ def create_draft(
         merchant_name=body.merchant_name,
         purchase_date=body.purchase_date,
         total_amount_vnd=0,
+        currency_code=body.currency_code,
+        exchange_rate_to_vnd=body.exchange_rate_to_vnd,
         status="DRAFT",
         claim_status="NONE",
         version=1,
@@ -527,6 +559,7 @@ def create_draft(
     total_vnd = _save_items_and_allocations(
         db,
         bill_id=bill_id,
+        scope=body.scope,
         items_input=body.items,
         resolved_beneficiaries=resolved_bids,
     )
@@ -646,6 +679,7 @@ def update_draft(
         total_vnd = _save_items_and_allocations(
             db,
             bill_id=bill.id,
+            scope=body.scope,
             items_input=body.items,
             resolved_beneficiaries=resolved_bids,
         )
@@ -665,9 +699,21 @@ def update_draft(
         ):
             _, _, line_total = parsed_incoming[idx]
             total_vnd += line_total
+            effective_mode = "EQUAL" if body.scope == "PERSONAL" else item_in.split_mode
+            norm_weights = (
+                {normalize_beneficiary_id(k): v for k, v in item_in.beneficiary_weights.items()}
+                if effective_mode != "EQUAL"
+                else {}
+            )
             existing_it.category_code = item_in.category_code
             existing_it.normalized_name = normalize_text(item_in.name)
-            shares = split_amount_vnd(line_total, bids)
+            existing_it.split_mode = effective_mode
+            shares = split_amount_vnd(
+                line_total,
+                bids,
+                split_mode=effective_mode,
+                beneficiary_weights=norm_weights,
+            )
             for bid, share_vnd in shares.items():
                 db.add(
                     ItemAllocation(
@@ -675,6 +721,7 @@ def update_draft(
                         bill_item_id=existing_it.id,
                         beneficiary_id=bid,
                         share_amount_vnd=share_vnd,
+                        split_weight=norm_weights.get(bid) if effective_mode != "EQUAL" else None,
                     )
                 )
 
@@ -683,6 +730,8 @@ def update_draft(
     bill.title = body.title
     bill.merchant_name = body.merchant_name
     bill.purchase_date = body.purchase_date
+    bill.currency_code = body.currency_code
+    bill.exchange_rate_to_vnd = body.exchange_rate_to_vnd
     bill.total_amount_vnd = total_vnd
     bill.version += 1
     bill.updated_at = now
@@ -777,6 +826,23 @@ def confirm_bill(
                 code="INVALID_BENEFICIARY_SCOPE",
                 message="Hóa đơn cá nhân chỉ được có chính chủ hóa đơn làm người hưởng.",
             )
+
+    if bill.scope == "GROUP" and bill.group_id:
+        active_member_ids = set(
+            db.scalars(
+                select(GroupMember.user_id).where(
+                    GroupMember.group_id == bill.group_id
+                )
+            ).all()
+        )
+        for it in items:
+            for al in allocs_by_item.get(it.id, []):
+                if al.beneficiary_id not in active_member_ids:
+                    raise AppError(
+                        status_code=409,
+                        code="INVALID_BENEFICIARY_SCOPE",
+                        message="Có người hưởng không còn là thành viên của nhóm. Vui lòng cập nhật lại hóa đơn.",
+                    )
 
     debtor_totals: dict[str, int] = defaultdict(int)
     for it in items:
