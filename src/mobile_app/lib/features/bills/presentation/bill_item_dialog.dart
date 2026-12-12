@@ -262,6 +262,18 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
     return false;
   }
 
+  int? get _mathLineTotal {
+    try {
+      if (name.text.trim().isEmpty || unit.text.trim().isEmpty) return null;
+      final parsedPrice = _parsedUnitPrice;
+      if (parsedPrice == null || parsedPrice < 0) return null;
+      final q = ExactQuantity.parse(normalizeDecimalInput(quantity.text));
+      return q.lineTotalVnd(parsedPrice);
+    } catch (_) {
+      return null;
+    }
+  }
+
   List<String> get _effectiveIds {
     final allowedSet =
         widget.editor.allowedParticipants.map((p) => p.id).toSet();
@@ -502,12 +514,16 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                           'Tỷ giá: 1 ${widget.editor.currencyCode} = ${formatVnd(widget.editor.exchangeRateToVnd)}',
                     ),
                     onChanged: (v) {
-                      final parsedForeign = parseForeignDecimal(v);
-                      if (parsedForeign != null && parsedForeign >= 0) {
-                        final vnd =
-                            (parsedForeign * widget.editor.exchangeRateToVnd)
-                                .round();
-                        price.text = vnd.toString();
+                      if (v.trim().isEmpty) {
+                        price.clear();
+                      } else {
+                        final parsedForeign = parseForeignDecimal(v);
+                        if (parsedForeign != null && parsedForeign >= 0) {
+                          final vnd =
+                              (parsedForeign * widget.editor.exchangeRateToVnd)
+                                  .round();
+                          price.text = vnd.toString();
+                        }
                       }
                       setState(() {
                         _submitError = null;
@@ -526,9 +542,23 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                         ? 'Hiển thị: ${formatVnd(parsedPrice)}'
                         : null,
                   ),
-                  onChanged: (_) => setState(() {
-                    _submitError = null;
-                  }),
+                  onChanged: (v) {
+                    if (widget.editor.currencyCode != 'VND' &&
+                        widget.editor.exchangeRateToVnd > 0) {
+                      final p = parseVndInput(v);
+                      if (p == null || v.trim().isEmpty) {
+                        foreignPrice.clear();
+                      } else {
+                        foreignPrice.text =
+                            (p / widget.editor.exchangeRateToVnd)
+                                .toStringAsFixed(2)
+                                .replaceFirst(RegExp(r'\.?0+$'), '');
+                      }
+                    }
+                    setState(() {
+                      _submitError = null;
+                    });
+                  },
                 ),
               ),
               Row(
@@ -603,7 +633,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   }),
                 ),
               ),
-              if (item == null && (attempted || _hasInvalidMathInput))
+              if (_mathLineTotal == null && (attempted || _hasInvalidMathInput))
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: Text(
@@ -611,9 +641,9 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                     style: TextStyle(color: ExmaColors.dangerInk),
                   ),
                 ),
-              if (item != null)
+              if (_mathLineTotal != null)
                 ExmaCalloutCard(
-                  child: amountRow('Thành tiền', item.lineTotalVnd),
+                  child: amountRow('Thành tiền', _mathLineTotal!),
                 ),
               const Divider(height: 10),
               Row(
@@ -631,6 +661,9 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                         ids = allSelected
                             ? []
                             : allowed.map((p) => p.id).toList();
+                        if (splitMode != 'EQUAL') {
+                          _seedWeightsForMode(splitMode, ids);
+                        }
                       }),
                       child: Text(allSelected ? 'Bỏ chọn' : 'Chọn tất cả'),
                     ),
@@ -742,6 +775,10 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   onAdded: (p) => setState(() {
                     if (!ids.contains(p.id)) {
                       ids = [...ids, p.id];
+                      if (splitMode != 'EQUAL' &&
+                          (weights[p.id] ?? 0) <= 0) {
+                        _syncWeightCtrl(p.id, 1);
+                      }
                     }
                   }),
                 ),
@@ -772,12 +809,15 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                 Text(suggestion!.reasonText),
                 TextButton(
                   onPressed: () {
-                    setState(
-                      () => ids = suggestion!.beneficiaryIds
+                    setState(() {
+                      ids = suggestion!.beneficiaryIds
                           .where(allowedSet.contains)
                           .toSet()
-                          .toList(),
-                    );
+                          .toList();
+                      if (splitMode != 'EQUAL') {
+                        _seedWeightsForMode(splitMode, ids);
+                      }
+                    });
                   },
                   child: const Text('Dùng gợi ý'),
                 ),

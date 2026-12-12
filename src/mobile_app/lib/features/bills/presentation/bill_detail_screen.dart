@@ -599,12 +599,18 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                                   b.scope == BillScopeType.group &&
                                   b.claimStatus != BillClaimStatus.none)
                                 ExmaPillBadge(claimStatusLabel(b.claimStatus)),
-                              if (b.currencyCode != 'VND')
+                              if (b.currencyCode != 'VND') ...[
                                 ExmaPillBadge(
-                                  'Tiền tệ: ${b.currencyCode} (1 ${b.currencyCode} = ${formatVnd(b.exchangeRateToVnd)}) • ~${formatForeignApprox(b.totalAmountVnd, b.currencyCode, b.exchangeRateToVnd)}',
+                                  'Tiền tệ: ${b.currencyCode} · 1 ${b.currencyCode} = ${formatVnd(b.exchangeRateToVnd)}',
                                   backgroundColor: ExmaColors.pastel,
                                   textColor: ExmaColors.pastelInk,
                                 ),
+                                ExmaPillBadge(
+                                  '~${formatForeignApprox(b.totalAmountVnd, b.currencyCode, b.exchangeRateToVnd)}',
+                                  backgroundColor: ExmaColors.mintReceiveBg,
+                                  textColor: ExmaColors.olive,
+                                ),
+                              ],
                             ],
                           ),
                         ],

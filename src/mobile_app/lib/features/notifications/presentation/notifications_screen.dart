@@ -61,6 +61,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         evt.contains('TRANSFER')) {
       return Icons.swap_horiz_rounded;
     }
+    if (evt == 'GROUP_MEMBER_REMOVED') {
+      return Icons.person_remove_outlined;
+    }
+    if (evt == 'GROUP_MEMBER_LEFT') {
+      return Icons.logout_rounded;
+    }
     if (res == 'INVITATION' || res == 'GROUP' || evt.contains('GROUP')) {
       return Icons.group_add_outlined;
     }

@@ -303,6 +303,70 @@ def _supersede_member_pending_claims(
         sub.status = "SUPERSEDED"
 
 
+def _cleanup_member_from_draft_bills(
+    db: Session,
+    *,
+    group_id: str,
+    target_user_id: str,
+) -> None:
+    """Remove departing member from DRAFT group bill allocations so owners can still edit/confirm."""
+    draft_bills = list(
+        db.scalars(
+            select(Bill)
+            .where(
+                Bill.group_id == group_id,
+                Bill.status == "DRAFT",
+            )
+            .with_for_update()
+        ).all()
+    )
+    if not draft_bills:
+        return
+    now = utc_now()
+    for bill in draft_bills:
+        items = list(
+            db.scalars(
+                select(BillItem)
+                .where(BillItem.bill_id == bill.id)
+                .order_by(BillItem.sort_order.asc(), BillItem.id.asc())
+            ).all()
+        )
+        bill_changed = False
+        for item in items:
+            existing_bids = list(
+                db.scalars(
+                    select(ItemAllocation.beneficiary_id).where(
+                        ItemAllocation.bill_item_id == item.id
+                    )
+                ).all()
+            )
+            if target_user_id not in existing_bids:
+                continue
+            bill_changed = True
+            remaining_bids = [b for b in existing_bids if b != target_user_id]
+            db.execute(
+                delete(ItemAllocation).where(ItemAllocation.bill_item_id == item.id)
+            )
+            db.flush()
+            item.split_mode = "EQUAL"
+            if remaining_bids:
+                shares = split_amount_vnd(item.line_total_vnd, remaining_bids)
+                for bid, share_vnd in shares.items():
+                    db.add(
+                        ItemAllocation(
+                            id=uuid7_str(),
+                            bill_item_id=item.id,
+                            beneficiary_id=bid,
+                            share_amount_vnd=share_vnd,
+                        )
+                    )
+        if bill_changed:
+            bill.version += 1
+            bill.content_version += 1
+            bill.updated_at = now
+            db.flush()
+
+
 def leave_group(
     db: Session,
     *,
@@ -347,6 +411,11 @@ def leave_group(
         target_user_id=current_user_id,
     )
     _supersede_member_pending_claims(
+        db,
+        group_id=group_id,
+        target_user_id=current_user_id,
+    )
+    _cleanup_member_from_draft_bills(
         db,
         group_id=group_id,
         target_user_id=current_user_id,
@@ -418,6 +487,11 @@ def remove_member(
         target_user_id=member_user_id,
     )
     _supersede_member_pending_claims(
+        db,
+        group_id=group_id,
+        target_user_id=member_user_id,
+    )
+    _cleanup_member_from_draft_bills(
         db,
         group_id=group_id,
         target_user_id=member_user_id,
@@ -1143,6 +1217,7 @@ def approve_submission(
 
         db.execute(delete(ItemAllocation).where(ItemAllocation.bill_item_id == item.id))
         db.flush()
+        item.split_mode = "EQUAL"
         if updated_bids:
             shares = split_amount_vnd(item.line_total_vnd, updated_bids)
             for bid, share_vnd in shares.items():

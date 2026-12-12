@@ -268,6 +268,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(groupsListProvider);
       ref.invalidate(billListProvider);
+      ref.invalidate(unfilteredBillListProvider);
       ref.invalidate(debtsSummaryProvider);
       ref.invalidate(myPersonalDebtsProvider);
       setState(() {
@@ -341,6 +342,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       ref.invalidate(groupsListProvider);
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(billListProvider);
+      ref.invalidate(unfilteredBillListProvider);
       ref.invalidate(debtsSummaryProvider);
       ref.invalidate(myPersonalDebtsProvider);
       if (context.canPop()) {

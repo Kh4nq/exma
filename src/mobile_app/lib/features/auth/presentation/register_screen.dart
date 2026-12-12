@@ -202,6 +202,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 decoration: exmaEmbeddedDecoration(
                                   labelText: 'Tên hiển thị',
                                   hintText: 'Minh',
+                                  errorText:
+                                      authState.fieldErrors['display_name'],
                                 ),
                               ),
                             ),
@@ -214,6 +216,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 decoration: exmaEmbeddedDecoration(
                                   labelText: 'Email',
                                   hintText: 'ban@example.com',
+                                  errorText: authState.fieldErrors['email'],
                                 ),
                               ),
                             ),
@@ -226,6 +229,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 decoration: exmaEmbeddedDecoration(
                                   labelText: 'Mật khẩu (tối thiểu 8 ký tự)',
                                   hintText: '••••••••',
+                                  errorText: authState.fieldErrors['password'],
                                   suffixIcon: IconButton(
                                     icon: Icon(
                                       _obscurePassword

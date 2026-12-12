@@ -6,6 +6,7 @@ import 'package:exma_mobile/app/bills_app.dart';
 import 'package:exma_mobile/app/router.dart';
 import 'package:exma_mobile/core/domain/bill_splitter.dart';
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
@@ -15,6 +16,7 @@ import 'package:exma_mobile/features/groups/application/group_providers.dart';
 import 'package:exma_mobile/features/groups/data/mock_group_repository.dart';
 import 'package:exma_mobile/features/groups/domain/group_repository.dart';
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
 import 'package:exma_mobile/shared/currency_format.dart';
 
 const _testParticipants = [
@@ -338,5 +340,160 @@ void main() {
     await _tapVisible(t, find.byKey(const Key('leave-group-button')));
     await _tapVisible(t, find.byKey(const Key('confirm-leave-group')));
     expect(find.text('Nhóm của bạn'), findsOneWidget);
+  });
+
+  test('BillEditorController falls back safely to EQUAL when scope/group change drops a PERCENT beneficiary', () {
+    final repo = MockBillRepository(ownerId: BillFixtures.an);
+    const g1 = BillGroup(
+      'g1',
+      'Nhóm 1',
+      [
+        BillParticipant(BillFixtures.an, 'An'),
+        BillParticipant(BillFixtures.binh, 'Bình'),
+      ],
+    );
+    const g2 = BillGroup(
+      'g2',
+      'Nhóm 2',
+      [BillParticipant(BillFixtures.an, 'An')],
+    );
+    final c = BillEditorController(
+      repo,
+      const SessionState(
+        mode: AppMode.authenticated,
+        userId: BillFixtures.an,
+        displayName: 'An',
+      ),
+      _testParticipants,
+      const [g1, g2],
+    );
+    c.setScope('GROUP', group: 'g1');
+    c.putItem(
+      BillItemInput(
+        name: 'Lẩu',
+        unit: 'nồi',
+        unitPriceVnd: 200000,
+        quantity: ExactQuantity.parse('1'),
+        beneficiaryIds: const [BillFixtures.an, BillFixtures.binh],
+        splitMode: 'PERCENT',
+        beneficiaryWeights: const {BillFixtures.an: 60, BillFixtures.binh: 40},
+      ),
+    );
+    expect(c.items.single.splitMode, 'PERCENT');
+
+    // Switching to g2 drops Bình -> should NOT throw ArgumentError and should reset to EQUAL
+    c.setScope('GROUP', group: 'g2');
+    expect(c.items.single.splitMode, 'EQUAL');
+    expect(c.items.single.beneficiaryIds, [BillFixtures.an]);
+    expect(c.items.single.beneficiaryWeights, isEmpty);
+  });
+
+  testWidgets('BillItemDialog "Chọn tất cả" in PERCENT mode seeds weights summing to 100 and enables Save', (t) async {
+    final billRepo = MockBillRepository(ownerId: BillFixtures.an);
+    await _pumpTestApp(t, billRepo: billRepo, location: '/bills/new');
+
+    await t.enterText(find.byKey(const Key('bill-title')), 'Test Select All Percent');
+    await _tapVisible(t, find.text(scopeLabel('DIRECT')));
+    await _tapVisible(t, find.byKey(const Key('next-step')));
+    await _tapVisible(t, find.byKey(const Key('add-item')));
+
+    await t.enterText(find.byKey(const Key('item-name')), 'Pizza');
+    await t.enterText(find.byKey(const Key('item-price')), '300000');
+    await t.pumpAndSettle();
+
+    await _tapVisible(t, find.byKey(const Key('split-mode-PERCENT')));
+    await _tapVisible(t, find.byKey(const Key('item-select-all-beneficiaries')));
+    await _tapVisible(t, find.byKey(const Key('save-item')));
+
+    expect(find.textContaining('Kiểu chia: Theo phần trăm (%)'), findsOneWidget);
+  });
+
+  test('Notification GROUP_MEMBER_REMOVED routes to /groups without verification endpoint; MR-07 errors map in Vietnamese', () {
+    final removedRoute = resolveNotificationTargetRoute(
+      'GROUP',
+      BillFixtures.groupId,
+      eventType: 'GROUP_MEMBER_REMOVED',
+    );
+    expect(removedRoute, isNotNull);
+    expect(removedRoute!.path, '/groups');
+    expect(removedRoute.verificationEndpoint, isNull);
+
+    final debtMsg = formatGroupApiError(
+      const ApiError(
+        statusCode: 409,
+        code: 'MEMBER_HAS_OPEN_DEBT',
+        message: 'Raw fallback',
+      ),
+    );
+    expect(debtMsg, contains('công nợ'));
+    final ownerMsg = formatGroupApiError(
+      const ApiError(
+        statusCode: 409,
+        code: 'OWNER_CANNOT_LEAVE',
+        message: '',
+      ),
+    );
+    expect(ownerMsg, contains('Chủ nhóm'));
+  });
+
+  test('MockBillRepository PAID filter includes confirmed NOT_APPLICABLE and excludes DRAFT; currency resets to VND', () async {
+    final repo = MockBillRepository(ownerId: BillFixtures.an);
+    final personalDraft = await repo.createDraft(
+      CreateBillInput(
+        title: 'Cafe cá nhân',
+        purchaseDate: '2026-11-22',
+        scope: 'PERSONAL',
+        currencyCode: 'USD',
+        exchangeRateToVnd: 25000,
+        items: [
+          BillItemInput(
+            name: 'Latte',
+            unit: 'ly',
+            unitPriceVnd: 50000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [BillFixtures.an],
+          ),
+        ],
+      ),
+      idempotencyKey: 'paid_filter_draft',
+    );
+
+    // Switch back from USD to VND
+    final updatedVnd = await repo.updateDraft(
+      personalDraft.id,
+      UpdateBillInput(
+        expectedVersion: personalDraft.version,
+        title: personalDraft.title,
+        purchaseDate: personalDraft.purchaseDate,
+        scope: 'PERSONAL',
+        currencyCode: 'VND',
+        exchangeRateToVnd: 1,
+        items: [
+          BillItemInput(
+            name: 'Latte',
+            unit: 'ly',
+            unitPriceVnd: 50000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [BillFixtures.an],
+          ),
+        ],
+      ),
+      idempotencyKey: 'reset_vnd_1',
+    );
+    expect(updatedVnd.currencyCode, 'VND');
+    expect(updatedVnd.exchangeRateToVnd, 1);
+
+    // Before confirm, NOT in PAID list
+    final beforePaid = await repo.listBills(const BillFilter(paymentStatus: 'PAID'));
+    expect(beforePaid.data.any((b) => b.id == updatedVnd.id), isFalse);
+
+    // After confirm, included in PAID list
+    await repo.confirmBill(
+      updatedVnd.id,
+      expectedVersion: updatedVnd.version,
+      idempotencyKey: 'confirm_paid_personal',
+    );
+    final afterPaid = await repo.listBills(const BillFilter(paymentStatus: 'PAID'));
+    expect(afterPaid.data.any((b) => b.id == updatedVnd.id), isTrue);
   });
 }

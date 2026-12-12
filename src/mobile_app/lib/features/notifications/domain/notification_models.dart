@@ -98,8 +98,13 @@ class NotificationTargetRoute {
 /// an optional pre-navigation permission/state check endpoint (FR-041).
 NotificationTargetRoute? resolveNotificationTargetRoute(
   String resourceType,
-  String resourceId,
-) {
+  String resourceId, {
+  String? eventType,
+}) {
+  if (eventType != null &&
+      eventType.trim().toUpperCase() == 'GROUP_MEMBER_REMOVED') {
+    return const NotificationTargetRoute(path: '/groups');
+  }
   if (resourceId.trim().isEmpty) return null;
   switch (resourceType.toUpperCase()) {
     case 'BILL':

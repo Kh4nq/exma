@@ -460,6 +460,7 @@ class MockGroupRepository implements GroupRepository {
         }
         updatedItems.add({
           ...item.toJson(),
+          'split_mode': 'EQUAL',
           'allocations': [
             for (final e in shares.entries)
               {

@@ -203,6 +203,7 @@ class MockBillRepository implements BillRepository {
             );
       updatedItems.add({
         ...item.toJson(),
+        'split_mode': 'EQUAL',
         'allocations': [
           for (final entry in shares.entries)
             {
@@ -397,7 +398,13 @@ class MockBillRepository implements BillRepository {
               (query.scope == null || b.scope.jsonValue == query.scope) &&
               (query.groupId == null || b.groupId == query.groupId) &&
               (query.paymentStatus == null ||
-                  b.paymentStatus.jsonValue == query.paymentStatus) &&
+                  (query.paymentStatus!.toUpperCase() == 'PAID'
+                      ? b.status == BillStatus.confirmed &&
+                          (b.paymentStatus == BillPaymentStatus.paid ||
+                              b.paymentStatus ==
+                                  BillPaymentStatus.notApplicable)
+                      : b.paymentStatus.jsonValue ==
+                          query.paymentStatus!.toUpperCase())) &&
               (query.fromDate == null ||
                   b.purchaseDate.compareTo(query.fromDate!) >= 0) &&
               (query.toDate == null ||
@@ -582,6 +589,9 @@ class MockBillRepository implements BillRepository {
         : null;
     j.addAll({
       ...input.toJson(),
+      'currency_code': input.currencyCode,
+      'exchange_rate_to_vnd':
+          input.currencyCode == 'VND' ? 1 : input.exchangeRateToVnd,
       'id': id,
       'owner_id': ownerId,
       'payer_id': ownerId,

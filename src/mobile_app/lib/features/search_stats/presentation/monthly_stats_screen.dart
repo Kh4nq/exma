@@ -42,24 +42,32 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
   }
 
   List<String> _selectableMonths(String currentMonth) {
-    final parts = currentMonth.split('-');
-    final y = int.tryParse(parts.firstOrNull ?? '') ?? 2026;
-    final m = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 11;
     final now = DateTime.now();
     final minMonth = DateTime(2000, 1, 1);
     final maxMonth = DateTime(now.year, now.month, 1);
-    final out = <String>[];
-    for (var delta = -5; delta <= 1; delta++) {
-      final dt = DateTime(y, m + delta, 1);
-      if (dt.isBefore(minMonth) || dt.isAfter(maxMonth)) continue;
-      out.add(
-        '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}',
-      );
+    final seen = <String>{};
+
+    void addWindowAround(int year, int month, {bool clampToNow = true}) {
+      for (var delta = -5; delta <= 0; delta++) {
+        final dt = DateTime(year, month + delta, 1);
+        if (dt.isBefore(minMonth)) continue;
+        if (clampToNow && dt.isAfter(maxMonth)) continue;
+        seen.add(
+          '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}',
+        );
+      }
     }
-    if (out.isEmpty) {
-      out.add(currentMonth);
+
+    addWindowAround(now.year, now.month, clampToNow: true);
+    final parts = currentMonth.split('-');
+    final y = int.tryParse(parts.firstOrNull ?? '');
+    final m = int.tryParse(parts.length > 1 ? parts[1] : '');
+    if (y != null && m != null) {
+      addWindowAround(y, m, clampToNow: false);
+      seen.add(currentMonth);
     }
-    return out.reversed.toList();
+    final sorted = seen.toList()..sort((a, b) => b.compareTo(a));
+    return sorted;
   }
 
   Future<void> _pickMonth(BuildContext context, String current) async {

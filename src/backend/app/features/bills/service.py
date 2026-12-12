@@ -488,8 +488,16 @@ def list_bills(
             }
             if participant_id not in beneficiary_ids:
                 continue
-        if payment_status and detail["payment_status"] != payment_status.upper():
-            continue
+        if payment_status:
+            target_ps = payment_status.upper()
+            if target_ps == "PAID":
+                if not (
+                    detail["status"] == "CONFIRMED"
+                    and detail["payment_status"] in ("PAID", "NOT_APPLICABLE")
+                ):
+                    continue
+            elif detail["payment_status"] != target_ps:
+                continue
         results.append(detail)
 
     return results[offset : offset + limit]
@@ -815,6 +823,23 @@ def confirm_bill(
                 code="INVALID_BENEFICIARY_SCOPE",
                 message="Hóa đơn cá nhân chỉ được có chính chủ hóa đơn làm người hưởng.",
             )
+
+    if bill.scope == "GROUP" and bill.group_id:
+        active_member_ids = set(
+            db.scalars(
+                select(GroupMember.user_id).where(
+                    GroupMember.group_id == bill.group_id
+                )
+            ).all()
+        )
+        for it in items:
+            for al in allocs_by_item.get(it.id, []):
+                if al.beneficiary_id not in active_member_ids:
+                    raise AppError(
+                        status_code=409,
+                        code="INVALID_BENEFICIARY_SCOPE",
+                        message="Có người hưởng không còn là thành viên của nhóm. Vui lòng cập nhật lại hóa đơn.",
+                    )
 
     debtor_totals: dict[str, int] = defaultdict(int)
     for it in items:

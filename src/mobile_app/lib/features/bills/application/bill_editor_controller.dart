@@ -349,14 +349,22 @@ class BillEditorController extends ChangeNotifier {
 
   BillItemInput _withIds(BillItemInput i, List<String> ids,
       {bool forceEqual = false}) {
-    final nextMode = forceEqual ? 'EQUAL' : i.splitMode;
-    final nextWeights = nextMode == 'EQUAL'
+    var nextMode = forceEqual ? 'EQUAL' : i.splitMode;
+    var nextWeights = nextMode == 'EQUAL'
         ? const <String, int>{}
         : {
             for (final id in ids)
               if (i.beneficiaryWeights.containsKey(id))
                 id: i.beneficiaryWeights[id]!,
           };
+    if (nextMode != 'EQUAL' && ids.isNotEmpty) {
+      final hasAllPositive = ids.every((id) => (nextWeights[id] ?? 0) > 0);
+      final sumW = nextWeights.values.fold<int>(0, (a, b) => a + b);
+      if (!hasAllPositive || (nextMode == 'PERCENT' && sumW != 100)) {
+        nextMode = 'EQUAL';
+        nextWeights = const <String, int>{};
+      }
+    }
     return BillItemInput(
       name: i.name,
       unit: i.unit,

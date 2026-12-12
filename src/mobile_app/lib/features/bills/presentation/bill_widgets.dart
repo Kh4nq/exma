@@ -176,6 +176,14 @@ String formatGroupApiError(
         return 'Bạn không có quyền thực hiện thao tác này.';
       }
       break;
+    case 'MEMBER_HAS_OPEN_DEBT':
+      return 'Không thể rời/gỡ thành viên khi vẫn còn công nợ chưa tất toán trong nhóm.';
+    case 'MEMBER_IN_ACTIVE_SETTLEMENT':
+      return 'Thành viên đang có khoản chuyển chưa hoàn tất trong đợt tất toán của nhóm.';
+    case 'OWNER_CANNOT_LEAVE':
+      return 'Chủ nhóm không thể rời nhóm khi vẫn còn thành viên khác.';
+    case 'CANNOT_REMOVE_OWNER':
+      return 'Không thể gỡ chủ nhóm khỏi nhóm.';
   }
 
   final msg = e.message.trim();

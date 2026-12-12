@@ -42,6 +42,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   final _merchantCtrl = TextEditingController();
   final _dateCtrl = TextEditingController();
   final _rateCtrl = TextEditingController();
+  final _rateFocusNode = FocusNode();
   bool _guestParticipantsLoaded = false;
   bool _seededInitialQuery = false;
   bool _didAutoStartOcr = false;
@@ -52,6 +53,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     _merchantCtrl.dispose();
     _dateCtrl.dispose();
     _rateCtrl.dispose();
+    _rateFocusNode.dispose();
     super.dispose();
   }
 
@@ -69,7 +71,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       if (_rateCtrl.text != '1') {
         _rateCtrl.text = '1';
       }
-    } else if (int.tryParse(_rateCtrl.text.trim()) != c.exchangeRateToVnd) {
+    } else if (!_rateFocusNode.hasFocus &&
+        parseVndInput(_rateCtrl.text) != c.exchangeRateToVnd) {
       _rateCtrl.text = c.exchangeRateToVnd.toString();
     }
   }
@@ -647,6 +650,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           child: TextFormField(
                             key: const Key('bill-exchange-rate'),
                             controller: _rateCtrl,
+                            focusNode: _rateFocusNode,
                             enabled: !c.locked,
                             keyboardType: TextInputType.number,
                             decoration: exmaEmbeddedDecoration(
@@ -657,14 +661,14 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             ),
                             validator: (v) {
                               if (c.currencyCode == 'VND') return null;
-                              final parsed = int.tryParse((v ?? '').trim());
+                              final parsed = parseVndInput(v ?? '');
                               if (parsed == null || parsed < 1) {
                                 return 'Nhập tỷ giá >= 1 đ';
                               }
                               return null;
                             },
                             onChanged: (v) {
-                              final parsed = int.tryParse(v.trim());
+                              final parsed = parseVndInput(v);
                               if (parsed != null && parsed >= 1) {
                                 c.setExchangeRate(parsed);
                               }
