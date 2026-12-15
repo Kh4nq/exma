@@ -181,3 +181,133 @@ def split_amount_vnd(
         floors[bid] += 1
 
     return {bid: floors[bid] for bid in ids}
+
+
+def _validate_non_negative_int64(value: object, label: str) -> int:
+    """Validate that value is a strict non-negative int within signed int64 bounds."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=f"{label} phải là số nguyên VND.",
+        )
+    if value < 0:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=f"{label} không được âm.",
+        )
+    if value > _INT64_MAX:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=f"{label} vượt quá giới hạn int64.",
+        )
+    return value
+
+
+def allocate_bill_adjustments(
+    consumed_by_user: dict[str, int],
+    discount_vnd: int = 0,
+    extra_fee_vnd: int = 0,
+) -> dict[str, int]:
+    """Proportionally allocate net bill adjustments (extra_fee_vnd - discount_vnd) in integer VND.
+
+    Uses arbitrary-precision integer arithmetic only (zero float) to guarantee exact total
+    conservation ``sum(result.values()) == sum(consumed_by_user.values()) - discount_vnd + extra_fee_vnd``
+    and non-negative int64 outputs sorted by ascending ASCII ``user_id``.
+
+    Rounding & negative-delta note:
+    - Computes Largest Remainder directly on ``net_total_vnd`` weighted by ``consumed_by_user``
+      (equivalent to Euclidean floor Largest Remainder on ``net_delta_vnd = extra_fee_vnd - discount_vnd``).
+    - Because both ``net_total_vnd`` and ``consumed_by_user[uid]`` are non-negative integers, this
+      matches Dart ``BigInt.~/`` and ``BigInt.%`` and gives ``+1 VND`` ties to smaller ASCII
+      ``user_id`` (matching BR-02 ``EQUAL`` and ``RATIO`` split_amount_vnd).
+    - When ``subtotal_vnd == 0`` with non-empty users and ``net_total_vnd > 0``, falls back to
+      deterministic BR-02 ``EQUAL`` split across sorted ASCII user IDs.
+    """
+    if not isinstance(consumed_by_user, dict):
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Dữ liệu tiêu dùng theo người hưởng không hợp lệ.",
+        )
+
+    discount = _validate_non_negative_int64(discount_vnd, "Giảm giá")
+    extra_fee = _validate_non_negative_int64(extra_fee_vnd, "Phụ phí")
+
+    normalized: dict[str, int] = {}
+    for raw_uid, raw_amount in consumed_by_user.items():
+        if not isinstance(raw_uid, str):
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="ID người hưởng không hợp lệ.",
+            )
+        uid = normalize_beneficiary_id(raw_uid)
+        if uid in normalized:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Danh sách người hưởng bị trùng lặp.",
+            )
+        normalized[uid] = _validate_non_negative_int64(raw_amount, "Số tiền tiêu dùng")
+
+    ids = sorted(normalized.keys())
+    subtotal_vnd = sum(normalized.values())
+    if subtotal_vnd > _INT64_MAX:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Tổng tạm tính vượt quá giới hạn int64.",
+        )
+
+    net_total_vnd = subtotal_vnd - discount + extra_fee
+    if net_total_vnd < 0:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Tổng tiền sau giảm giá và phụ phí không được âm.",
+        )
+    if net_total_vnd > _INT64_MAX:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Tổng tiền sau điều chỉnh vượt quá giới hạn int64.",
+        )
+
+    if not ids:
+        if net_total_vnd > 0:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Không thể phân bổ phụ phí khi không có người hưởng.",
+            )
+        return {}
+
+    if discount == extra_fee:
+        return {uid: normalized[uid] for uid in ids}
+
+    if net_total_vnd == 0:
+        return {uid: 0 for uid in ids}
+
+    if subtotal_vnd == 0:
+        base, rem = divmod(net_total_vnd, len(ids))
+        return {
+            uid: base + (1 if idx < rem else 0)
+            for idx, uid in enumerate(ids)
+        }
+
+    floors: dict[str, int] = {}
+    remainders: dict[str, int] = {}
+    for uid in ids:
+        num = net_total_vnd * normalized[uid]
+        floors[uid] = num // subtotal_vnd
+        remainders[uid] = num % subtotal_vnd
+
+    leftover = net_total_vnd - sum(floors.values())
+    ranked = sorted(ids, key=lambda uid: (-remainders[uid], uid))
+    for uid in ranked[:leftover]:
+        floors[uid] += 1
+
+    return {uid: floors[uid] for uid in ids}
