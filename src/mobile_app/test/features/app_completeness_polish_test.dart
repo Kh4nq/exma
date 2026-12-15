@@ -462,6 +462,9 @@ void main() {
     await t.pumpAndSettle();
 
     expect(container.read(unreadNotificationCountProvider), 1);
+
+    await t.tap(find.byKey(const Key('nav-home')));
+    await t.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byKey(const Key('nav-notifications')),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/main_shell.dart';
 import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_models.dart';
@@ -72,47 +73,55 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                    // Pill search entry matching Figma UI-04 top search bar
-                    Material(
-                      color: Colors.white,
-                      shape: const StadiumBorder(
-                        side: BorderSide(color: ExmaColors.border),
-                      ),
-                      child: InkWell(
-                        key: const Key('home-search'),
-                        customBorder: const StadiumBorder(),
-                        onTap: () => context.push('/search'),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 13,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                                color: ExmaColors.mutedInk,
-                              ),
-                              const SizedBox(width: 10),
-                              const Expanded(
-                                child: Text(
-                                  'Tìm kiếm mặt hàng, hóa đơn...',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: ExmaColors.mutedInk,
-                                    fontSize: 14.5,
-                                  ),
+                    // Pill search entry + top notification bell (UI-04)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Material(
+                            color: Colors.white,
+                            shape: const StadiumBorder(
+                              side: BorderSide(color: ExmaColors.border),
+                            ),
+                            child: InkWell(
+                              key: const Key('home-search'),
+                              customBorder: const StadiumBorder(),
+                              onTap: () => context.push('/search'),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 13,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.search_rounded,
+                                      size: 20,
+                                      color: ExmaColors.mutedInk,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const Expanded(
+                                      child: Text(
+                                        'Tìm kiếm mặt hàng, hóa đơn...',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: ExmaColors.mutedInk,
+                                          fontSize: 14.5,
+                                        ),
+                                      ),
+                                    ),
+                                    if (session.displayName != null &&
+                                        session.displayName!.trim().isNotEmpty)
+                                      ExmaAvatar(session.displayName!, size: 28),
+                                  ],
                                 ),
                               ),
-                              if (session.displayName != null &&
-                                  session.displayName!.trim().isNotEmpty)
-                                ExmaAvatar(session.displayName!, size: 28),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        const MainShellNotificationBell(),
+                      ],
                     ),
                     const SizedBox(height: 16),
                     // Frosted cream hero card ("Chia cùng nhau") matching UI-04

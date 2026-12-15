@@ -72,10 +72,58 @@ void main() {
 
     expect(find.byKey(const Key('nav-home')), findsOneWidget);
     expect(find.byKey(const Key('nav-bills')), findsOneWidget);
-    expect(find.byKey(const Key('nav-notifications')), findsOneWidget);
+    expect(find.byKey(const Key('nav-debts')), findsOneWidget);
     expect(find.byKey(const Key('nav-profile')), findsOneWidget);
+    expect(find.byKey(const Key('nav-notifications')), findsOneWidget);
     expect(find.byKey(const Key('nav-add-bill')), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-home')),
+        matching: find.text('Tổng quan'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-bills')),
+        matching: find.text('Hóa đơn'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-debts')),
+        matching: find.text('Sổ nợ'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-profile')),
+        matching: find.text('Cá nhân'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-notifications')),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
+
+    for (final key in const [
+      Key('nav-home'),
+      Key('nav-bills'),
+      Key('nav-debts'),
+      Key('nav-profile'),
+      Key('nav-notifications'),
+      Key('nav-add-bill'),
+    ]) {
+      final size = t.getSize(find.byKey(key));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
 
     await t.tap(find.byKey(const Key('nav-bills')));
     await t.pumpAndSettle();
@@ -88,6 +136,10 @@ void main() {
     await t.tap(find.byKey(const Key('nav-home')));
     await t.pumpAndSettle();
     expect(find.text('Chia cùng nhau'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('nav-debts')));
+    await t.pumpAndSettle();
+    expect(find.text('Công nợ'), findsOneWidget);
   });
 
   testWidgets('MainShell hides 4-tab bar in guestOffline mode', (t) async {
@@ -117,6 +169,7 @@ void main() {
     expect(find.text('Kho hóa đơn'), findsOneWidget);
     expect(find.byKey(const Key('nav-home')), findsNothing);
     expect(find.byKey(const Key('nav-bills')), findsNothing);
+    expect(find.byKey(const Key('nav-debts')), findsNothing);
     expect(find.byKey(const Key('nav-notifications')), findsNothing);
     expect(find.byKey(const Key('nav-profile')), findsNothing);
     expect(find.byKey(const Key('nav-add-bill')), findsNothing);
@@ -403,14 +456,16 @@ void main() {
       findsOneWidget,
     );
 
-    // Tap + opens popover & turns FAB into X
+    // Tap + opens 3-way popover & turns FAB into X
     await t.tap(find.byKey(const Key('nav-add-bill')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('nav-add-bill-menu')), findsOneWidget);
+    expect(find.byKey(const Key('nav-add-bill-quick')), findsOneWidget);
     expect(find.byKey(const Key('nav-add-bill-ocr')), findsOneWidget);
     expect(find.byKey(const Key('nav-add-bill-manual')), findsOneWidget);
-    expect(find.text('Thêm ảnh / Chụp ảnh'), findsOneWidget);
-    expect(find.text('Nhập thủ công'), findsOneWidget);
+    expect(find.text('Ghi nợ nhanh'), findsOneWidget);
+    expect(find.text('Quét hóa đơn'), findsOneWidget);
+    expect(find.text('Nhập chi tiết'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const Key('nav-add-bill')),
@@ -488,9 +543,39 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.byKey(const Key('home-mascot')), findsOneWidget);
+    expect(find.byKey(const Key('nav-notifications')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-home')),
+        matching: find.text('Tổng quan'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-bills')),
+        matching: find.text('Hóa đơn'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-debts')),
+        matching: find.text('Sổ nợ'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-profile')),
+        matching: find.text('Cá nhân'),
+      ),
+      findsOneWidget,
+    );
     await t.tap(find.byKey(const Key('nav-add-bill')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('nav-add-bill-menu')), findsOneWidget);
+    expect(find.byKey(const Key('nav-add-bill-quick')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

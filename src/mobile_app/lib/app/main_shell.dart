@@ -8,8 +8,11 @@ import '../features/notifications/application/notification_controller.dart';
 import 'theme.dart';
 
 /// Floating frosted-sage 4-tab navigation shell + `+` quick-add popover for
-/// authenticated sessions (Figma `node-id=102-5942`, `UI-04` & `UI-40`).
+/// authenticated sessions (Sprint 4 `DP13`, `UI-04` & `UI-40`).
 /// Guest mode renders [child] without account tabs.
+///
+/// The shared AppBar is intentionally omitted so child screens keep their own
+/// headers cleanly; [MainShellNotificationBell] is exposed for `HomeScreen`.
 class MainShell extends ConsumerStatefulWidget {
   final String currentLocation;
   final Widget child;
@@ -22,6 +25,51 @@ class MainShell extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+/// Compact notification bell button (`>= 48x48dp`) with unread count badge,
+/// placed beside the search bar on [HomeScreen] when the shared shell AppBar is hidden.
+class MainShellNotificationBell extends ConsumerWidget {
+  const MainShellNotificationBell({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
+    final baseIcon = const Icon(
+      Icons.notifications_outlined,
+      size: 22,
+      color: ExmaColors.pastelInk,
+    );
+    final iconWidget = unreadCount > 0
+        ? Badge(
+            backgroundColor: ExmaColors.olive,
+            textColor: Colors.white,
+            label: Text(unreadCount > 9 ? '9+' : '$unreadCount'),
+            child: baseIcon,
+          )
+        : baseIcon;
+
+    return Tooltip(
+      message: 'Thông báo',
+      child: Material(
+        color: Colors.white,
+        shape: const CircleBorder(
+          side: BorderSide(color: ExmaColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('nav-notifications'),
+          customBorder: const CircleBorder(),
+          onTap: () => context.push('/notifications'),
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(child: iconWidget),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _MainShellState extends ConsumerState<MainShell>
@@ -75,7 +123,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   int _selectedIndex() {
     if (widget.currentLocation.startsWith('/bills')) return 1;
-    if (widget.currentLocation.startsWith('/notifications')) return 2;
+    if (widget.currentLocation.startsWith('/debts')) return 2;
     if (widget.currentLocation.startsWith('/profile')) return 3;
     return 0;
   }
@@ -104,7 +152,6 @@ class _MainShellState extends ConsumerState<MainShell>
     final session = ref.watch(billSessionProvider);
     if (!session.isAuthenticated) return widget.child;
 
-    final unreadCount = ref.watch(unreadNotificationCountProvider);
     final selected = _selectedIndex();
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
@@ -113,7 +160,7 @@ class _MainShellState extends ConsumerState<MainShell>
       body: Stack(
         children: [
           Padding(
-            padding: EdgeInsets.only(bottom: 86 + bottomInset),
+            padding: EdgeInsets.only(bottom: 90 + bottomInset),
             child: widget.child,
           ),
           if (_isAddMenuOpen) ...[
@@ -130,7 +177,7 @@ class _MainShellState extends ConsumerState<MainShell>
             Positioned(
               left: 0,
               right: 0,
-              bottom: 84 + bottomInset,
+              bottom: 88 + bottomInset,
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: ConstrainedBox(
@@ -166,16 +213,23 @@ class _MainShellState extends ConsumerState<MainShell>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             _QuickAddMenuItem(
+                              itemKey: const Key('nav-add-bill-quick'),
+                              icon: Icons.bolt_rounded,
+                              label: 'Ghi nợ nhanh',
+                              onTap: () => _openQuickAdd('/bills/quick'),
+                            ),
+                            const SizedBox(height: 4),
+                            _QuickAddMenuItem(
                               itemKey: const Key('nav-add-bill-ocr'),
                               icon: Icons.camera_alt_outlined,
-                              label: 'Thêm ảnh / Chụp ảnh',
+                              label: 'Quét hóa đơn',
                               onTap: () => _openQuickAdd('/bills/new?ocr=1'),
                             ),
                             const SizedBox(height: 4),
                             _QuickAddMenuItem(
                               itemKey: const Key('nav-add-bill-manual'),
                               icon: Icons.edit_outlined,
-                              label: 'Nhập thủ công',
+                              label: 'Nhập chi tiết',
                               onTap: () => _openQuickAdd('/bills/new'),
                             ),
                           ],
@@ -203,9 +257,9 @@ class _MainShellState extends ConsumerState<MainShell>
                       children: [
                         Expanded(
                           child: Container(
-                            height: 64,
+                            height: 68,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(32),
+                              borderRadius: BorderRadius.circular(34),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.94),
                                 width: 1.5,
@@ -220,46 +274,52 @@ class _MainShellState extends ConsumerState<MainShell>
                               ],
                             ),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(32),
+                              borderRadius: BorderRadius.circular(34),
                               child: BackdropFilter(
                                 filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
                                 child: Container(
                                   color: const Color(0xFFE3EAC8)
                                       .withValues(alpha: 0.88),
                                   padding:
-                                      const EdgeInsets.symmetric(horizontal: 6),
+                                      const EdgeInsets.symmetric(horizontal: 4),
                                   child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceEvenly,
                                     children: [
-                                      _ShellTab(
-                                        key: const Key('nav-home'),
-                                        icon: Icons.home_outlined,
-                                        tooltip: 'Trang chủ',
-                                        selected: selected == 0,
-                                        onTap: () => _goTab('/home'),
+                                      Expanded(
+                                        child: _ShellTab(
+                                          key: const Key('nav-home'),
+                                          icon: Icons.home_outlined,
+                                          label: 'Tổng quan',
+                                          selected: selected == 0,
+                                          onTap: () => _goTab('/home'),
+                                        ),
                                       ),
-                                      _ShellTab(
-                                        key: const Key('nav-bills'),
-                                        icon: Icons.receipt_long_outlined,
-                                        tooltip: 'Hóa đơn',
-                                        selected: selected == 1,
-                                        onTap: () => _goTab('/bills'),
+                                      Expanded(
+                                        child: _ShellTab(
+                                          key: const Key('nav-bills'),
+                                          icon: Icons.receipt_long_outlined,
+                                          label: 'Hóa đơn',
+                                          selected: selected == 1,
+                                          onTap: () => _goTab('/bills'),
+                                        ),
                                       ),
-                                      _ShellTab(
-                                        key: const Key('nav-notifications'),
-                                        icon: Icons.notifications_outlined,
-                                        tooltip: 'Thông báo',
-                                        selected: selected == 2,
-                                        badgeCount: unreadCount,
-                                        onTap: () => _goTab('/notifications'),
+                                      Expanded(
+                                        child: _ShellTab(
+                                          key: const Key('nav-debts'),
+                                          icon: Icons
+                                              .account_balance_wallet_outlined,
+                                          label: 'Sổ nợ',
+                                          selected: selected == 2,
+                                          onTap: () => _goTab('/debts'),
+                                        ),
                                       ),
-                                      _ShellTab(
-                                        key: const Key('nav-profile'),
-                                        icon: Icons.person_outline_rounded,
-                                        tooltip: 'Cá nhân',
-                                        selected: selected == 3,
-                                        onTap: () => _goTab('/profile'),
+                                      Expanded(
+                                        child: _ShellTab(
+                                          key: const Key('nav-profile'),
+                                          icon: Icons.person_outline_rounded,
+                                          label: 'Cá nhân',
+                                          selected: selected == 3,
+                                          onTap: () => _goTab('/profile'),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -347,34 +407,37 @@ class _QuickAddMenuItem extends StatelessWidget {
       key: itemKey,
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        child: Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: ExmaColors.pastel,
-                borderRadius: BorderRadius.circular(14),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: ExmaColors.pastel,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 21, color: ExmaColors.olive),
               ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 21, color: ExmaColors.olive),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: ExmaColors.pastelInk,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: ExmaColors.pastelInk,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -383,64 +446,60 @@ class _QuickAddMenuItem extends StatelessWidget {
 
 class _ShellTab extends StatelessWidget {
   final IconData icon;
-  final String tooltip;
+  final String label;
   final bool selected;
-  final int badgeCount;
   final VoidCallback onTap;
 
   const _ShellTab({
     super.key,
     required this.icon,
-    required this.tooltip,
+    required this.label,
     required this.selected,
-    this.badgeCount = 0,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final baseIcon = Icon(
-      icon,
-      size: 22,
-      color: selected ? ExmaColors.pastelInk : ExmaColors.oliveSoft,
-    );
-
-    final iconWithBadge = badgeCount > 0
-        ? Badge(
-            backgroundColor: ExmaColors.olive,
-            textColor: Colors.white,
-            label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
-            child: baseIcon,
-          )
-        : baseIcon;
-
+    final fgColor = selected ? ExmaColors.pastelInk : ExmaColors.oliveSoft;
     return Tooltip(
-      message: tooltip,
+      message: label,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(24),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? ExmaColors.pastel : Colors.transparent,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              iconWithBadge,
-              const SizedBox(height: 3),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 4.5,
-                height: 4.5,
-                decoration: BoxDecoration(
-                  color: selected ? ExmaColors.pastelInk : Colors.transparent,
-                  shape: BoxShape.circle,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? ExmaColors.pastel : Colors.transparent,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 21, color: fgColor),
+                const SizedBox(height: 2),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.1,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600,
+                        color: fgColor,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
