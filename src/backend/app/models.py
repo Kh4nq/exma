@@ -200,6 +200,54 @@ class GroupInvitation(Base):
     )
 
 
+class GroupInviteCode(Base):
+    """Bảng mã mời nhóm 8 ký tự (tạo sẵn schema cho BE-K2)."""
+
+    __tablename__ = "group_invite_codes"
+    __table_args__ = (
+        Index("ix_group_invite_codes_group_id", "group_id"),
+        Index("ix_group_invite_codes_expires_at", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True)
+    group_id: Mapped[str] = mapped_column(
+        UUID_COL, ForeignKey("groups.id", ondelete="RESTRICT"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
+    created_by: Mapped[str] = mapped_column(
+        UUID_COL, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class DebtReminder(Base):
+    """Bảng lưu lịch sử nhắc nợ kiểm tra cooldown 24h (tạo sẵn schema cho BE-K2)."""
+
+    __tablename__ = "debt_reminders"
+    __table_args__ = (
+        Index(
+            "ix_debt_reminders_sender_target_created",
+            "sender_id",
+            "target_user_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True)
+    sender_id: Mapped[str] = mapped_column(
+        UUID_COL, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    target_user_id: Mapped[str] = mapped_column(
+        UUID_COL, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 # ---------------------------------------------------------------------------
 # Group 2: Bills, Items, Allocations & Claims
 # ---------------------------------------------------------------------------
@@ -208,7 +256,6 @@ class GroupInvitation(Base):
 class Bill(Base):
     __tablename__ = "bills"
     __table_args__ = (
-        CheckConstraint("payer_id = owner_id", name="ck_bills_mvp_payer_is_owner"),
         CheckConstraint(
             "scope IN ('PERSONAL', 'DIRECT', 'GROUP')", name="ck_bills_scope"
         ),
@@ -218,6 +265,12 @@ class Bill(Base):
             name="ck_bills_scope_group_consistency",
         ),
         CheckConstraint("total_amount_vnd >= 0", name="ck_bills_total_non_negative"),
+        CheckConstraint(
+            "subtotal_vnd IS NULL OR subtotal_vnd >= 0",
+            name="ck_bills_subtotal_non_negative",
+        ),
+        CheckConstraint("discount_vnd >= 0", name="ck_bills_discount_non_negative"),
+        CheckConstraint("extra_fee_vnd >= 0", name="ck_bills_extra_fee_non_negative"),
         CheckConstraint(
             "status IN ('DRAFT', 'TRASHED', 'CONFIRMED', 'CANCELLED')",
             name="ck_bills_status",
@@ -248,6 +301,13 @@ class Bill(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     merchant_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     purchase_date: Mapped[date] = mapped_column(Date, nullable=False)
+    subtotal_vnd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    discount_vnd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    extra_fee_vnd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
     total_amount_vnd: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("0")
     )

@@ -39,6 +39,8 @@ ALL_TABLES = [
     "item_allocations",
     "bill_items",
     "bills",
+    "debt_reminders",
+    "group_invite_codes",
     "group_invitations",
     "group_members",
     "groups",

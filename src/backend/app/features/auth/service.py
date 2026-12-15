@@ -408,6 +408,7 @@ def refresh_access_token(
         select(RefreshToken)
         .where(RefreshToken.token_hash == token_hash)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if rt is None or rt.revoked_at is not None or ensure_utc(rt.expires_at) < now:
         raise AppError(

@@ -56,6 +56,123 @@ def _format_quantity(qty: Decimal) -> str:
     return s
 
 
+def allocate_bill_adjustments(
+    consumed_by_user: dict[str, int],
+    discount_vnd: int = 0,
+    extra_fee_vnd: int = 0,
+) -> dict[str, int]:
+    """Allocate discount_vnd & extra_fee_vnd proportionally across users (BE14).
+
+    Uses exact integer Largest Remainder + ascending ASCII user_id tie-breaker
+    so sum(result.values()) == sum(consumed_by_user.values()) - discount_vnd + extra_fee_vnd.
+    """
+    if discount_vnd < 0 or extra_fee_vnd < 0:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Giảm giá và phụ phí phải là số nguyên không âm.",
+        )
+
+    keys = sorted(consumed_by_user.keys())
+    subtotal = sum(consumed_by_user[k] for k in keys)
+    net_total = subtotal - discount_vnd + extra_fee_vnd
+
+    if net_total < 0:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Giảm giá không được vượt quá tổng tiền hàng cộng phụ phí.",
+        )
+
+    if not keys:
+        return {}
+
+    if discount_vnd == 0 and extra_fee_vnd == 0:
+        return {k: consumed_by_user[k] for k in keys}
+
+    if subtotal == 0:
+        if net_total == 0:
+            return {k: 0 for k in keys}
+        base, rem = divmod(net_total, len(keys))
+        return {k: base + (1 if idx < rem else 0) for idx, k in enumerate(keys)}
+
+    base_map: dict[str, int] = {}
+    remainders: list[tuple[int, str]] = []
+    for k in keys:
+        numerator = net_total * consumed_by_user[k]
+        base, rem = divmod(numerator, subtotal)
+        base_map[k] = base
+        remainders.append((-rem, k))
+
+    leftover = net_total - sum(base_map.values())
+    remainders.sort()
+    for i in range(leftover):
+        _, uid = remainders[i]
+        base_map[uid] += 1
+
+    return base_map
+
+
+def _compute_net_total_vnd(subtotal_vnd: int, discount_vnd: int, extra_fee_vnd: int) -> int:
+    net_total = subtotal_vnd - discount_vnd + extra_fee_vnd
+    if net_total < 0:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Giảm giá không được vượt quá tổng tiền hàng cộng phụ phí.",
+        )
+    if net_total > 9_223_372_036_854_775_807:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Tổng tiền hóa đơn vượt quá giới hạn int64.",
+        )
+    return net_total
+
+
+def _validate_payer_id(
+    db: Session,
+    *,
+    owner_id: str,
+    payer_id: str,
+    scope: str,
+    group_member_ids: set[str],
+    beneficiary_ids: set[str],
+    for_confirmation: bool,
+) -> None:
+    """Validate payer_id against bill scope rules (BE14)."""
+    if scope == "PERSONAL":
+        if payer_id != owner_id:
+            raise AppError(
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
+                message="Hóa đơn cá nhân bắt buộc người trả phải là chủ hóa đơn.",
+            )
+    elif scope == "GROUP":
+        if payer_id not in group_member_ids:
+            raise AppError(
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
+                message="Người ứng tiền phải là thành viên của nhóm.",
+            )
+    else:  # DIRECT
+        exists = db.scalar(select(User.id).where(User.id == payer_id))
+        if exists is None:
+            raise AppError(
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
+                message=f"Không tìm thấy người ứng tiền: {payer_id}",
+            )
+        if (for_confirmation or beneficiary_ids) and payer_id not in (
+            beneficiary_ids | {owner_id}
+        ):
+            raise AppError(
+                status_code=422,
+                code="INVALID_BENEFICIARY_SCOPE",
+                message="Người ứng tiền của hóa đơn trực tiếp phải là chủ hóa đơn hoặc một trong các người hưởng.",
+            )
+
+
 def _validate_scope_and_members(
     db: Session,
     *,
@@ -268,9 +385,25 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
         )
 
     participant_dtos: list[ParticipantSummaryOut] = []
+    subtotal_vnd = (
+        bill.subtotal_vnd
+        if bill.subtotal_vnd is not None
+        else sum(it.line_total_vnd for it in items)
+    )
+    adjusted_consumed: dict[str, int] = dict(consumed_by_user)
+    if consumed_by_user and (bill.discount_vnd > 0 or bill.extra_fee_vnd > 0):
+        try:
+            adjusted_consumed = allocate_bill_adjustments(
+                consumed_by_user,
+                discount_vnd=bill.discount_vnd,
+                extra_fee_vnd=bill.extra_fee_vnd,
+            )
+        except AppError:
+            adjusted_consumed = dict(consumed_by_user)
+
     for uid in sorted(user_ids):
         u = users_map.get(uid)
-        consumed = consumed_by_user.get(uid, 0)
+        consumed = adjusted_consumed.get(uid, 0)
         paid_advance = bill.total_amount_vnd if uid == bill.payer_id else 0
         participant_dtos.append(
             ParticipantSummaryOut(
@@ -308,6 +441,9 @@ def _build_bill_detail(db: Session, bill: Bill) -> dict:
         title=bill.title,
         merchant_name=bill.merchant_name,
         purchase_date=bill.purchase_date.isoformat(),
+        subtotal_vnd=subtotal_vnd,
+        discount_vnd=bill.discount_vnd,
+        extra_fee_vnd=bill.extra_fee_vnd,
         total_amount_vnd=bill.total_amount_vnd,
         currency_code=bill.currency_code,
         exchange_rate_to_vnd=bill.exchange_rate_to_vnd,
@@ -531,18 +667,41 @@ def create_draft(
         items_beneficiaries=[it.beneficiary_ids for it in body.items],
         for_confirmation=False,
     )
+    effective_payer_id = body.payer_id or current_user_id
+    group_member_ids = (
+        set(
+            db.scalars(
+                select(GroupMember.user_id).where(GroupMember.group_id == body.group_id)
+            ).all()
+        )
+        if body.scope == "GROUP" and body.group_id
+        else set()
+    )
+    beneficiary_ids = {bid for bids in resolved_bids for bid in bids}
+    _validate_payer_id(
+        db,
+        owner_id=current_user_id,
+        payer_id=effective_payer_id,
+        scope=body.scope,
+        group_member_ids=group_member_ids,
+        beneficiary_ids=beneficiary_ids,
+        for_confirmation=False,
+    )
 
     now = utc_now()
     bill_id = uuid7_str()
     bill = Bill(
         id=bill_id,
         owner_id=current_user_id,
-        payer_id=current_user_id,
+        payer_id=effective_payer_id,
         scope=body.scope,
         group_id=body.group_id if body.scope == "GROUP" else None,
         title=body.title,
         merchant_name=body.merchant_name,
         purchase_date=body.purchase_date,
+        subtotal_vnd=0,
+        discount_vnd=body.discount_vnd,
+        extra_fee_vnd=body.extra_fee_vnd,
         total_amount_vnd=0,
         currency_code=body.currency_code,
         exchange_rate_to_vnd=body.exchange_rate_to_vnd,
@@ -556,14 +715,18 @@ def create_draft(
     db.add(bill)
     db.flush()
 
-    total_vnd = _save_items_and_allocations(
+    subtotal_vnd = _save_items_and_allocations(
         db,
         bill_id=bill_id,
         scope=body.scope,
         items_input=body.items,
         resolved_beneficiaries=resolved_bids,
     )
-    bill.total_amount_vnd = total_vnd
+    net_total_vnd = _compute_net_total_vnd(
+        subtotal_vnd, body.discount_vnd, body.extra_fee_vnd
+    )
+    bill.subtotal_vnd = subtotal_vnd
+    bill.total_amount_vnd = net_total_vnd
     db.flush()
 
     return _build_bill_detail(db, bill)
@@ -624,6 +787,39 @@ def update_draft(
         scope=body.scope,
         group_id=body.group_id,
         items_beneficiaries=[it.beneficiary_ids for it in body.items],
+        for_confirmation=False,
+    )
+    group_member_ids = (
+        set(
+            db.scalars(
+                select(GroupMember.user_id).where(GroupMember.group_id == body.group_id)
+            ).all()
+        )
+        if body.scope == "GROUP" and body.group_id
+        else set()
+    )
+    beneficiary_ids = {bid for bids in resolved_bids for bid in bids}
+    if body.payer_id is not None:
+        effective_payer_id = body.payer_id
+    elif body.scope == "PERSONAL":
+        effective_payer_id = current_user_id
+    elif body.scope == "GROUP":
+        effective_payer_id = (
+            bill.payer_id if bill.payer_id in group_member_ids else current_user_id
+        )
+    else:  # DIRECT
+        effective_payer_id = (
+            bill.payer_id
+            if (not beneficiary_ids or bill.payer_id in (beneficiary_ids | {current_user_id}))
+            else current_user_id
+        )
+    _validate_payer_id(
+        db,
+        owner_id=current_user_id,
+        payer_id=effective_payer_id,
+        scope=body.scope,
+        group_member_ids=group_member_ids,
+        beneficiary_ids=beneficiary_ids,
         for_confirmation=False,
     )
 
@@ -725,14 +921,21 @@ def update_draft(
                     )
                 )
 
+    net_total_vnd = _compute_net_total_vnd(
+        total_vnd, body.discount_vnd, body.extra_fee_vnd
+    )
     bill.scope = body.scope
+    bill.payer_id = effective_payer_id
     bill.group_id = new_group_id
     bill.title = body.title
     bill.merchant_name = body.merchant_name
     bill.purchase_date = body.purchase_date
     bill.currency_code = body.currency_code
     bill.exchange_rate_to_vnd = body.exchange_rate_to_vnd
-    bill.total_amount_vnd = total_vnd
+    bill.subtotal_vnd = total_vnd
+    bill.discount_vnd = body.discount_vnd
+    bill.extra_fee_vnd = body.extra_fee_vnd
+    bill.total_amount_vnd = net_total_vnd
     bill.version += 1
     bill.updated_at = now
     db.flush()
@@ -827,6 +1030,7 @@ def confirm_bill(
                 message="Hóa đơn cá nhân chỉ được có chính chủ hóa đơn làm người hưởng.",
             )
 
+    active_member_ids: set[str] = set()
     if bill.scope == "GROUP" and bill.group_id:
         active_member_ids = set(
             db.scalars(
@@ -844,15 +1048,42 @@ def confirm_bill(
                         message="Có người hưởng không còn là thành viên của nhóm. Vui lòng cập nhật lại hóa đơn.",
                     )
 
-    debtor_totals: dict[str, int] = defaultdict(int)
+    all_beneficiaries = {
+        al.beneficiary_id
+        for it in items
+        for al in allocs_by_item.get(it.id, [])
+    }
+    _validate_payer_id(
+        db,
+        owner_id=bill.owner_id,
+        payer_id=bill.payer_id,
+        scope=bill.scope,
+        group_member_ids=active_member_ids,
+        beneficiary_ids=all_beneficiaries,
+        for_confirmation=True,
+    )
+
+    subtotal_vnd = sum(it.line_total_vnd for it in items)
+    net_total_vnd = _compute_net_total_vnd(
+        subtotal_vnd, bill.discount_vnd, bill.extra_fee_vnd
+    )
+
+    consumed_by_user: dict[str, int] = defaultdict(int)
     for it in items:
         for al in allocs_by_item[it.id]:
-            if al.beneficiary_id != bill.payer_id:
-                debtor_totals[al.beneficiary_id] += al.share_amount_vnd
+            consumed_by_user[al.beneficiary_id] += al.share_amount_vnd
+
+    adjusted_consumed = allocate_bill_adjustments(
+        consumed_by_user,
+        discount_vnd=bill.discount_vnd,
+        extra_fee_vnd=bill.extra_fee_vnd,
+    )
 
     now = utc_now()
-    for debtor_id in sorted(debtor_totals.keys()):
-        amt = debtor_totals[debtor_id]
+    for debtor_id in sorted(adjusted_consumed.keys()):
+        if debtor_id == bill.payer_id:
+            continue
+        amt = adjusted_consumed[debtor_id]
         if amt <= 0:
             continue
         db.add(
@@ -872,6 +1103,8 @@ def confirm_bill(
             )
         )
 
+    bill.subtotal_vnd = subtotal_vnd
+    bill.total_amount_vnd = net_total_vnd
     bill.status = "CONFIRMED"
     bill.confirmed_at = now
     bill.updated_at = now
@@ -1051,15 +1284,22 @@ def get_cancel_preview(db: Session, *, bill_id: str, current_user_id: str) -> di
         db, bill, obligations
     )
 
-    owner_shares = db.scalars(
-        select(ItemAllocation.share_amount_vnd)
+    alloc_rows = db.execute(
+        select(ItemAllocation.beneficiary_id, ItemAllocation.share_amount_vnd)
         .join(BillItem, BillItem.id == ItemAllocation.bill_item_id)
-        .where(
-            BillItem.bill_id == bill.id,
-            ItemAllocation.beneficiary_id == bill.owner_id,
-        )
+        .where(BillItem.bill_id == bill.id)
     ).all()
-    owner_reduction = sum(owner_shares)
+    consumed_by_user: dict[str, int] = defaultdict(int)
+    for bid_uid, share_vnd in alloc_rows:
+        consumed_by_user[bid_uid] += share_vnd
+    if consumed_by_user and (bill.discount_vnd > 0 or bill.extra_fee_vnd > 0):
+        owner_reduction = allocate_bill_adjustments(
+            dict(consumed_by_user),
+            discount_vnd=bill.discount_vnd,
+            extra_fee_vnd=bill.extra_fee_vnd,
+        ).get(bill.owner_id, 0)
+    else:
+        owner_reduction = consumed_by_user.get(bill.owner_id, 0)
 
     debtor_ids = [ob.debtor_id for ob in obligations]
     users_map: dict[str, User] = {}
