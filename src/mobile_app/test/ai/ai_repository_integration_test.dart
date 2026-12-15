@@ -20,6 +20,7 @@ import 'package:exma_mobile/features/smart_ai/application/ai_beneficiary_provide
 import 'package:exma_mobile/features/smart_ai/application/ai_receipt_providers.dart';
 import 'package:exma_mobile/features/smart_ai/beneficiaries/bill_repository_beneficiary_history.dart';
 import 'package:exma_mobile/features/smart_ai/category/keyword_category_classifier.dart';
+import 'package:exma_mobile/features/smart_ai/domain/suggestions.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,12 +41,15 @@ KeywordCategoryClassifier _classifier() => KeywordCategoryClassifier.fromJson(
     );
 
 class _PagedApi extends FakeApiClient {
-  _PagedApi()
-      : super(ApiResponse(
+  _PagedApi({DateTime? serverTime})
+      : _serverTime = serverTime ?? DateTime.now().toUtc(),
+        super(ApiResponse(
           data: const {},
           requestId: 'history-test',
-          serverTime: DateTime.utc(2026, 11, 28),
+          serverTime: serverTime ?? DateTime.now().toUtc(),
         ));
+
+  final DateTime _serverTime;
 
   @override
   Future<ApiResponse<Map<String, dynamic>>> get(String path,
@@ -57,7 +61,7 @@ class _PagedApi extends FakeApiClient {
         ],
       },
       requestId: 'history-test',
-      serverTime: DateTime.utc(2026, 11, 28),
+      serverTime: _serverTime,
     );
     return super.get(
       path,
@@ -168,23 +172,44 @@ void main() {
         throwsStateError);
   });
 
-  test('account adapter reads remote DTOs through the existing repository',
+  test('account adapter reads cached remote DTOs with zero HTTP requests',
       () async {
     final api = _PagedApi();
+    final db = ExmaLocalDb(
+        factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
     final container = ProviderContainer(overrides: [
       ...aiManualEntryOverrides(classifier: _classifier()),
       billSessionProvider.overrideWithValue(_anSession),
       apiClientProvider.overrideWithValue(api),
+      tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+      exmaLocalDbProvider.overrideWithValue(db),
     ]);
+    addTearDown(db.close);
     addTearDown(container.dispose);
-    final result = await container.read(beneficiarySuggesterProvider).suggest(
+
+    // Populate account_read_cache through an explicit vault read, then clear spy calls.
+    await container
+        .read(billRepositoryProvider)
+        .listBills(const BillFilter(view: 'VAULT', limit: 100));
+    expect(api.calls.length, 1);
+    api.calls.clear();
+
+    final suggester = container.read(beneficiarySuggesterProvider);
+    final result = await suggester.suggest(
         itemName: 'Ca phe den',
         scopeNamespace: historyNamespace,
         allowedParticipantIds: [BillFixtures.binh]);
     expect(result!.beneficiaryIds, [BillFixtures.binh]);
-    expect(api.calls.map((c) => c.method).toSet(), {'GET'});
-    expect(api.calls.map((c) => c.path), ['/bills', '/bills']);
-    expect(api.calls.map((c) => c.query!['offset']), [0, 1]);
+    expect(api.calls, isEmpty);
+
+    final batch = await suggester.suggestBatch(
+      itemNames: const ['Ca phe den', 'Cà phê đen đá'],
+      scopeNamespace: historyNamespace,
+      allowedParticipantIds: const [BillFixtures.binh],
+    );
+    expect(batch[0]!.beneficiaryIds, [BillFixtures.binh]);
+    expect(batch[1]!.beneficiaryIds, [BillFixtures.binh]);
+    expect(api.calls, isEmpty);
   });
 
   test('guest source reads allocations persisted by GuestBillRepository',
