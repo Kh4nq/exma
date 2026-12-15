@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:exma_mobile/core/network/api_response.dart';
@@ -157,7 +158,8 @@ Future<void> _seedAccountCache(
   }
 }
 
-KeywordCategoryClassifier _loadClassifier() => KeywordCategoryClassifier.fromJson(
+KeywordCategoryClassifier _loadClassifier() =>
+    KeywordCategoryClassifier.fromJson(
       File(categoryKeywordsAsset).readAsStringSync(),
     );
 
@@ -202,7 +204,8 @@ void main() {
     expect(api.calls, isEmpty);
   });
 
-  test('2. warm SQLite cache serves suggestions with 0 HTTP requests', () async {
+  test('2. warm SQLite cache serves suggestions with 0 HTTP requests',
+      () async {
     final db = ExmaLocalDb(
         factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
     addTearDown(db.close);
@@ -213,7 +216,6 @@ void main() {
       cache,
       userId: 'an',
       fetchedAt: now,
-      asVaultList: true,
       bills: [
         _makeBill('b1', items: [
           (name: 'Cơm tấm sườn', ids: ['binh'], category: 'FOOD_DRINK'),
@@ -255,14 +257,18 @@ void main() {
       status: BillStatus.draft,
       version: 1,
       confirmedAt: null,
-      items: [(name: 'Bánh cuốn nóng', ids: ['chi'], category: 'FOOD_DRINK')],
+      items: [
+        (name: 'Bánh cuốn nóng', ids: ['chi'], category: 'FOOD_DRINK')
+      ],
     );
     final confirmed = _makeBill(
       'b-confirm',
       status: BillStatus.confirmed,
       version: 2,
       confirmedAt: '2026-12-15T10:05:00Z',
-      items: [(name: 'Bánh cuốn nóng', ids: ['chi'], category: 'FOOD_DRINK')],
+      items: [
+        (name: 'Bánh cuốn nóng', ids: ['chi'], category: 'FOOD_DRINK')
+      ],
     );
     await _seedAccountCache(cache,
         userId: 'an', bills: [draft], fetchedAt: now, asVaultList: true);
@@ -316,13 +322,13 @@ void main() {
     final cache = AccountReadCacheStore(db);
     final api = _SpyApiClient();
     final now = DateTime.utc(2026, 12, 15, 10, 0);
-    final confirmed = _makeBill('b-cancel',
-        version: 1,
-        items: [(name: 'Trà đào cam sả', ids: ['binh'], category: 'FOOD_DRINK')]);
-    final cancelled = _makeBill('b-cancel',
-        status: BillStatus.cancelled,
-        version: 2,
-        items: [(name: 'Trà đào cam sả', ids: ['binh'], category: 'FOOD_DRINK')]);
+    final confirmed = _makeBill('b-cancel', version: 1, items: [
+      (name: 'Trà đào cam sả', ids: ['binh'], category: 'FOOD_DRINK')
+    ]);
+    final cancelled =
+        _makeBill('b-cancel', status: BillStatus.cancelled, version: 2, items: [
+      (name: 'Trà đào cam sả', ids: ['binh'], category: 'FOOD_DRINK')
+    ]);
     await _seedAccountCache(cache,
         userId: 'an', bills: [confirmed], fetchedAt: now);
     api.postHandlers['/bills/b-cancel/cancel'] = (_) => ApiResponse(
@@ -951,124 +957,464 @@ void main() {
     expect(plainBatch[0]!.beneficiaryIds, ['an']);
   });
 
-  test('15. benchmark: 20-item suggestBatch runs < 20 ms with 0 HTTP requests',
+  test(
+      'FE14 edits during a pending batch preserve original indices and categories',
       () async {
-    final db = ExmaLocalDb(
-        factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
-    addTearDown(db.close);
-    final cache = AccountReadCacheStore(db);
-    final api = _SpyApiClient();
-    final now = DateTime.utc(2026, 12, 15, 10, 0);
-
-    final dishes = [
-      ('Cà phê đen', ['binh'], 'FOOD_DRINK'),
-      ('Cà phê sữa đá', ['chi'], 'FOOD_DRINK'),
-      ('Phở bò tái chín', ['an', 'binh'], 'FOOD_DRINK'),
-      ('Bánh mì thịt', ['binh'], 'FOOD_DRINK'),
-      ('Trà sữa trân châu đường đen', ['an', 'chi'], 'FOOD_DRINK'),
-      ('Bún đậu mắm tôm', ['an', 'binh', 'chi'], 'FOOD_DRINK'),
-      ('Cơm tấm sườn bì', ['binh'], 'FOOD_DRINK'),
-      ('Grab đi ăn', ['an', 'binh', 'chi'], 'TRANSPORT'),
-      ('Nước suối Aquafina', ['an'], 'FOOD_DRINK'),
-      ('Lẩu Thái hải sản', ['an', 'binh', 'chi'], 'FOOD_DRINK'),
-    ];
-    final bills = <BillDetail>[
-      for (var b = 0; b < 100; b++)
-        _makeBill(
-          'bench-bill-$b',
-          groupId: 'grp-bench',
-          confirmedAt:
-              now.subtract(Duration(hours: b)).toIso8601String(),
-          items: [
-            for (var k = 0; k < 3; k++)
-              (
-                name: dishes[(b + k) % dishes.length].$1,
-                ids: dishes[(b + k) % dishes.length].$2,
-                category: dishes[(b + k) % dishes.length].$3,
-              ),
-          ],
-        ),
-    ];
-    await _seedAccountCache(cache, userId: 'an', bills: bills, fetchedAt: now);
-
-    final repo = RemoteBillRepository(api, cacheStore: cache, userId: 'an');
-    final source = BillRepositoryBeneficiaryHistorySource(
-      repository: repo,
-      scopeNamespace: 'user:an',
-      localDb: db,
-      cacheStore: cache,
-      userId: 'an',
-      now: () => now,
-    );
-    final suggester = HistoryBeneficiarySuggester(
-      source,
-      categoryClassifier: _loadClassifier(),
-    );
-
-    const query20 = [
-      'Cà phê đen',
-      'Ca phe sua',
-      'Phở bò',
-      'Bánh mỳ thịt',
-      'Trà sữa trân châu',
-      'Bún đậu',
-      'Cơm tấm sườn',
-      'Grab',
-      'Nước suối',
-      'Lẩu Thái',
-      'Cà phê denn',
-      'Bánh cuốn nóng',
-      'Gà rán giòn',
-      'Trà đào cam sả',
-      'Hủ tiếu Nam Vang',
-      'Bún bò Huế',
-      'Bia Tiger',
-      'Chè khúc bạch',
-      'Mì Quảng',
-      'Khoản chưa phân loại',
-    ];
-
-    // Measure cold first-load from SQLite (100 bills / 300 items -> 20 queries).
-    final coldSw = Stopwatch()..start();
-    final coldBatch = await suggester.suggestBatch(
-      itemNames: query20,
-      scopeNamespace: 'user:an',
-      groupId: 'grp-bench',
-      allowedParticipantIds: const ['an', 'binh', 'chi'],
-    );
-    coldSw.stop();
-    expect(coldBatch, isNotEmpty);
-    expect(api.calls, isEmpty);
-
-    // Measure warm-cache 20-item suggestBatch across 20 runs.
-    final warmTimingsMs = <double>[];
-    for (var run = 0; run < 20; run++) {
-      final sw = Stopwatch()..start();
-      final res = await suggester.suggestBatch(
-        itemNames: query20,
+    final names = [' ', 'Món mới'];
+    final categories = <String?>[null, 'FOOD_DRINK'];
+    final source = _CountingSource([
+      for (final id in ['a', 'b'])
+        BeneficiaryHistoryItem(
+            billId: id,
+            scopeNamespace: 'user:an',
+            groupId: null,
+            status: BillStatus.confirmed,
+            itemName: 'Cơm gà',
+            categoryCode: 'FOOD_DRINK',
+            beneficiaryIds: ['an'])
+    ]);
+    final BeneficiarySuggester suggester = HistoryBeneficiarySuggester(source);
+    final pending = suggester.suggestBatch(
+        itemNames: names,
+        categoryCodes: categories,
         scopeNamespace: 'user:an',
-        groupId: 'grp-bench',
-        allowedParticipantIds: const ['an', 'binh', 'chi'],
-      );
-      sw.stop();
-      expect(res.length, coldBatch.length);
-      warmTimingsMs.add(sw.elapsedMicroseconds / 1000.0);
-    }
-    warmTimingsMs.sort();
-    final medianMs = warmTimingsMs[warmTimingsMs.length ~/ 2];
-    final p95Ms = warmTimingsMs[(warmTimingsMs.length * 0.95).ceil() - 1];
-    final coldMs = coldSw.elapsedMicroseconds / 1000.0;
-
-    // ignore: avoid_print
-    print(
-      'AI11_BENCHMARK_20_ITEMS: cold_sqlite_ms=${coldMs.toStringAsFixed(2)}, '
-      'warm_median_ms=${medianMs.toStringAsFixed(2)}, '
-      'warm_p95_ms=${p95Ms.toStringAsFixed(2)}, '
-      'http_calls=${api.calls.length}, '
-      'matched_count=${coldBatch.length}/20',
-    );
-
-    expect(api.calls, isEmpty);
-    expect(p95Ms, lessThan(20.0));
+        allowedParticipantIds: ['an']);
+    names.clear();
+    categories.clear();
+    final result = await pending;
+    expect(result.keys, [1]);
+    expect(result[1]!.beneficiaryIds, ['an']);
+    expect(source.loadCalls, 1);
   });
+
+  group('AI11 audit', () {
+    final now = DateTime.utc(2026, 12, 15, 10);
+    late ExmaLocalDb db;
+    late AccountReadCacheStore cache;
+    late _SpyApiClient api;
+    late RemoteBillRepository repo;
+    late BillRepositoryBeneficiaryHistorySource source;
+    BillDetail bill(String id, String who,
+            {int version = 1, BillStatus status = BillStatus.confirmed}) =>
+        _makeBill(id, status: status, version: version, items: [
+          (name: 'Cơm gà', ids: [who], category: 'FOOD_DRINK')
+        ]);
+    Future<void> seed(BillDetail b, {bool list = false, int days = 0}) =>
+        _seedAccountCache(cache,
+            userId: 'an',
+            bills: [b],
+            fetchedAt: now.subtract(Duration(days: days)),
+            asVaultList: list);
+    Future<List<BeneficiaryHistoryItem>> read() =>
+        source.load(scopeNamespace: 'user:an', groupId: null);
+
+    setUp(() {
+      db = ExmaLocalDb(
+          factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      cache = AccountReadCacheStore(db);
+      api = _SpyApiClient();
+      repo = RemoteBillRepository(api, cacheStore: cache, userId: 'an');
+      source = BillRepositoryBeneficiaryHistorySource(
+          repository: repo,
+          scopeNamespace: 'user:an',
+          localDb: db,
+          cacheStore: cache,
+          now: () => now);
+    });
+
+    for (final code in [403, 404]) {
+      test('detail $code invalidates even a fresh vault copy on restart',
+          () async {
+        await seed(bill('x', 'an'), list: true);
+        await seed(bill('x', 'an'));
+        expect(await read(), hasLength(1));
+        api.error =
+            ApiError(statusCode: code, code: 'DENIED', message: 'denied');
+        await expectLater(repo.getBillDetail('x'), throwsA(isA<ApiError>()));
+        api.calls.clear();
+        expect(await read(), isEmpty);
+        source.invalidateCache();
+        expect(await read(), isEmpty);
+        expect(api.calls, isEmpty);
+      });
+    }
+
+    test('version wins, cancellation vetoes ties and stale newer versions',
+        () async {
+      await seed(bill('x', 'an', version: 2), days: 1);
+      await seed(bill('x', 'chi'), list: true);
+      expect((await read()).single.beneficiaryIds, ['an']);
+      await seed(bill('x', 'chi', version: 3), list: true);
+      expect((await read()).single.beneficiaryIds, ['chi']);
+      await seed(bill('x', 'an', version: 3, status: BillStatus.cancelled),
+          days: 1);
+      expect(await read(), isEmpty);
+      await seed(bill('x', 'an', version: 4, status: BillStatus.cancelled),
+          days: 9);
+      expect(await read(), isEmpty);
+      await seed(bill('x', 'an', version: 3));
+      await seed(bill('x', 'chi', version: 3, status: BillStatus.cancelled),
+          list: true);
+      expect(await read(), isEmpty);
+    });
+
+    test(
+        'same version detail wins over later list, mismatched cache key rejected',
+        () async {
+      await seed(bill('x', 'an'), days: 1);
+      await seed(bill('x', 'chi'), list: true);
+      expect((await read()).single.beneficiaryIds, ['an']);
+      await cache.put(
+          userId: 'an',
+          entityType: 'BILL',
+          entityId: 'x',
+          payload: bill('wrong', 'chi').toJson(),
+          version: 1,
+          fetchedAt: now);
+      expect(await read(), isEmpty);
+    });
+
+    test('offsetting negative shares and mismatched account scopes fail closed',
+        () async {
+      final payload = bill('x', 'an').toJson();
+      payload['items'][0]['allocations'] = [
+        {'beneficiary_id': 'an', 'share_amount_vnd': 10001},
+        {'beneficiary_id': 'bo', 'share_amount_vnd': -1},
+      ];
+      await cache.put(
+          userId: 'an',
+          entityType: 'BILL',
+          entityId: 'x',
+          payload: payload,
+          version: 1,
+          fetchedAt: now);
+      expect(await read(), isEmpty);
+      await seed(bill('x', 'an'));
+      final wrongScope = BillRepositoryBeneficiaryHistorySource(
+          repository: repo,
+          scopeNamespace: 'user:bo',
+          userId: 'an',
+          localDb: db,
+          now: () => now);
+      expect(await wrongScope.load(scopeNamespace: 'user:bo', groupId: null),
+          isEmpty);
+    });
+
+    test('same-length in-place edit and clear/reseed cannot collide', () async {
+      await seed(bill('x', 'an'));
+      expect((await read()).single.beneficiaryIds, ['an']);
+      await (await db.database).update('account_read_cache',
+          {'payload_json': jsonEncode(bill('x', 'bo').toJson())});
+      expect((await read()).single.beneficiaryIds, ['bo']);
+      await cache.clearForUser('an');
+      await seed(bill('y', 'an'));
+      expect((await read()).single.billId, 'y');
+    });
+
+    test(
+        'expiry is checked on a warm snapshot, stale cancellation blocks an older detail',
+        () async {
+      var clock = now;
+      source = BillRepositoryBeneficiaryHistorySource(
+          repository: repo,
+          scopeNamespace: 'user:an',
+          localDb: db,
+          cacheStore: cache,
+          now: () => clock);
+      await seed(bill('x', 'an'));
+      expect(await read(), hasLength(1));
+      clock = now.add(const Duration(days: 8));
+      expect(await read(), isEmpty);
+      expect(source.lastLoadSkippedStaleCache, isTrue);
+      clock = now;
+      await seed(bill('x', 'an', version: 2, status: BillStatus.cancelled),
+          days: 9, list: true);
+      expect(await read(), isEmpty);
+      expect(api.calls, isEmpty);
+    });
+
+    test('a repeated item on one bill cannot trigger category fallback',
+        () async {
+      final suggester = HistoryBeneficiarySuggester(InMemoryBeneficiaryHistory([
+        for (final name in ['Cơm gà', 'Bún bò'])
+          BeneficiaryHistoryItem(
+              billId: 'x',
+              scopeNamespace: 'user:an',
+              groupId: 'g',
+              status: BillStatus.confirmed,
+              itemName: name,
+              categoryCode: 'FOOD_DRINK',
+              beneficiaryIds: ['an'])
+      ]));
+      expect(
+          await suggester.suggestBatch(
+              itemNames: ['Trà đào'],
+              groupId: 'g',
+              scopeNamespace: 'user:an',
+              allowedParticipantIds: ['an'],
+              categoryCodes: ['FOOD_DRINK']),
+          isEmpty);
+    });
+
+    test('concurrent groups stay isolated and disposal rejects pending SQL',
+        () async {
+      await seed(bill('x', 'an'));
+      final results = await Future.wait(
+          [read(), source.load(scopeNamespace: 'user:an', groupId: 'other')]);
+      expect(results.first.single.billId, 'x');
+      expect(results.last, isEmpty);
+      final pending = read();
+      source.dispose();
+      await expectLater(pending, throwsStateError);
+    });
+
+    test(
+        'exact confidence reflects distinct bill votes, retaining ID tie break',
+        () async {
+      await seed(bill('x', 'an'));
+      await seed(bill('y', 'bo'));
+      final BeneficiarySuggester suggester =
+          HistoryBeneficiarySuggester(source);
+      Future<BeneficiarySuggestion?> pick() => suggester.suggest(
+          itemName: 'Cơm gà',
+          scopeNamespace: 'user:an',
+          allowedParticipantIds: ['an', 'bo']);
+      final tied = await pick();
+      expect(tied!.beneficiaryIds, ['an']);
+      expect(tied.confidence, 0.5);
+      await seed(bill('z', 'bo'));
+      expect((await pick())!.confidence, closeTo(2 / 3, 0.001));
+    });
+
+    test('fuzzy does not confuse changed ingredients, sizes or single tokens',
+        () async {
+      for (final pair in [
+        ('Trà sữa trân châu đen', 'Trà sữa trân châu trắng'),
+        ('Cơm rang tôm', 'Cơm rang cốm'),
+        ('Cà phê sữa đá size 500', 'Cà phê sữa đá size 600'),
+        ('Bánh', 'Bánh mì'),
+      ]) {
+        final suggester =
+            HistoryBeneficiarySuggester(InMemoryBeneficiaryHistory([
+          BeneficiaryHistoryItem(
+              billId: 'x',
+              scopeNamespace: 'user:an',
+              groupId: null,
+              status: BillStatus.confirmed,
+              itemName: pair.$1,
+              beneficiaryIds: ['an'])
+        ]));
+        expect(
+            await suggester.suggest(
+                itemName: pair.$2,
+                scopeNamespace: 'user:an',
+                allowedParticipantIds: ['an']),
+            isNull,
+            reason: pair.toString());
+      }
+    });
+  });
+
+  for (final diverse in [false, true]) {
+    final distinct = diverse ? 300 : 10;
+    test('benchmark: 20 items, $distinct unique names, zero HTTP', () async {
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _SpyApiClient();
+      final now = DateTime.utc(2026, 12, 15, 10, 0);
+
+      final dishes = [
+        ('Cà phê đen', ['binh'], 'FOOD_DRINK'),
+        ('Cà phê sữa đá', ['chi'], 'FOOD_DRINK'),
+        ('Phở bò tái chín', ['an', 'binh'], 'FOOD_DRINK'),
+        ('Bánh mì thịt', ['binh'], 'FOOD_DRINK'),
+        ('Trà sữa trân châu đường đen', ['an', 'chi'], 'FOOD_DRINK'),
+        ('Bún đậu mắm tôm', ['an', 'binh', 'chi'], 'FOOD_DRINK'),
+        ('Cơm tấm sườn bì', ['binh'], 'FOOD_DRINK'),
+        ('Grab đi ăn', ['an', 'binh', 'chi'], 'TRANSPORT'),
+        ('Nước suối Aquafina', ['an'], 'FOOD_DRINK'),
+        ('Lẩu Thái hải sản', ['an', 'binh', 'chi'], 'FOOD_DRINK'),
+      ];
+      // Synthetic menu, fixed order. Keep shared prefixes but vary ingredients
+      // and preparation instead of appending a unique id to the same few names.
+      if (diverse) {
+        const bases = [
+          'Cơm',
+          'Mì',
+          'Bún',
+          'Phở',
+          'Bánh mì',
+          'Cháo',
+          'Miến',
+          'Gỏi',
+          'Hủ tiếu',
+          'Bánh cuốn'
+        ];
+        const toppings = [
+          'bò',
+          'gà',
+          'tôm',
+          'cá',
+          'mực',
+          'thịt heo',
+          'vịt',
+          'nấm',
+          'đậu hũ',
+          'lươn'
+        ];
+        const styles = ['xào', 'nướng', 'sốt tiêu'];
+        for (final base in bases) {
+          for (final topping in toppings) {
+            for (final style in styles) {
+              if (dishes.length == distinct) break;
+              dishes.add((
+                '$base $topping $style',
+                dishes[dishes.length % 10].$2,
+                'FOOD_DRINK'
+              ));
+            }
+          }
+        }
+      }
+      int dishIndex(int b, int k) =>
+          ((diverse ? 3 * b : b) + k) % dishes.length;
+      final bills = <BillDetail>[
+        for (var b = 0; b < 100; b++)
+          _makeBill(
+            'bench-bill-$b',
+            groupId: 'grp-bench',
+            confirmedAt: now.subtract(Duration(hours: b)).toIso8601String(),
+            items: [
+              for (var k = 0; k < 3; k++)
+                (
+                  name: dishes[dishIndex(b, k)].$1,
+                  ids: dishes[dishIndex(b, k)].$2,
+                  category: dishes[dishIndex(b, k)].$3,
+                ),
+            ],
+          ),
+      ];
+      expect(bills.expand((bill) => bill.items).map((i) => i.name).toSet(),
+          hasLength(distinct));
+      await _seedAccountCache(cache,
+          userId: 'an', bills: bills, fetchedAt: now);
+      if (diverse) {
+        // RemoteBillRepository writes both the page and per-bill entries.
+        await _seedAccountCache(cache,
+            userId: 'an', bills: bills, fetchedAt: now, asVaultList: true);
+      }
+
+      final repo = RemoteBillRepository(api, cacheStore: cache, userId: 'an');
+      final source = BillRepositoryBeneficiaryHistorySource(
+        repository: repo,
+        scopeNamespace: 'user:an',
+        localDb: db,
+        cacheStore: cache,
+        userId: 'an',
+        now: () => now,
+      );
+      final suggester = HistoryBeneficiarySuggester(
+        source,
+        categoryClassifier: _loadClassifier(),
+      );
+
+      final query20 = diverse
+          ? const [
+              'Cơm bò xào',
+              'Mì gà nướng',
+              'Bún cá sốt tiêu',
+              'Phở tôm xào',
+              'Bánh mì thịt heo nướng',
+              'Cháo vịt xào',
+              'Miến nấm xào',
+              'Bánh mỳ thịt',
+              'Phở bò',
+              'Tra sua tran chau',
+              'Cà phê denn',
+              'Bún đậu',
+              'Hủ tiếu nấm',
+              'Gỏi đậu hũ',
+              'Cháo lươn',
+              'Bánh cuốn nóng',
+              'Trà đào cam sả',
+              'Bún bò Huế',
+              'Taxi sân bay',
+              'Khoản chưa phân loại',
+            ]
+          : const [
+              'Cà phê đen',
+              'Ca phe sua',
+              'Phở bò',
+              'Bánh mỳ thịt',
+              'Trà sữa trân châu',
+              'Bún đậu',
+              'Cơm tấm sườn',
+              'Grab',
+              'Nước suối',
+              'Lẩu Thái',
+              'Cà phê denn',
+              'Bánh cuốn nóng',
+              'Gà rán giòn',
+              'Trà đào cam sả',
+              'Hủ tiếu Nam Vang',
+              'Bún bò Huế',
+              'Bia Tiger',
+              'Chè khúc bạch',
+              'Mì Quảng',
+              'Khoản chưa phân loại',
+            ];
+
+      // SQLite is open and seeded. Cold drops the source projection before
+      // every call. Report first use separately from repeated cold and warm.
+      final counts = <int>{};
+      Future<List<double>> measure({required bool cold}) async {
+        final timings = <double>[];
+        for (var run = 0; run < 20; run++) {
+          if (cold) source.invalidateCache();
+          final sw = Stopwatch()..start();
+          final res = await suggester.suggestBatch(
+            itemNames: query20,
+            scopeNamespace: 'user:an',
+            groupId: 'grp-bench',
+            allowedParticipantIds: const ['an', 'binh', 'chi'],
+          );
+          sw.stop();
+          counts.add(res.length);
+          timings.add(sw.elapsedMicroseconds / 1000.0);
+        }
+        return timings;
+      }
+
+      final cold = await measure(cold: true);
+      final firstMs = cold.first;
+      cold.sort();
+      final warm = await measure(cold: false)
+        ..sort();
+      double median(List<double> values) => (values[9] + values[10]) / 2;
+      expect(counts.single, greaterThan(0));
+
+      // ignore: avoid_print
+      print(
+        'AI11_BENCHMARK_20_ITEMS: names=$distinct, first_ms=${firstMs.toStringAsFixed(2)}, '
+        'cold_median_ms=${median(cold).toStringAsFixed(2)}, cold_p95_ms=${cold[18].toStringAsFixed(2)}, '
+        'warm_median_ms=${median(warm).toStringAsFixed(2)}, '
+        'warm_p95_ms=${warm[18].toStringAsFixed(2)}, '
+        'cold_max_ms=${cold.last.toStringAsFixed(2)}, warm_max_ms=${warm.last.toStringAsFixed(2)}, '
+        'http_calls=${api.calls.length}, '
+        'matched_count=${counts.single}/20',
+      );
+
+      expect(api.calls, isEmpty);
+      expect(warm[18], lessThan(20.0));
+      // Run the cold gate separately to distinguish host contention during
+      // parallel widget tests from latency measured in the isolated audit.
+      if (const bool.fromEnvironment('AI11_LATENCY_GATE')) {
+        expect(firstMs, lessThan(20.0));
+        expect(cold[18], lessThan(20.0));
+      }
+    });
+  }
 }

@@ -95,7 +95,7 @@ class _PreparedHistoryIndex {
     required this.recentGroupCombos,
   });
 
-  final Map<String, Map<String, _ComboVotes>> exactByName;
+  final Map<String, _IndexedItemEntry> exactByName;
   final List<_IndexedItemEntry> fuzzyEntries;
   final Map<String, Map<String, _ComboVotes>> byCategory;
   final Map<String, _ComboVotes> recentGroupCombos;
@@ -139,17 +139,23 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     List<String?>? categoryCodes,
   }) async {
     final allowed = allowedParticipantIds.where((id) => id.isNotEmpty).toSet();
-    if (itemNames.isEmpty ||
-        scopeNamespace.trim().isEmpty ||
-        allowed.isEmpty) {
+    if (itemNames.isEmpty || scopeNamespace.trim().isEmpty || allowed.isEmpty) {
       return const {};
     }
 
-    final normalizedQueries = <int, String>{};
+    // The editor may reorder or remove items while SQLite is loading.
+    final normalizedQueries =
+        <int, ({String raw, String normalized, String? category})>{};
     for (var i = 0; i < itemNames.length; i++) {
       final norm = normalizeVietnameseText(itemNames[i]);
       if (norm.isNotEmpty) {
-        normalizedQueries[i] = norm;
+        normalizedQueries[i] = (
+          raw: itemNames[i],
+          normalized: norm,
+          category: categoryCodes != null && i < categoryCodes.length
+              ? categoryCodes[i]
+              : null,
+        );
       }
     }
     if (normalizedQueries.isEmpty) {
@@ -174,15 +180,11 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     final results = <int, BeneficiarySuggestion>{};
     for (final entry in normalizedQueries.entries) {
       final idx = entry.key;
-      final explicitCat =
-          categoryCodes != null && idx < categoryCodes.length
-              ? categoryCodes[idx]
-              : null;
       final suggestion = _resolveFromIndex(
         index: index,
-        rawName: itemNames[idx],
-        normalizedQuery: entry.value,
-        explicitCategoryCode: explicitCat,
+        rawName: entry.value.raw,
+        normalizedQuery: entry.value.normalized,
+        explicitCategoryCode: entry.value.category,
         groupId: groupId,
       );
       if (suggestion != null) {
@@ -198,7 +200,6 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     required String? groupId,
     required Set<String> allowed,
   }) {
-    final exactByName = <String, Map<String, _ComboVotes>>{};
     final fuzzyEntriesByName = <String, _IndexedItemEntry>{};
     final byCategory = <String, Map<String, _ComboVotes>>{};
     final validGroupRows = <({
@@ -209,6 +210,7 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
       int order,
     })>[];
 
+    final normalizedNames = <String, String>{};
     final comboCache = <String, ({String key, List<String> ids})>{};
     var order = 0;
 
@@ -222,22 +224,18 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
         continue;
       }
 
-      final ids = row.beneficiaryIds.toSet().toList()..sort();
+      final ids = row.beneficiaryIds.length == 1
+          ? row.beneficiaryIds
+          : (row.beneficiaryIds.toSet().toList()..sort());
       final rawKey = ids.join('\u0000');
       final combo = comboCache.putIfAbsent(
         rawKey,
         () => (key: jsonEncode(ids), ids: List.unmodifiable(ids)),
       );
 
-      final normName = normalizeVietnameseText(row.itemName);
+      final normName = normalizedNames.putIfAbsent(
+          row.itemName, () => normalizeVietnameseText(row.itemName));
       if (normName.isNotEmpty) {
-        final nameCombos =
-            exactByName.putIfAbsent(normName, () => <String, _ComboVotes>{});
-        nameCombos
-            .putIfAbsent(combo.key, () => _ComboVotes(combo.ids))
-            .bills
-            .add(row.billId);
-
         final indexedEntry = fuzzyEntriesByName.putIfAbsent(
           normName,
           () => _IndexedItemEntry(normName, _tokenize(normName)),
@@ -251,7 +249,8 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
       var catCode = row.categoryCode?.trim();
       if ((catCode == null || catCode.isEmpty) && categoryClassifier != null) {
         final classified = categoryClassifier!.classify(row.itemName);
-        if (!classified.isFallback && classified.categoryCode != 'UNCATEGORIZED') {
+        if (!classified.isFallback &&
+            classified.categoryCode != 'UNCATEGORIZED') {
           catCode = classified.categoryCode;
         }
       }
@@ -299,10 +298,8 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
           }
           return a.value.order.compareTo(b.value.order);
         });
-      final allowedRecentBills = sortedBills
-          .take(_recentGroupBillCap)
-          .map((e) => e.key)
-          .toSet();
+      final allowedRecentBills =
+          sortedBills.take(_recentGroupBillCap).map((e) => e.key).toSet();
       for (final row in validGroupRows) {
         if (!allowedRecentBills.contains(row.billId)) continue;
         recentGroupCombos
@@ -313,7 +310,7 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     }
 
     return _PreparedHistoryIndex(
-      exactByName: exactByName,
+      exactByName: fuzzyEntriesByName,
       fuzzyEntries: fuzzyEntriesByName.values.toList(growable: false),
       byCategory: byCategory,
       recentGroupCombos: recentGroupCombos,
@@ -328,7 +325,7 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     required String? groupId,
   }) {
     // Tier 1: Exact normalized Vietnamese match (preserves AI5 behavior).
-    final exactCandidates = index.exactByName[normalizedQuery];
+    final exactCandidates = index.exactByName[normalizedQuery]?.combos;
     if (exactCandidates != null && exactCandidates.isNotEmpty) {
       final ranked = exactCandidates.values.toList()
         ..sort((a, b) {
@@ -342,7 +339,8 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
         matchCount: count,
         reasonText:
             'Cùng món và tổ hợp người hưởng trong $count hóa đơn đã xác nhận.',
-        confidence: 1.0,
+        // Keep AI5 tie-breaking. A name match can have conflicting votes.
+        confidence: count / ranked.fold<int>(0, (n, c) => n + c.bills.length),
       );
     }
 
@@ -409,7 +407,8 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     if ((effectiveCategory == null || effectiveCategory.isEmpty) &&
         categoryClassifier != null) {
       final classified = categoryClassifier!.classify(rawName);
-      if (!classified.isFallback && classified.categoryCode != 'UNCATEGORIZED') {
+      if (!classified.isFallback &&
+          classified.categoryCode != 'UNCATEGORIZED') {
         effectiveCategory = classified.categoryCode;
       }
     }
@@ -498,7 +497,13 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     String hNorm,
     List<String> hTokens,
   ) {
-    if (qTokens.isEmpty || hTokens.isEmpty) return 0.0;
+    // A generic single word is insufficient evidence for a different dish.
+    // Require a shared anchor before allocating the per-pair match buffers.
+    final shorterLen = math.min(qTokens.length, hTokens.length);
+    final longerLen = math.max(qTokens.length, hTokens.length);
+    if (shorterLen < 2 ||
+        longerLen > 2 * shorterLen ||
+        !qTokens.any(hTokens.contains)) return 0.0;
 
     final usedHistory = List<bool>.filled(hTokens.length, false);
     final usedQuery = List<bool>.filled(qTokens.length, false);
@@ -545,6 +550,11 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
         if (usedHistory[hi]) continue;
         final ht = hTokens[hi];
         if (ht.length < 3) continue;
+        // Short substitutions often change the ingredient (tom/com).
+        // Keep insertions like den/denn, never fuzz numeric quantities.
+        if ((qt.length == ht.length && qt.length < 5) ||
+            _digit.hasMatch(qt) ||
+            _digit.hasMatch(ht)) continue;
         if (_isEditDistanceOne(qt, ht)) {
           usedQuery[qi] = true;
           usedHistory[hi] = true;
@@ -555,21 +565,14 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
       }
     }
 
-    if (matchedCount == 0) return 0.0;
-
-    final shorterLen = math.min(qTokens.length, hTokens.length);
-    final longerLen = math.max(qTokens.length, hTokens.length);
+    // Extra qualifiers are OK, conflicting tokens on both sides are not.
+    if (matchedCount != shorterLen) return 0.0;
     final containment = matchedWeight / shorterLen;
     final unionTokens = qTokens.length + hTokens.length - matchedCount;
     final jaccard = unionTokens > 0 ? matchedWeight / unionTokens : 0.0;
 
     // Fast reject before computing trigrams.
-    final allowsSubset = containment >= 0.90 &&
-        (shorterLen >= 2 ||
-            (shorterLen == 1 &&
-                qTokens.first.length >= 3 &&
-                longerLen <= 3)) &&
-        jaccard >= 0.50;
+    final allowsSubset = containment >= 0.90 && jaccard >= 0.50;
     final allowsNearIdentical = jaccard >= 0.60;
     if (!allowsSubset && !allowsNearIdentical) {
       return 0.0;
@@ -578,8 +581,7 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     final trigram = trigramSimilarity(qNorm, hNorm);
     var best = 0.0;
     if (allowsSubset) {
-      final subsetScore =
-          0.55 * containment + 0.30 * jaccard + 0.15 * trigram;
+      final subsetScore = 0.55 * containment + 0.30 * jaccard + 0.15 * trigram;
       if (subsetScore > best) best = subsetScore;
     }
     if (allowsNearIdentical && trigram >= 0.60) {
@@ -588,6 +590,8 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     }
     return best;
   }
+
+  static final _digit = RegExp(r'[0-9]');
 
   static String _foldIY(String token) =>
       token.contains('y') ? token.replaceAll('y', 'i') : token;

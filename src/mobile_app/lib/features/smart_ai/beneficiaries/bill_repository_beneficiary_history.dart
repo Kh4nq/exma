@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../../../core/storage/exma_local_db.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
@@ -34,7 +36,7 @@ class BillRepositoryBeneficiaryHistorySource
 
   bool _active = true;
   bool _lastLoadSkippedStaleCache = false;
-  String? _cachedAccountSignature;
+  List<_CacheRow>? _cachedAccountSignature;
   DateTime? _cachedMinFetchedAt;
   List<_CachedBill>? _cachedAccountConfirmedBills;
   final Map<String?, List<BeneficiaryHistoryItem>> _cachedAccountRowsByGroup =
@@ -48,6 +50,7 @@ class BillRepositoryBeneficiaryHistorySource
 
   /// Clears in-memory cached projections so the next load re-reads local storage.
   void invalidateCache() {
+    _lastLoadSkippedStaleCache = false;
     _cachedAccountSignature = null;
     _cachedMinFetchedAt = null;
     _cachedAccountConfirmedBills = null;
@@ -99,7 +102,9 @@ class BillRepositoryBeneficiaryHistorySource
   }) {
     final rows = <BeneficiaryHistoryItem>[];
     for (final bill in bills) {
-      if (!bill.isConfirmed || bill.groupId != groupId || !bill.hasAllocations) {
+      if (!bill.isConfirmed ||
+          bill.groupId != groupId ||
+          !bill.hasAllocations) {
         continue;
       }
       for (final item in bill.items) {
@@ -126,7 +131,6 @@ class BillRepositoryBeneficiaryHistorySource
     final trimmedId = id.trim();
     if (trimmedId.isEmpty) return null;
     final isConfirmed = status.toUpperCase() == 'CONFIRMED';
-    final version = j['version'] is int ? j['version'] as int : 1;
     final groupId = j['group_id'] as String?;
     final recordedAt =
         DateTime.tryParse(j['confirmed_at'] as String? ?? '')?.toUtc() ??
@@ -147,6 +151,7 @@ class BillRepositoryBeneficiaryHistorySource
         if (itemName is! String ||
             itemName.trim().isEmpty ||
             lineTotal is! int ||
+            lineTotal < 0 ||
             rawAllocs is! List ||
             rawAllocs.isEmpty) {
           hasAllocations = false;
@@ -154,7 +159,9 @@ class BillRepositoryBeneficiaryHistorySource
         }
         final ids = <String>[];
         final seenIds = <String>{};
-        var shareSum = BigInt.zero;
+        // Subtract bounded non-negative shares to avoid overflow without
+        // allocating BigInts per allocation. The remainder must be zero.
+        var remaining = lineTotal;
         var validItem = true;
         for (final rawAlloc in rawAllocs) {
           if (rawAlloc is! Map<String, dynamic>) {
@@ -166,14 +173,16 @@ class BillRepositoryBeneficiaryHistorySource
           if (bid is! String ||
               bid.trim().isEmpty ||
               share is! int ||
+              share < 0 ||
+              share > remaining ||
               !seenIds.add(bid)) {
             validItem = false;
             break;
           }
           ids.add(bid);
-          shareSum += BigInt.from(share);
+          remaining -= share;
         }
-        if (!validItem || shareSum != BigInt.from(lineTotal)) {
+        if (!validItem || remaining != 0) {
           hasAllocations = false;
           break;
         }
@@ -191,7 +200,6 @@ class BillRepositoryBeneficiaryHistorySource
     return _CachedBill(
       id: trimmedId,
       groupId: groupId,
-      version: version,
       isConfirmed: isConfirmed,
       hasAllocations: hasAllocations,
       recordedAt: recordedAt,
@@ -243,179 +251,163 @@ class BillRepositoryBeneficiaryHistorySource
     required String? groupId,
   }) async {
     final effectiveUserId = _resolveAccountUserId();
-    if (effectiveUserId == null) return const [];
+    if (effectiveUserId == null || scopeNamespace != 'user:$effectiveUserId') {
+      return const [];
+    }
 
-    final now = _now();
-    if (localDb != null) {
+    final List<_CacheRow> snapshot;
+    final store = cacheStore;
+    if (store is WebBillHistoryCache) {
+      snapshot = store._snapshot(effectiveUserId);
+    } else if (localDb != null) {
       try {
         final db = await localDb!.database;
         _checkActive();
-        final fpRows = await db.rawQuery(
-          "SELECT COUNT(*) AS cnt, "
-          "COALESCE(MAX(fetched_at), '') AS max_fetched, "
-          "COALESCE(SUM(version), 0) AS sum_ver, "
-          "COALESCE(MAX(rowid), 0) AS max_rid "
-          "FROM account_read_cache "
-          "WHERE user_id = ? AND entity_type IN ('BILL', 'BILL_LIST')",
-          [effectiveUserId],
-        );
+        // One SELECT gives the signature and data the same SQLite snapshot.
+        // Compare actual contents: rowids can be reused after clearForUser.
+        final rows = await db.query('account_read_cache',
+            columns: [
+              'entity_type',
+              'entity_id',
+              'payload_json',
+              'fetched_at',
+              'version'
+            ],
+            where: "user_id = ? AND entity_type IN ('BILL', 'BILL_LIST')",
+            whereArgs: [effectiveUserId],
+            orderBy: 'entity_type, entity_id');
         _checkActive();
-        final fp = fpRows.first;
-        final signature =
-            '${fp['cnt']}|${fp['max_fetched']}|${fp['sum_ver']}|${fp['max_rid']}';
-        final cacheNotExpired = allowStaleCache ||
-            _cachedMinFetchedAt == null ||
-            now.difference(_cachedMinFetchedAt!) <= maxCacheAge;
-
-        if (_cachedAccountSignature == signature &&
-            cacheNotExpired &&
-            _cachedAccountConfirmedBills != null) {
-          return _cachedAccountRowsByGroup.putIfAbsent(
-            groupId,
-            () => _projectCachedBills(
-              bills: _cachedAccountConfirmedBills!,
-              scopeNamespace: scopeNamespace,
-              groupId: groupId,
-            ),
-          );
-        }
-
-        _lastLoadSkippedStaleCache = false;
-        _cachedAccountRowsByGroup.clear();
-        _cachedAccountConfirmedBills = null;
-        _cachedMinFetchedAt = null;
-        _cachedAccountSignature = null;
-
-        final cacheRows = await db.query(
-          'account_read_cache',
-          columns: ['entity_type', 'payload_json', 'fetched_at'],
-          where: "user_id = ? AND entity_type IN ('BILL', 'BILL_LIST')",
-          whereArgs: [effectiveUserId],
-        );
-        _checkActive();
-
-        if (cacheRows.isNotEmpty) {
-          final merged =
-              <String, ({_CachedBill bill, DateTime fetchedAt, bool isDetail})>{};
-          DateTime? minIncludedFetchedAt;
-
-          void absorbCandidate(
-            _CachedBill? bill,
-            DateTime fetchedAt,
-            bool isDetail,
-          ) {
-            if (bill == null) return;
-            final existing = merged[bill.id];
-            if (existing == null) {
-              merged[bill.id] =
-                  (bill: bill, fetchedAt: fetchedAt, isDetail: isDetail);
-              return;
-            }
-            final replace = bill.version > existing.bill.version ||
-                (bill.version == existing.bill.version &&
-                    ((isDetail && !existing.isDetail) ||
-                        (bill.hasAllocations && !existing.bill.hasAllocations) ||
-                        fetchedAt.isAfter(existing.fetchedAt)));
-            if (replace) {
-              merged[bill.id] =
-                  (bill: bill, fetchedAt: fetchedAt, isDetail: isDetail);
-            }
-          }
-
-          for (final row in cacheRows) {
-            final fetchedAt =
-                DateTime.tryParse(row['fetched_at'] as String? ?? '')?.toUtc();
-            if (fetchedAt == null) continue;
-            if (!allowStaleCache && now.difference(fetchedAt) > maxCacheAge) {
-              _lastLoadSkippedStaleCache = true;
-              continue;
-            }
-            if (minIncludedFetchedAt == null ||
-                fetchedAt.isBefore(minIncludedFetchedAt)) {
-              minIncludedFetchedAt = fetchedAt;
-            }
-
-            try {
-              final decoded =
-                  jsonDecode(row['payload_json'] as String) as Map<String, dynamic>;
-              final entityType = row['entity_type'] as String;
-              if (entityType == 'BILL') {
-                absorbCandidate(_parseCachedBill(decoded), fetchedAt, true);
-              } else if (entityType == 'BILL_LIST') {
-                final items = decoded['items'];
-                if (items is List) {
-                  for (final raw in items) {
-                    if (raw is Map<String, dynamic>) {
-                      absorbCandidate(_parseCachedBill(raw), fetchedAt, false);
-                    }
-                  }
-                }
-              }
-            } catch (_) {
-              // Skip malformed cache payloads without blocking valid rows.
-            }
-          }
-
-          final confirmed = merged.values
-              .map((entry) => entry.bill)
-              .where((bill) => bill.isConfirmed && bill.hasAllocations)
-              .toList(growable: false);
-
-          _cachedAccountSignature = signature;
-          _cachedMinFetchedAt = minIncludedFetchedAt;
-          _cachedAccountConfirmedBills = confirmed;
-          return _cachedAccountRowsByGroup.putIfAbsent(
-            groupId,
-            () => _projectCachedBills(
-              bills: confirmed,
-              scopeNamespace: scopeNamespace,
-              groupId: groupId,
-            ),
-          );
-        }
-      } on StateError {
-        if (!_active) rethrow;
-        // Fall through to cacheStore fallback if SQLite is uninitialized.
+        snapshot = [
+          for (final row in rows)
+            (
+              detail: row['entity_type'] == 'BILL',
+              id: row['entity_id'] as String,
+              payload: row['payload_json'] as String,
+              fetched: row['fetched_at'] as String,
+              version: row['version'] as int
+            )
+        ];
       } catch (_) {
-        // Fall through to cacheStore fallback if SQLite is unavailable.
-      }
-    }
-
-    if (cacheStore != null) {
-      _lastLoadSkippedStaleCache = false;
-      final cached = await cacheStore!.get(
-        userId: effectiveUserId,
-        entityType: 'BILL_LIST',
-        entityId: 'vault:default',
-      );
-      _checkActive();
-      if (cached == null) return const [];
-      final fetchedAt = (cached['fetched_at'] as DateTime?)?.toUtc();
-      if (!allowStaleCache &&
-          fetchedAt != null &&
-          now.difference(fetchedAt) > maxCacheAge) {
-        _lastLoadSkippedStaleCache = true;
+        _checkActive();
+        invalidateCache();
         return const [];
       }
-      final payload = cached['payload'] as Map<String, dynamic>?;
-      final rawItems = payload?['items'];
-      if (rawItems is! List) return const [];
-      final bills = <BillDetail>[];
-      for (final raw in rawItems) {
-        if (raw is Map<String, dynamic>) {
-          try {
-            bills.add(BillDetail.fromJson(raw));
-          } catch (_) {}
-        }
-      }
-      return _projectBills(
-        bills: bills,
-        scopeNamespace: scopeNamespace,
-        groupId: groupId,
-      );
+    } else {
+      // A vault page alone cannot distinguish uncached from revoked details.
+      return const [];
     }
 
-    return const [];
+    final now = _now();
+    if (!listEquals(snapshot, _cachedAccountSignature) ||
+        (!allowStaleCache &&
+            _cachedMinFetchedAt != null &&
+            now.difference(_cachedMinFetchedAt!) > maxCacheAge)) {
+      _cachedAccountRowsByGroup.clear();
+      _cachedAccountConfirmedBills = _mergeSnapshot(snapshot, now);
+      _cachedAccountSignature = snapshot;
+    }
+    return _cachedAccountRowsByGroup.putIfAbsent(
+        groupId,
+        () => _projectCachedBills(
+            bills: _cachedAccountConfirmedBills!,
+            scopeNamespace: scopeNamespace,
+            groupId: groupId));
+  }
+
+  List<_CachedBill> _mergeSnapshot(List<_CacheRow> rows, DateTime now) {
+    _lastLoadSkippedStaleCache = false;
+    _cachedMinFetchedAt = null;
+    final fetchedTimes = <String, DateTime?>{};
+    final details = <String>{};
+    final merged = <String,
+        ({
+      Map<String, dynamic> data,
+      int version,
+      bool confirmed,
+      bool detail,
+      DateTime fetched
+    })>{};
+
+    for (final row in rows) {
+      final fetched = fetchedTimes.putIfAbsent(
+          row.fetched, () => DateTime.tryParse(row.fetched)?.toUtc());
+      if (fetched == null) continue;
+      final stale = !allowStaleCache && now.difference(fetched) > maxCacheAge;
+      if (stale) {
+        _lastLoadSkippedStaleCache = true;
+      } else if (_cachedMinFetchedAt == null ||
+          fetched.isBefore(_cachedMinFetchedAt!)) {
+        _cachedMinFetchedAt = fetched;
+      }
+
+      void absorb(Object? raw) {
+        if (raw is! Map<String, dynamic>) return;
+        final id = raw['id'];
+        final version = raw['version'];
+        if (id is! String ||
+            id.trim().isEmpty ||
+            version is! int ||
+            version < 1) return;
+        if (row.detail) {
+          if (row.id != id || row.version != version) return;
+          if (!stale) details.add(id);
+        }
+        // Version precedes freshness. Never revive a lower confirmed version
+        // when a cancellation is older than the TTL or lacks item details.
+        final confirmed = raw['status'] == 'CONFIRMED';
+        final prev = merged[id];
+        if (prev != null) {
+          if (version < prev.version) return;
+          if (version == prev.version) {
+            if (confirmed != prev.confirmed) {
+              if (confirmed) return;
+            } else if (row.detail != prev.detail) {
+              if (!row.detail) return;
+            } else if (!fetched.isAfter(prev.fetched)) {
+              return;
+            }
+          }
+        }
+        merged[id] = (
+          data: raw,
+          version: version,
+          confirmed: confirmed,
+          detail: row.detail,
+          fetched: fetched
+        );
+      }
+
+      try {
+        final payload = row.payload;
+        final data = payload is String ? jsonDecode(payload) : payload;
+        if (row.detail) {
+          absorb(data);
+        } else if (data is Map && data['items'] is List) {
+          for (final item in data['items']) {
+            absorb(item);
+          }
+        }
+      } on FormatException {
+        continue;
+      }
+    }
+
+    // RemoteBillRepository mirrors each page into BILL and removes BILL on
+    // detail 403/404. A surviving list is never proof of continued access.
+    final bills = <_CachedBill>[];
+    for (final id in details) {
+      final winner = merged[id]!;
+      if (!winner.confirmed ||
+          (!allowStaleCache && now.difference(winner.fetched) > maxCacheAge))
+        continue;
+      try {
+        final bill = _parseCachedBill(winner.data);
+        if (bill != null && bill.hasAllocations) bills.add(bill);
+      } on TypeError {
+        // Malformed optional fields must not suppress other valid bills.
+      }
+    }
+    return bills;
   }
 
   Future<List<BeneficiaryHistoryItem>> _loadFromGuestSqlite({
@@ -485,10 +477,10 @@ class BillRepositoryBeneficiaryHistorySource
       }
       if (invalidBills.contains(billId)) continue;
 
-      final recordedAt =
-          DateTime.tryParse(row['confirmed_at'] as String? ?? '')?.toUtc() ??
-              DateTime.tryParse(row['purchase_date'] as String? ?? '')?.toUtc() ??
-              DateTime.tryParse(row['created_at'] as String? ?? '')?.toUtc();
+      final recordedAt = DateTime.tryParse(row['confirmed_at'] as String? ?? '')
+              ?.toUtc() ??
+          DateTime.tryParse(row['purchase_date'] as String? ?? '')?.toUtc() ??
+          DateTime.tryParse(row['created_at'] as String? ?? '')?.toUtc();
 
       final billItems = itemsByBill.putIfAbsent(billId, () => {});
       final current = billItems[itemId];
@@ -588,10 +580,9 @@ class BillRepositoryBeneficiaryHistorySource
     final rows = <BeneficiaryHistoryItem>[];
     for (final bill in bills) {
       if (!_matches(bill, groupId) || !_hasItemAllocations(bill)) continue;
-      final recordedAt =
-          DateTime.tryParse(bill.confirmedAt ?? '')?.toUtc() ??
-              DateTime.tryParse(bill.purchaseDate)?.toUtc() ??
-              DateTime.tryParse(bill.createdAt)?.toUtc();
+      final recordedAt = DateTime.tryParse(bill.confirmedAt ?? '')?.toUtc() ??
+          DateTime.tryParse(bill.purchaseDate)?.toUtc() ??
+          DateTime.tryParse(bill.createdAt)?.toUtc();
       for (final item in bill.items) {
         rows.add(BeneficiaryHistoryItem(
           billId: bill.id,
@@ -607,6 +598,83 @@ class BillRepositoryBeneficiaryHistorySource
     }
     return List.unmodifiable(rows);
   }
+}
+
+typedef _CacheRow = ({
+  bool detail,
+  String id,
+  Object payload,
+  String fetched,
+  int version
+});
+
+/// Session-local mirror of existing Web repository writes. No provider reads
+/// that could initialize or refresh a network-backed FutureProvider.
+class WebBillHistoryCache implements AccountReadCacheStore {
+  WebBillHistoryCache(this._userId);
+  final String _userId;
+  final _rows = <String, _CacheRow>{};
+  bool _active = true;
+
+  List<_CacheRow> _snapshot(String userId) =>
+      _active && userId == _userId ? _rows.values.toList() : const [];
+
+  void dispose() {
+    _active = false;
+    _rows.clear();
+  }
+
+  @override
+  Future<void> put(
+      {required String userId,
+      required String entityType,
+      required String entityId,
+      required Map<String, dynamic> payload,
+      required int version,
+      DateTime? fetchedAt}) async {
+    // listBills also writes each BILL. Keep one bounded copy per bill.
+    if (!_active || userId != _userId || entityType != 'BILL') return;
+    final previous = _rows[entityId];
+    if (previous != null) {
+      final old = previous.payload as Map<String, dynamic>;
+      if (previous.version > version ||
+          (previous.version == version && old['status'] == 'CANCELLED')) {
+        return;
+      }
+    }
+    _rows.remove(entityId);
+    _rows[entityId] = (
+      detail: true,
+      id: entityId,
+      payload: payload,
+      fetched: (fetchedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      version: version
+    );
+    if (_rows.length > 500) _rows.remove(_rows.keys.first);
+  }
+
+  @override
+  Future<void> delete(
+      {required String userId,
+      required String entityType,
+      required String entityId}) async {
+    if (userId != _userId) return;
+    if (entityType == 'BILL_LIST') _rows.clear();
+    if (entityType == 'BILL') _rows.remove(entityId);
+  }
+
+  @override
+  Future<void> clearForUser(String userId) async {
+    if (userId == _userId) _rows.clear();
+  }
+
+  // The mirror is private to AI. Keep Web repository offline semantics.
+  @override
+  Future<Map<String, dynamic>?> get(
+          {required String userId,
+          required String entityType,
+          required String entityId}) async =>
+      null;
 }
 
 class _CachedBillItem {
@@ -625,7 +693,6 @@ class _CachedBill {
   const _CachedBill({
     required this.id,
     required this.groupId,
-    required this.version,
     required this.isConfirmed,
     required this.hasAllocations,
     required this.recordedAt,
@@ -634,7 +701,6 @@ class _CachedBill {
 
   final String id;
   final String? groupId;
-  final int version;
   final bool isConfirmed;
   final bool hasAllocations;
   final DateTime? recordedAt;
