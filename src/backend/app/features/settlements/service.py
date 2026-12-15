@@ -20,6 +20,7 @@ from app.features.settlements.calculator import (
 )
 from app.features.settlements.schemas import (
     ActiveBatchSummaryOut,
+    CounterpartyDebtOut,
     DebtsSummaryOut,
     MemberBalanceOut,
     ProposedTransferOut,
@@ -1196,3 +1197,91 @@ def confirm_received(
     db.flush()
 
     return _serialize_batch(db, batch)
+
+
+def list_debt_counterparties(
+    db: Session,
+    *,
+    current_user_id: str,
+) -> list[dict]:
+    """Danh sách người quen kèm số dư ròng 1-1, số hóa đơn chung/mở và transfer đang hoạt động.
+
+    Quy ước dấu net_balance_vnd:
+    - > 0: họ nợ bạn (creditor_id == current_user_id)
+    - < 0: bạn nợ họ (debtor_id == current_user_id)
+    - = 0: đã cân bằng
+    """
+    ob_rows = db.scalars(
+        select(ObligationLedger).where(
+            ObligationLedger.status.in_(["OPEN", "RESERVED", "SETTLED"]),
+            or_(
+                ObligationLedger.debtor_id == current_user_id,
+                ObligationLedger.creditor_id == current_user_id,
+            ),
+        )
+    ).all()
+
+    net_by_peer: dict[str, int] = {}
+    shared_bills_by_peer: dict[str, set[str]] = {}
+    open_bills_by_peer: dict[str, set[str]] = {}
+
+    for ob in ob_rows:
+        if ob.creditor_id == current_user_id:
+            peer_id = ob.debtor_id
+            delta = ob.remaining_amount_vnd
+        else:
+            peer_id = ob.creditor_id
+            delta = -ob.remaining_amount_vnd
+
+        shared_bills_by_peer.setdefault(peer_id, set()).add(ob.bill_id)
+        if ob.status in ("OPEN", "RESERVED"):
+            net_by_peer[peer_id] = net_by_peer.get(peer_id, 0) + delta
+            open_bills_by_peer.setdefault(peer_id, set()).add(ob.bill_id)
+        else:
+            net_by_peer.setdefault(peer_id, 0)
+
+    active_transfers = db.scalars(
+        select(TransferItem)
+        .where(
+            TransferItem.status.in_(
+                ["UNREPORTED", "PENDING_CONFIRMATION", "DISPUTED"]
+            ),
+            or_(
+                TransferItem.payer_id == current_user_id,
+                TransferItem.payee_id == current_user_id,
+            ),
+        )
+        .order_by(TransferItem.id.desc())
+    ).all()
+
+    active_transfer_by_peer: dict[str, str] = {}
+    for tr in active_transfers:
+        peer_id = tr.payee_id if tr.payer_id == current_user_id else tr.payer_id
+        active_transfer_by_peer.setdefault(peer_id, tr.id)
+        net_by_peer.setdefault(peer_id, 0)
+
+    peer_ids = set(net_by_peer.keys())
+    if not peer_ids:
+        return []
+
+    users_map = _load_users_map(db, peer_ids)
+    items = [
+        CounterpartyDebtOut(
+            user_id=pid,
+            display_name=users_map[pid].display_name if pid in users_map else pid,
+            net_balance_vnd=net_by_peer.get(pid, 0),
+            shared_bill_count=len(shared_bills_by_peer.get(pid, set())),
+            open_bill_count=len(open_bills_by_peer.get(pid, set())),
+            active_transfer_id=active_transfer_by_peer.get(pid),
+        )
+        for pid in peer_ids
+    ]
+    items.sort(
+        key=lambda x: (
+            -abs(x.net_balance_vnd),
+            -x.open_bill_count,
+            x.display_name.lower(),
+            x.user_id,
+        )
+    )
+    return [item.model_dump() for item in items]

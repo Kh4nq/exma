@@ -14,8 +14,10 @@ from app.features.auth.deps import get_current_user, get_email_adapter
 from app.features.auth.email_adapter import EmailSender
 from app.features.auth.schemas import (
     ChallengeOut,
+    LoginOut,
     LoginRequest,
     LogoutRequest,
+    RefreshTokenRequest,
     RegisterRequest,
     ResendOtpRequest,
     TokenOut,
@@ -58,8 +60,9 @@ def login(
         email=str(body.email),
         password=body.password,
         email_sender=email_sender,
+        device_id=body.device_id,
     )
-    return ok_response(ChallengeOut(**result).model_dump(), request)
+    return ok_response(LoginOut(**result).model_dump(exclude_none=False), request)
 
 
 @auth_router.post("/verify-otp")
@@ -73,6 +76,20 @@ def verify_otp(
         challenge_id=body.challenge_id,
         purpose=body.purpose,
         code=body.code,
+        device_id=body.device_id,
+    )
+    return ok_response(TokenOut(**result).model_dump(), request)
+
+
+@auth_router.post("/refresh")
+def refresh_token(
+    body: RefreshTokenRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    result = service.refresh_access_token(
+        db=db,
+        refresh_token=body.refresh_token,
     )
     return ok_response(TokenOut(**result).model_dump(), request)
 
@@ -101,7 +118,13 @@ def logout(
     current_user: User = Depends(get_current_user),
 ):
     token_to_remove = (body.fcm_token if body and body.fcm_token else None) or fcm_token
-    service.logout_user(db, user_id=current_user.id, fcm_token=token_to_remove)
+    refresh_to_revoke = body.refresh_token if body and body.refresh_token else None
+    service.logout_user(
+        db,
+        user_id=current_user.id,
+        fcm_token=token_to_remove,
+        refresh_token=refresh_to_revoke,
+    )
     return ok_response(
         {"logged_out": True, "user_id": current_user.id},
         request,

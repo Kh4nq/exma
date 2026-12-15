@@ -383,7 +383,7 @@ class TestAlembicChainAndCodebaseHygiene(unittest.TestCase):
     def test_alembic_0001_to_0005_linear_revision_chain(self) -> None:
         versions_dir = BACKEND_ROOT / "alembic" / "versions"
         migration_files = sorted(versions_dir.glob("*.py"))
-        self.assertEqual(len(migration_files), 6)
+        self.assertEqual(len(migration_files), 7)
 
         revisions: dict[str, str | None] = {}
         for mf in migration_files:
@@ -429,6 +429,7 @@ class TestAlembicChainAndCodebaseHygiene(unittest.TestCase):
                 "0004_device_tokens": "0003_search_indexes",
                 "0005_ledger_qr_claims_hardening": "0004_device_tokens",
                 "0006_ratio_currency_support": "0005_ledger_qr_claims_hardening",
+                "0007_refresh_trusted_devices": "0006_ratio_currency_support",
             },
         )
 

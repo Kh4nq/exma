@@ -128,6 +128,16 @@ def get_debts_summary(
     return ok_response(data, request)
 
 
+@debts_router.get("/counterparties")
+def list_debt_counterparties(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    items = service.list_debt_counterparties(db, current_user_id=current_user.id)
+    return ok_response({"items": items}, request)
+
+
 @settlements_router.post("/preview")
 def preview_settlement(
     body: SettlementPreviewRequest,

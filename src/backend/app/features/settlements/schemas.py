@@ -70,6 +70,17 @@ class MemberBalanceOut(BaseModel):
     net_balance_vnd: int
 
 
+class CounterpartyDebtOut(BaseModel):
+    """Tóm tắt công nợ 1-1 với từng người quen (BE13)."""
+
+    user_id: str
+    display_name: str
+    net_balance_vnd: int
+    shared_bill_count: int
+    open_bill_count: int
+    active_transfer_id: str | None = None
+
+
 class ActiveBatchSummaryOut(BaseModel):
     batch_id: str
     status: str

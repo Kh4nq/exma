@@ -16,7 +16,7 @@ from app.config import settings
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
 from app.core.time_utils import ensure_utc, to_utc_iso, utc_now
-from app.models import DeviceToken, EmailChallenge, User
+from app.models import DeviceToken, EmailChallenge, RefreshToken, TrustedDevice, User
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ OTP_TTL_SECONDS = 300          # 5 phút
 OTP_COOLDOWN_SECONDS = 60      # cooldown gửi lại
 OTP_MAX_ATTEMPTS = 5           # tối đa sai
 JWT_EXPIRE_DAYS = 7
+REFRESH_TOKEN_TTL_DAYS = 30
 
 
 def _hash_password(plain: str) -> str:
@@ -65,6 +66,71 @@ def _make_jwt(user_id: str) -> tuple[str, str]:
     payload = {"sub": user_id, "exp": exp}
     token = jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
     return token, to_utc_iso(exp) or ""
+
+
+def _hash_refresh_token(token: str) -> str:
+    """SHA-256 hex của refresh token để lưu DB."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _create_refresh_token(
+    db: Session, *, user_id: str, device_id: str | None = None
+) -> str:
+    """Tạo refresh token mới (opaque) và lưu hash vào DB (TTL 30 ngày)."""
+    raw_token = secrets.token_urlsafe(48)
+    now = utc_now()
+    rt = RefreshToken(
+        id=uuid7_str(),
+        user_id=user_id,
+        token_hash=_hash_refresh_token(raw_token),
+        device_id=device_id,
+        expires_at=now + timedelta(days=REFRESH_TOKEN_TTL_DAYS),
+        created_at=now,
+    )
+    db.add(rt)
+    db.flush()
+    return raw_token
+
+
+def _upsert_trusted_device(db: Session, *, user_id: str, device_id: str) -> None:
+    """Ghi nhận hoặc cập nhật thiết bị tin cậy sau khi verify OTP thành công."""
+    now = utc_now()
+    existing = db.scalar(
+        select(TrustedDevice).where(
+            TrustedDevice.user_id == user_id,
+            TrustedDevice.device_id == device_id,
+        )
+    )
+    if existing is not None:
+        existing.revoked_at = None
+        existing.last_used_at = now
+    else:
+        db.add(
+            TrustedDevice(
+                id=uuid7_str(),
+                user_id=user_id,
+                device_id=device_id,
+                last_used_at=now,
+                created_at=now,
+            )
+        )
+    db.flush()
+
+
+def _build_token_payload(
+    *, access_token: str, refresh_token: str, expires_at: str, user: User
+) -> dict:
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "Bearer",
+        "expires_at": expires_at,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "display_name": user.display_name,
+        },
+    }
 
 
 def _invalidate_old_challenges(db: Session, email: str, purpose: str) -> None:
@@ -166,13 +232,18 @@ def login(
     email: str,
     password: str,
     email_sender,
+    device_id: str | None = None,
 ) -> dict:
-    """Đăng nhập bước 1: kiểm tra mật khẩu và phát hành OTP challenge.
+    """Đăng nhập bước 1: kiểm tra mật khẩu.
 
-    Nếu tài khoản chưa xác minh email nhưng đúng mật khẩu, phát hành lại
-    challenge REGISTER để người dùng hoàn tất xác minh ngay mà không bị kẹt.
+    - Nếu user đã xác minh email VÀ device_id là thiết bị tin cậy chưa bị thu hồi:
+      cấp thẳng access_token + refresh_token (otp_required=False).
+    - Nếu tài khoản chưa xác minh email nhưng đúng mật khẩu, phát hành lại
+      challenge REGISTER để người dùng hoàn tất xác minh ngay mà không bị kẹt.
+    - Ngược lại phát hành OTP challenge (LOGIN).
     """
     email = email.lower().strip()
+    clean_device_id = device_id.strip() if device_id and device_id.strip() else None
 
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not _verify_password(password, user.password_hash):
@@ -181,6 +252,32 @@ def login(
             code="INVALID_CREDENTIALS",
             message="Email hoặc mật khẩu không đúng.",
         )
+
+    if user.is_verified and clean_device_id is not None:
+        trusted = db.scalar(
+            select(TrustedDevice).where(
+                TrustedDevice.user_id == user.id,
+                TrustedDevice.device_id == clean_device_id,
+                TrustedDevice.revoked_at.is_(None),
+            )
+        )
+        if trusted is not None:
+            trusted.last_used_at = utc_now()
+            refresh_token = _create_refresh_token(
+                db, user_id=user.id, device_id=clean_device_id
+            )
+            db.commit()
+            access_token, expires_at = _make_jwt(user.id)
+            return {
+                "otp_required": False,
+                "challenge": None,
+                **_build_token_payload(
+                    access_token=access_token,
+                    refresh_token=refresh_token,
+                    expires_at=expires_at,
+                    user=user,
+                ),
+            }
 
     purpose = "LOGIN" if user.is_verified else "REGISTER"
     _invalidate_old_challenges(db, email, purpose)
@@ -192,12 +289,17 @@ def login(
     except Exception as exc:  # noqa: BLE001
         logger.error("Gửi email OTP thất bại (login): %s", type(exc).__name__)
 
-    return {
+    challenge_data = {
         "challenge_id": challenge_id,
         "purpose": purpose,
         "masked_email": _mask_email(email),
         "expires_in_seconds": OTP_TTL_SECONDS,
         "resend_after_seconds": OTP_COOLDOWN_SECONDS,
+    }
+    return {
+        "otp_required": True,
+        "challenge": challenge_data,
+        **challenge_data,
     }
 
 
@@ -206,9 +308,11 @@ def verify_otp(
     challenge_id: str,
     purpose: str,
     code: str,
+    device_id: str | None = None,
 ) -> dict:
-    """Xác minh mã OTP — bước DUY NHẤT cấp JWT (HD04 §1.2)."""
+    """Xác minh mã OTP và cấp JWT + refresh token (ghi nhận trusted device nếu có device_id)."""
     now = utc_now()
+    clean_device_id = device_id.strip() if device_id and device_id.strip() else None
 
     challenge = db.scalar(
         select(EmailChallenge)
@@ -274,21 +378,76 @@ def verify_otp(
         user.is_verified = True
         user.updated_at = now
 
-    db.flush()
+    if clean_device_id is not None:
+        _upsert_trusted_device(db, user_id=user.id, device_id=clean_device_id)
+
+    refresh_token = _create_refresh_token(
+        db, user_id=user.id, device_id=clean_device_id
+    )
     db.commit()
 
     token, expires_at = _make_jwt(user.id)
+    return _build_token_payload(
+        access_token=token,
+        refresh_token=refresh_token,
+        expires_at=expires_at,
+        user=user,
+    )
 
-    return {
-        "access_token": token,
-        "token_type": "Bearer",
-        "expires_at": expires_at,
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "display_name": user.display_name,
-        },
-    }
+
+def refresh_access_token(
+    db: Session,
+    *,
+    refresh_token: str,
+) -> dict:
+    """Làm mới access token bằng refresh token (rotation: thu hồi token cũ ngay khi cấp mới)."""
+    now = utc_now()
+    token_hash = _hash_refresh_token(refresh_token.strip())
+
+    rt = db.scalar(
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash)
+        .with_for_update()
+    )
+    if rt is None or rt.revoked_at is not None or ensure_utc(rt.expires_at) < now:
+        raise AppError(
+            status_code=401,
+            code="TOKEN_EXPIRED",
+            message="Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.",
+        )
+
+    user = db.get(User, rt.user_id)
+    if user is None or not user.is_verified:
+        raise AppError(
+            status_code=401,
+            code="UNAUTHORIZED",
+            message="Tài khoản không tồn tại hoặc chưa được xác minh.",
+        )
+
+    rt.revoked_at = now
+    new_refresh_token = _create_refresh_token(
+        db, user_id=user.id, device_id=rt.device_id
+    )
+    if rt.device_id:
+        trusted = db.scalar(
+            select(TrustedDevice).where(
+                TrustedDevice.user_id == user.id,
+                TrustedDevice.device_id == rt.device_id,
+                TrustedDevice.revoked_at.is_(None),
+            )
+        )
+        if trusted is not None:
+            trusted.last_used_at = now
+
+    db.commit()
+
+    access_token, expires_at = _make_jwt(user.id)
+    return _build_token_payload(
+        access_token=access_token,
+        refresh_token=new_refresh_token,
+        expires_at=expires_at,
+        user=user,
+    )
 
 
 def resend_otp(
@@ -363,16 +522,31 @@ def logout_user(
     *,
     user_id: str,
     fcm_token: str | None = None,
+    refresh_token: str | None = None,
 ) -> None:
-    """Xóa FCM token của thiết bị hiện tại khi đăng xuất (giữ nguyên token các thiết bị khác)."""
-    if not fcm_token or not fcm_token.strip():
-        return
-    stmt = delete(DeviceToken).where(
-        DeviceToken.user_id == user_id,
-        DeviceToken.fcm_token == fcm_token.strip(),
-    )
-    db.execute(stmt)
-    db.commit()
+    """Thu hồi refresh token và xóa FCM token của thiết bị hiện tại khi đăng xuất."""
+    changed = False
+    if fcm_token and fcm_token.strip():
+        stmt = delete(DeviceToken).where(
+            DeviceToken.user_id == user_id,
+            DeviceToken.fcm_token == fcm_token.strip(),
+        )
+        db.execute(stmt)
+        changed = True
+    if refresh_token and refresh_token.strip():
+        token_hash = _hash_refresh_token(refresh_token.strip())
+        rt = db.scalar(
+            select(RefreshToken).where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.token_hash == token_hash,
+                RefreshToken.revoked_at.is_(None),
+            )
+        )
+        if rt is not None:
+            rt.revoked_at = utc_now()
+            changed = True
+    if changed:
+        db.commit()
 
 
 def get_user_by_id(db: Session, user_id: str) -> User:

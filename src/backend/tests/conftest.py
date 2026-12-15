@@ -43,6 +43,8 @@ ALL_TABLES = [
     "group_members",
     "groups",
     "payment_profiles",
+    "trusted_devices",
+    "refresh_tokens",
     "email_challenges",
     "users",
 ]
