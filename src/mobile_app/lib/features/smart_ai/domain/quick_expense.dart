@@ -19,6 +19,8 @@ enum QuickExpenseIntent {
 }
 
 abstract final class QuickExpenseAmbiguity {
+  static const String inputTruncated = 'INPUT_TRUNCATED';
+  static const String participantCountMismatch = 'PARTICIPANT_COUNT_MISMATCH';
   static const String emptyInput = 'EMPTY_INPUT';
   static const String missingAmount = 'MISSING_AMOUNT';
   static const String invalidAmount = 'INVALID_AMOUNT';
@@ -118,8 +120,15 @@ class QuickExpenseParseResult {
 
   bool get isAmbiguous => ambiguityReasons.isNotEmpty;
 
+  /// A positive total alone may be partial or refer to an unsupported intent.
+  /// FE14 must review [ambiguityReasons] regardless of [confidence], resolve
+  /// name hints and confirm the split before saving, even when this is true.
   bool get hasSufficientFinancialData =>
-      totalAmountVnd != null && totalAmountVnd! > 0;
+      !isAmbiguous &&
+      intent != QuickExpenseIntent.unknown &&
+      intent != QuickExpenseIntent.ambiguous &&
+      totalAmountVnd != null &&
+      totalAmountVnd! > 0;
 
   @override
   bool operator ==(Object other) {

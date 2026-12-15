@@ -53,6 +53,19 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     r'\b(-?\d+)\s+(ly|coc|to|bat|dia|phan|suat|chai|lon|cai|chiec|ve|goi|hop|qua|trai|mieng|o|bo|cap|doi)\b([^₫,;+\n]{0,40}?)\b(\d+(?:[.,]\d+)?)\s*(ty|trieu|tr|cu|nghin|ngan|ng|k|vnd|₫)?\s*/\s*\2\b',
   );
 
+  // Validate the whole numeric token before a permissive pattern can
+  // salvage a suffix (e.g. 12..5k -> 5k).
+  static final RegExp _separatedNumber = RegExp(
+    r'\b(\d+(?:[.,]+\d+)+)\s*(ty|trieu|tr|cu|nghin|ngan|ng|k|vnd|d|₫)?',
+  );
+  static final RegExp _validGrouping =
+      RegExp(r'^\d{1,3}([.,])\d{3}(?:\1\d{3})*$');
+  static final RegExp _singleDecimal = RegExp(r'^\d+[.,]\d+$');
+  // Check only leftovers after valid units and compact forms were consumed.
+  static final RegExp _badSuffix = RegExp(
+    r'\b\d+(?!kg\b|km\b|kwh\b)(?:k|tr)(?:[a-z]+|\d{4,})\b',
+  );
+
   // Explicit negative or zero money expressions (must be detected before positive)
   static final RegExp _negativeMoneyRegex = RegExp(
     r'(?:^|[\s(,;+:=])-\s*\d+(?:[.,]\d+)*(?:\s*(?:ty|trieu|tr|cu|nghin|ngan|ng|k|vnd|₫))?(?=$|\s|[,;)+=!?.])',
@@ -108,6 +121,31 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
   static final RegExp _groupCueRegex = RegExp(
     r'\b(?:nhom|group|team|phong|lop|clb)\b',
   );
+  // Repayments, negated transactions and transfers are not new debts.
+  static final RegExp _unsupportedIntent = RegExp(
+    r'\b(?:(?:khong|ko|chua|chang|dung)(?: con| co| phai| he| muon)? (?:no|vay|muon|tra|ung|cho vay|chia|thanh toan)|'
+    r'(?:da|vua) (?:tra|thanh toan)|tra (?:lai|het|xong|gop|roi)|'
+    r'tra(?: \w+){0,4} no|(?:xoa|doi|thu|giam|tru|het|thanh toan) no|hoan (?:tien|tra)|'
+    r'chuyen (?:khoan|tien)|tat toan)\b',
+  );
+  static final _teaKey = _analyzeCanonicalToken('trà').canonicalKey;
+  static final _wantKey = _analyzeCanonicalToken('muốn').canonicalKey;
+  static final RegExp _splitCount = RegExp(
+    r'\bchia (doi|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi|\d+)(?!\s*[%/])(?=$|[\s,;.!?])',
+  );
+  static const _countWords = {
+    'doi': 2,
+    'hai': 2,
+    'ba': 3,
+    'bon': 4,
+    'tu': 4,
+    'nam': 5,
+    'sau': 6,
+    'bay': 7,
+    'tam': 8,
+    'chin': 9,
+    'muoi': 10,
+  };
   static final RegExp _lendVerbRegex = RegExp(
     r'\b(?:muon|vay|no)\b',
   );
@@ -485,23 +523,48 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         ? trimmed.substring(0, _maxInputLength)
         : trimmed;
 
+    final ambiguities = <String>{
+      if (trimmed.length > _maxInputLength)
+        QuickExpenseAmbiguity.inputTruncated,
+    };
     final folded = _foldForMatching(boundedRaw);
     if (normalizeVietnameseText(folded).isEmpty) {
-      return const QuickExpenseParseResult(
-        confidence: 0.0,
-        intent: QuickExpenseIntent.unknown,
-        ambiguityReasons: [QuickExpenseAmbiguity.emptyInput],
+      return QuickExpenseParseResult(
+        ambiguityReasons: [...ambiguities, QuickExpenseAmbiguity.emptyInput],
+      );
+    }
+    // Reuse identical tokens within this call only, including repeated names.
+    final tokens = <String, _SurfaceToken>{};
+    final rawTokens = _tokenizeSurface(boundedRaw, tokens);
+    // Keep trà (tea) distinct from trả (pay), and muốn from mượn.
+    final intentText = rawTokens
+        .map((t) => t.canonicalKey == _teaKey ? 'tea' : t.ascii)
+        .join(' ');
+    if (_unsupportedIntent.hasMatch(intentText) ||
+        rawTokens.any((t) => t.canonicalKey == _wantKey)) {
+      return QuickExpenseParseResult(
+        intent: QuickExpenseIntent.ambiguous,
+        ambiguityReasons: [
+          ...ambiguities,
+          QuickExpenseAmbiguity.ambiguousIntent
+        ],
       );
     }
 
-    final peopleIndex = _NameIndex.build(knownPeople);
-    final groupsIndex = _NameIndex.build(knownGroups);
+    final peopleIndex = _NameIndex.build(knownPeople, tokens);
+    final groupsIndex = _NameIndex.build(knownGroups, tokens);
 
-    final ambiguities = <String>{};
     final moneyOutcome = _extractMoney(folded, boundedRaw, ambiguities);
 
-    // Tokenize raw input & folded text into word spans for role/person/group parsing.
-    final rawTokens = _tokenizeSurface(boundedRaw);
+    // Never promote a surviving valid line to a total after dropping a bad one.
+    if (ambiguities.contains(QuickExpenseAmbiguity.invalidAmount) ||
+        ambiguities.contains(QuickExpenseAmbiguity.amountOutOfRange)) {
+      return QuickExpenseParseResult(
+        intent: QuickExpenseIntent.ambiguous,
+        ambiguityReasons: List.unmodifiable(ambiguities),
+      );
+    }
+
     final groupExtraction = _extractGroup(
       rawTokens: rawTokens,
       groupsIndex: groupsIndex,
@@ -512,6 +575,20 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         _customCueRegex.hasMatch(folded) || moneyOutcome.hasPercentOrRatioCue;
     final bool hasSplitCue = _splitCueRegex.hasMatch(folded);
 
+    final countText = _splitCount.firstMatch(folded)?.group(1);
+    int? expectedCount;
+    if (countText != null) {
+      final split =
+          _findFirstSplitIndex(rawTokens, groupExtraction.consumedTokenIndices);
+      // Names such as Nam and Tâm can also fold to number words.
+      if (split != null &&
+          split + 1 < rawTokens.length &&
+          rawTokens[split + 1].ascii == countText &&
+          peopleIndex.lookup([rawTokens[split + 1]]) == null) {
+        expectedCount = _countWords[countText] ?? int.tryParse(countText) ?? 0;
+      }
+    }
+
     // Check person-share custom split ("Lẩu 400k Bình 150k Chi 250k" or "Bình 100k, Chi 200k")
     final customShareResult = _tryAnalyzePersonShares(
       boundedRaw: boundedRaw,
@@ -519,7 +596,8 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
       rawTokens: rawTokens,
       moneyOutcome: moneyOutcome,
       peopleIndex: peopleIndex,
-      groupTokenIndices: groupExtraction.consumedTokenIndices,
+      group: groupExtraction,
+      expectedCount: expectedCount,
       ambiguities: ambiguities,
     );
     if (customShareResult != null) {
@@ -540,6 +618,7 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
       rawTokens: rawTokens,
       peopleIndex: peopleIndex,
       excludedTokenIndices: groupExtraction.consumedTokenIndices,
+      expectedCount: expectedCount,
       hasCustomCue: hasCustomCue,
       hasSplitCue: hasSplitCue,
       hasGroup: groupExtraction.groupNameHint != null,
@@ -671,6 +750,17 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     }
 
     var work = chars.join();
+
+    for (final token in _separatedNumber.allMatches(work)) {
+      final number = token.group(1)!;
+      final scale = _unitScaleBig(token.group(2));
+      if (!_validGrouping.hasMatch(number) &&
+          !(_singleDecimal.hasMatch(number) &&
+              scale != null &&
+              scale > BigInt.one)) {
+        ambiguities.add(QuickExpenseAmbiguity.invalidAmount);
+      }
+    }
 
     // 2. Detect explicit negative / zero money expressions before positive spans.
     for (final m in _negativeMoneyRegex.allMatches(work)) {
@@ -946,6 +1036,9 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
       return val.toInt();
     });
 
+    if (_badSuffix.hasMatch(work)) {
+      ambiguities.add(QuickExpenseAmbiguity.invalidAmount);
+    }
     matches.sort((a, b) => a.start.compareTo(b.start));
 
     if (matches.isEmpty) {
@@ -1179,13 +1272,15 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     required List<_SurfaceToken> rawTokens,
     required _MoneyOutcome moneyOutcome,
     required _NameIndex peopleIndex,
-    required Set<int> groupTokenIndices,
+    required _GroupExtraction group,
+    required int? expectedCount,
     required Set<String> ambiguities,
   }) {
     if (moneyOutcome.matches.length < 2 || peopleIndex.isEmpty) {
       return null;
     }
 
+    final groupTokenIndices = group.consumedTokenIndices;
     // Check if at least 2 money matches are immediately preceded by a known person.
     final shareEntries = <({String person, int amountVnd, int tokenIndex})>[];
     final nonShareMoney = <_MoneyMatch>[];
@@ -1230,7 +1325,21 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     final participants = <String>[];
     final seenP = <String>{};
     final items = <QuickExpenseItem>[];
-    final excludedIndices = <int>{...groupTokenIndices};
+    // The amounts determine the beneficiaries, not who paid the bill.
+    final roles = _analyzeRoles(
+      rawTokens: rawTokens,
+      peopleIndex: peopleIndex,
+      excludedTokenIndices: groupTokenIndices,
+      hasCustomCue: true,
+      hasSplitCue: false,
+      hasGroup: group.groupNameHint != null,
+      ambiguities: ambiguities,
+      expectedCount: null,
+    );
+    final excludedIndices = <int>{
+      ...groupTokenIndices,
+      ...roles.consumedTokenIndices
+    };
 
     for (final entry in shareEntries) {
       sharesSum += BigInt.from(entry.amountVnd);
@@ -1239,6 +1348,12 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
       }
       excludedIndices.add(entry.tokenIndex);
     }
+
+    final mismatch =
+        expectedCount != null && expectedCount != participants.length;
+    if (mismatch)
+      ambiguities.add(QuickExpenseAmbiguity.participantCountMismatch);
+    final splitHint = mismatch ? null : QuickExpenseSplitHint.custom;
 
     int? totalAmountVnd;
     if (nonShareMoney.isEmpty) {
@@ -1284,26 +1399,26 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
       totalAmountVnd: totalAmountVnd,
       title: title,
       intent: QuickExpenseIntent.customSplit,
-      payerNameHint: null,
-      payerIsCurrentUser: true,
+      payerNameHint: roles.payerNameHint,
+      payerIsCurrentUser: roles.payerIsCurrentUser,
       participantNameHints: participants,
-      groupNameHint: null,
-      splitHint: QuickExpenseSplitHint.custom,
+      groupNameHint: group.groupNameHint,
+      splitHint: splitHint,
       ambiguities: ambiguities,
     );
 
     return QuickExpenseParseResult(
       title: title,
       totalAmountVnd: totalAmountVnd,
-      payerNameHint: null,
+      payerNameHint: roles.payerNameHint,
       participantNameHints: List.unmodifiable(participants),
-      groupNameHint: null,
-      splitHint: QuickExpenseSplitHint.custom,
+      groupNameHint: group.groupNameHint,
+      splitHint: splitHint,
       categoryCode: categoryCode,
       items: List.unmodifiable(items),
       confidence: confidence,
       intent: QuickExpenseIntent.customSplit,
-      payerIsCurrentUser: true,
+      payerIsCurrentUser: roles.payerIsCurrentUser,
       includeCurrentUserInParticipants: false,
       ambiguityReasons: List.unmodifiable(ambiguities),
     );
@@ -1445,6 +1560,7 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     required List<_SurfaceToken> rawTokens,
     required _NameIndex peopleIndex,
     required Set<int> excludedTokenIndices,
+    required int? expectedCount,
     required bool hasCustomCue,
     required bool hasSplitCue,
     required bool hasGroup,
@@ -1459,6 +1575,12 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     while (i < rawTokens.length) {
       if (excludedTokenIndices.contains(i)) {
         i++;
+        continue;
+      }
+
+      if (expectedCount != null && i > 0 && rawTokens[i - 1].ascii == 'chia') {
+        consumedByPersons.add(i);
+        i += 1;
         continue;
       }
 
@@ -1619,6 +1741,10 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         }
       }
 
+      if ((payerName == null && !payerIsCurrentUser) ||
+          (participants.isEmpty && !includeCurrentUser)) {
+        ambiguities.add(QuickExpenseAmbiguity.ambiguousIntent);
+      }
       final consumed = <int>{
         ...consumedByPersons,
         if (payForVerbIdx != null)
@@ -1678,6 +1804,10 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         }
       }
 
+      final mismatch = expectedCount != null &&
+          expectedCount != participants.length + (includeCurrentUser ? 1 : 0);
+      if (mismatch)
+        ambiguities.add(QuickExpenseAmbiguity.participantCountMismatch);
       final splitHint = hasCustomCue
           ? QuickExpenseSplitHint.custom
           : QuickExpenseSplitHint.equal;
@@ -1713,7 +1843,7 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         payerIsCurrentUser: payerIsCurrentUser,
         participantNameHints: participants,
         includeCurrentUserInParticipants: includeCurrentUser,
-        splitHint: splitHint,
+        splitHint: mismatch ? null : splitHint,
         consumedTokenIndices: consumed,
       );
     }
@@ -2156,7 +2286,9 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         ambiguities.contains(QuickExpenseAmbiguity.invalidAmount) ||
         ambiguities.contains(QuickExpenseAmbiguity.amountOutOfRange)) {
       score = score.clamp(0.0, 0.35);
-    } else if (ambiguities.contains(QuickExpenseAmbiguity.missingAmount) ||
+    } else if (ambiguities.contains(QuickExpenseAmbiguity.inputTruncated) ||
+        ambiguities.contains(QuickExpenseAmbiguity.participantCountMismatch) ||
+        ambiguities.contains(QuickExpenseAmbiguity.missingAmount) ||
         ambiguities.contains(QuickExpenseAmbiguity.ambiguousIntent)) {
       score = score.clamp(0.0, 0.45);
     } else if (ambiguities.contains(QuickExpenseAmbiguity.ambiguousPersonMatch) ||
@@ -2207,6 +2339,7 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
     }
     return buf
         .toString()
+        .replaceAll('−', '-')
         .replaceAll('vnd', ' vnd ')
         .replaceAllMapped(RegExp(r'₫([a-z])'), (m) => 'd${m[1]}')
         .replaceAll('₫', ' ₫ ')
@@ -2220,25 +2353,34 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
         ascii == 'ruoi') {
       return true;
     }
-    return RegExp(
-      r'^\d+(?:[.,]?\d+)?(?:ty|trieu|tr|cu|nghin|ngan|ng|k|d|vnd)?$',
-    ).hasMatch(ascii);
+    return _numericToken.hasMatch(ascii);
   }
 
-  static List<_SurfaceToken> _tokenizeSurface(String raw) {
+  static final _numericToken = RegExp(
+    r'^\d+(?:[.,]?\d+)?(?:ty|trieu|tr|cu|nghin|ngan|ng|k|d|vnd)?$',
+  );
+  static final _wordRegex = RegExp(r"[^\s,;+:/()!?]+");
+  static final _asciiAlphaNum = RegExp(r'^[a-z0-9]$');
+
+  static List<_SurfaceToken> _tokenizeSurface(String raw,
+      [Map<String, _SurfaceToken>? cache]) {
     final tokens = <_SurfaceToken>[];
-    final wordRegex = RegExp(r"[^\s,;+:/()!?]+");
-    for (final m in wordRegex.allMatches(raw)) {
+    for (final m in _wordRegex.allMatches(raw)) {
       final segment = m.group(0)!;
-      final parsed = _analyzeCanonicalToken(segment);
-      if (parsed.ascii.isEmpty) continue;
-      tokens.add(_SurfaceToken(
-        raw: segment,
-        ascii: parsed.ascii,
-        canonicalKey: parsed.canonicalKey,
-        hasDiacritics: parsed.hasDiacritics,
-        startsUppercase: parsed.startsUppercase,
-      ));
+      var token = cache?[segment];
+      if (token == null) {
+        final parsed = _analyzeCanonicalToken(segment);
+        if (parsed.ascii.isEmpty) continue;
+        token = _SurfaceToken(
+          raw: segment,
+          ascii: parsed.ascii,
+          canonicalKey: parsed.canonicalKey,
+          hasDiacritics: parsed.hasDiacritics,
+          startsUppercase: parsed.startsUppercase,
+        );
+        cache?[segment] = token;
+      }
+      tokens.add(token);
     }
     return tokens;
   }
@@ -2288,8 +2430,7 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
       final isUpper = origCh != lowerCh;
       final decomp = _nfcDecomp[lowerCh];
       final base = decomp?.base ?? lowerCh;
-      final isAlphaNum =
-          base == 'đ' || RegExp(r'^[a-z0-9]$').hasMatch(base);
+      final isAlphaNum = base == 'đ' || _asciiAlphaNum.hasMatch(base);
 
       if (!isAlphaNum) {
         flushLetter();
@@ -2384,7 +2525,26 @@ class _NameIndex {
 
   bool get isEmpty => entries.isEmpty;
 
-  factory _NameIndex.build(List<String> rawNames) {
+  // FE14 can reuse a roster across keystrokes. A weak key keeps the index
+  // scoped to that list's lifetime. Compare values too for in-place edits.
+  static final _byRoster = Expando<({List<String> names, _NameIndex index})>();
+
+  static bool _sameNames(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  factory _NameIndex.build(
+      List<String> rawNames, Map<String, _SurfaceToken> tokenCache) {
+    if (rawNames.isEmpty) return const _NameIndex([], 0);
+    final previous = _byRoster[rawNames];
+    if (previous != null && _sameNames(previous.names, rawNames)) {
+      return previous.index;
+    }
+
     final seenNormalized = <String>{};
     final entries = <_NameEntry>[];
     var maxLen = 0;
@@ -2392,7 +2552,8 @@ class _NameIndex {
     for (final raw in rawNames) {
       final trimmed = raw.trim();
       if (trimmed.isEmpty) continue;
-      final tokens = VietnameseQuickExpenseParser._tokenizeSurface(trimmed);
+      final tokens =
+          VietnameseQuickExpenseParser._tokenizeSurface(trimmed, tokenCache);
       if (tokens.isEmpty) continue;
       final fullCanonical = tokens.map((t) => t.canonicalKey).join(' ');
       if (!seenNormalized.add(fullCanonical)) continue;
@@ -2404,7 +2565,9 @@ class _NameIndex {
         canonicalKeys: [for (final t in tokens) t.canonicalKey],
       ));
     }
-    return _NameIndex(entries, maxLen);
+    final index = _NameIndex(entries, maxLen);
+    _byRoster[rawNames] = (names: List<String>.of(rawNames), index: index);
+    return index;
   }
 
   /// Matches full name, 2-token suffix, or given-name (last token) with

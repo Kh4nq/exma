@@ -617,6 +617,170 @@ void main() {
     });
   });
 
+  group('Semantic review', () {
+    QuickExpenseParseResult parse(String input) => parser.parse(input,
+        knownPeople: defaultPeople, knownGroups: defaultGroups);
+
+    for (final suffix in ['', ' nhóm Nhà chung']) {
+      test('custom shares retain payer and group$suffix', () {
+        final r = parse('An trả lẩu 400k Bình 150k Chi 250k$suffix');
+        expect(r.payerNameHint, 'An');
+        expect(r.payerIsCurrentUser, isFalse);
+        expect(r.groupNameHint, suffix.isEmpty ? isNull : 'Nhà chung');
+        expect(r.title, 'Lẩu');
+        expect(r.participantNameHints, ['Bình', 'Chi']);
+        expect(r.totalAmountVnd, 400000);
+        expect(r.hasSufficientFinancialData, isTrue);
+      });
+    }
+
+    for (final input in [
+      'Bình không nợ tôi 200k',
+      'Binh khong muon 200k',
+      'Bình trả nợ 200k',
+      'Bình đã trả tôi 200k',
+      'Bình đã trả nợ 200k',
+      'Bình trả lại 200k',
+      'Bình chuyển khoản 200k',
+      'Hoàn tiền 200k',
+      'Bình chưa vay 200k',
+      'Bình nợ 200k đã trả',
+      'Bình không trả hộ 200k',
+      'Bình muốn mua phở 50k',
+      'Bình không còn nợ tôi 200k',
+      'Bình trả nốt nợ 200k',
+      'Bình trả tôi 200k',
+      'Bình nợ 200k trả rồi',
+      'Bình trả 200k tiền nợ',
+      'Bình không có nợ tôi 200k',
+    ]) {
+      test('unsupported intent: $input', () {
+        final r = parse(input);
+        expect(r.intent, QuickExpenseIntent.ambiguous);
+        expect(r.splitHint, isNull);
+        expect(r.payerIsCurrentUser, isFalse);
+        expect(r.ambiguityReasons,
+            contains(QuickExpenseAmbiguity.ambiguousIntent));
+        expect(r.confidence, lessThanOrEqualTo(0.45));
+        expect(r.hasSufficientFinancialData, isFalse);
+      });
+    }
+
+    for (final input in [
+      'Lẩu 400k chia đôi Bình Chi',
+      'Lẩu 400k chia ba Bình',
+      'Lẩu 400k chia 2 người Bình Chi',
+      'Lẩu 400k chia đôi'
+    ]) {
+      test('participant mismatch: $input', () {
+        final r = parse(input);
+        expect(r.totalAmountVnd, 400000);
+        expect(r.ambiguityReasons,
+            contains(QuickExpenseAmbiguity.participantCountMismatch));
+        expect(r.splitHint, isNull);
+        expect(r.confidence, lessThanOrEqualTo(0.45));
+        expect(r.hasSufficientFinancialData, isFalse);
+      });
+    }
+    test('three-way split includes implicit self once', () {
+      final r = parse('Lẩu 400k chia ba Bình Chi');
+      expect(r.title, 'Lẩu');
+      expect(r.splitHint, QuickExpenseSplitHint.equal);
+      expect(r.hasSufficientFinancialData, isTrue);
+      expect(r.participantNameHints, ['Bình', 'Chi']);
+    });
+    test('truncated text must be reviewed', () {
+      final r = parse('Phở 50k ${'a' * 500} + Trà 10k');
+      expect(
+          r.ambiguityReasons, contains(QuickExpenseAmbiguity.inputTruncated));
+      expect(r.hasSufficientFinancialData, isFalse);
+      expect(r.confidence, lessThanOrEqualTo(0.45));
+      expect(parse('Phở 50k ${'a' * 492}').isAmbiguous, isFalse);
+    });
+
+    for (final input in [
+      'Phở 50k + Trà đá -10k',
+      'Phở 50k + Trà 0k',
+      'Phở 50k + Trà 1.2345k',
+      'Phở 50k + Trà 999999999999999999k',
+      'Phở 12..5k',
+      'Phở 1.2.3tr',
+      'Phở 12.34.000đ',
+      'Phở 50k + Trà 10kk',
+      'Phở 50k + Trà −10k',
+      'Phở 50k + Trà 10kabc',
+      'Phở 50k + Trà 1,000.000đ',
+      'Phở 50k-10k',
+      'Phở 50k + Trà 12.34đ',
+      'Lẩu 400k Bình 150k Chi 250k + nước -10k'
+    ]) {
+      test('unsafe money: $input', () {
+        final r = parse(input);
+        expect(r.totalAmountVnd, isNull);
+        expect(r.items, isEmpty);
+        expect(r.isAmbiguous, isTrue);
+        expect(r.hasSufficientFinancialData, isFalse);
+        expect(r.confidence, lessThanOrEqualTo(0.35));
+      });
+    }
+    test('a tea name is not repayment', () {
+      final r = parse('Trà lài 30k');
+      expect(r.totalAmountVnd, 30000);
+      expect(r.intent, QuickExpenseIntent.personalExpense);
+      expect(r.hasSufficientFinancialData, isTrue);
+    });
+    test('spaced ratios and percentages are not participant counts', () {
+      for (final ratio in ['60 / 40', '60 % 40 %']) {
+        final r = parse('Lẩu 400k chia $ratio Bình Chi');
+        expect(r.splitHint, QuickExpenseSplitHint.custom, reason: ratio);
+        expect(r.ambiguityReasons,
+            isNot(contains(QuickExpenseAmbiguity.participantCountMismatch)));
+      }
+    });
+    test('editing the same roster refreshes participant and group hints', () {
+      final people = ['Nguyễn Bình'];
+      final groups = ['Nhà chung'];
+      QuickExpenseParseResult read(String input) => parser.parse(input,
+          knownPeople: people, knownGroups: groups);
+      expect(read('Lẩu 400k chia Bình').participantNameHints, ['Nguyễn Bình']);
+      expect(read('Cafe 90k nhóm Nhà').groupNameHint, 'Nhà chung');
+      people[0] = 'Lê Bình';
+      groups[0] = 'Nhà trọ';
+      expect(read('Lẩu 400k chia Bình').participantNameHints, ['Lê Bình']);
+      expect(read('Cafe 90k nhóm Nhà').groupNameHint, 'Nhà trọ');
+    });
+    test('a known Nam is a participant, not a count of five', () {
+      final r =
+          parser.parse('Lẩu 400k chia Nam Bình', knownPeople: ['Nam', 'Bình']);
+      expect(r.participantNameHints, ['Nam', 'Bình']);
+      expect(r.splitHint, QuickExpenseSplitHint.equal);
+    });
+    test('a bare debt verb needs a counterparty', () {
+      final r = parse('Mượn 200k');
+      expect(r.isAmbiguous, isTrue);
+      expect(r.hasSufficientFinancialData, isFalse);
+    });
+    test('new debt with explicit creditor remains supported', () {
+      final r = parse('Bình nợ tôi 200k');
+      expect(r.intent, QuickExpenseIntent.lendOrBorrow);
+      expect(r.payerIsCurrentUser, isTrue);
+      expect(r.participantNameHints, ['Bình']);
+      expect(r.hasSufficientFinancialData, isTrue);
+    });
+    test('explicit paid shares still preserve a current-user payer', () {
+      final r = parse('Mình trả lẩu 400k Bình 150k Chi 250k nhóm Nhà chung');
+      expect(r.payerIsCurrentUser, isTrue);
+      expect(r.payerNameHint, isNull);
+      expect(r.groupNameHint, 'Nhà chung');
+      expect(r.isAmbiguous, isFalse);
+    });
+    test('positive amount alone cannot bypass review', () {
+      final r = parse('Bình 200k');
+      expect(r.isAmbiguous, isTrue);
+      expect(r.hasSufficientFinancialData, isFalse);
+    });
+  });
+
   group('8. Latency benchmark (DoD < 5 ms)', () {
     test('49. Cold & warm parse latency across 20 diverse inputs is < 5 ms',
         () {
