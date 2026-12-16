@@ -552,13 +552,13 @@ def test_payer_notified_on_confirm_and_cancel_when_payer_differs_from_owner(
     payer, _payer_token = create_verified_user(
         db_session, email="lends.payer@example.com", display_name="Bình"
     )
-    # Bình pays 100% for An's item (payer is NOT in beneficiary_ids)
+    # Bình pays for a shared DIRECT bill created by An -> Bình is notified on confirm & cancel
     draft = assert_ok_envelope(
         client.post(
             "/api/v1/bills",
             headers=auth_headers(owner_token, idempotency_key="be14-lends-create"),
             json={
-                "title": "Bình trả hộ An hết",
+                "title": "Bình trả tiền vé",
                 "purchase_date": "2026-12-15",
                 "scope": "DIRECT",
                 "payer_id": payer.id,
@@ -568,7 +568,7 @@ def test_payer_notified_on_confirm_and_cancel_when_payer_differs_from_owner(
                         "unit": "vé",
                         "unit_price_vnd": 120000,
                         "quantity": "1",
-                        "beneficiary_ids": [owner.id],
+                        "beneficiary_ids": [owner.id, payer.id],
                     }
                 ],
             },

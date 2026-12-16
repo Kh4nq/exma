@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import sys
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -246,7 +247,12 @@ def test_register_and_login_email_failure_returns_503_without_cooldown_lock(
     reg_data = assert_ok_envelope(r_ok, 201)
     assert len(ok_sender.sent) == 1
 
-    # 3. Failing resend_otp returns 503 and preserves original challenge so retry works
+    # 3. Failing resend_otp (after cooldown) returns 503 and preserves original challenge so retry works
+    ch = db_session.get(EmailChallenge, reg_data["challenge_id"])
+    assert ch is not None
+    ch.created_at = datetime.now(UTC) - timedelta(seconds=65)
+    db_session.commit()
+
     app.dependency_overrides[get_email_adapter] = lambda: _FailingEmailSender()
     try:
         r_resend_fail = client.post(
@@ -256,8 +262,20 @@ def test_register_and_login_email_failure_returns_503_without_cooldown_lock(
     finally:
         app.dependency_overrides.pop(get_email_adapter, None)
     assert_error_envelope(r_resend_fail, 503, "EMAIL_DELIVERY_FAILED")
-    ch = db_session.get(EmailChallenge, reg_data["challenge_id"])
-    assert ch is not None and ch.consumed_at is None
+    db_session.expire_all()
+    ch_after = db_session.get(EmailChallenge, reg_data["challenge_id"])
+    assert ch_after is not None and ch_after.consumed_at is None
+
+    # Immediate resend retry succeeds when email recovers (not stuck in 60s cooldown)
+    app.dependency_overrides[get_email_adapter] = lambda: ok_sender
+    try:
+        r_resend_ok = client.post(
+            "/api/v1/auth/resend-otp",
+            json={"challenge_id": reg_data["challenge_id"]},
+        )
+    finally:
+        app.dependency_overrides.pop(get_email_adapter, None)
+    assert_ok_envelope(r_resend_ok, 200)
 
     # 4. Verified user login failure returns 503 and deletes challenge
     create_verified_user(
