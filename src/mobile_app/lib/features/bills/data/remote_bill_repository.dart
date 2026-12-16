@@ -103,6 +103,10 @@ class RemoteBillRepository implements BillRepository {
             entityType: 'BILL_LIST',
             entityId: cacheKey,
           );
+          await _cacheStore.deleteBillsForScope(
+            userId: _userId,
+            groupId: query.groupId,
+          );
         } catch (_) {}
       }
       if (_canUseCache && _isOfflineError(e)) {
@@ -171,10 +175,9 @@ class RemoteBillRepository implements BillRepository {
     } on ApiError catch (e) {
       if (_canUseCache && (e.statusCode == 403 || e.statusCode == 404)) {
         try {
-          await _cacheStore!.delete(
+          await _cacheStore!.deleteBillEverywhere(
             userId: _userId!,
-            entityType: 'BILL',
-            entityId: billId,
+            billId: billId,
           );
         } catch (_) {}
       }
