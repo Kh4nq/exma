@@ -237,6 +237,9 @@ class OcrReviewController extends ChangeNotifier {
     final nextReasons = List<ReviewReason>.unmodifiable(
       old.reviewReasons.where((r) => r != ReviewReason.missingName),
     );
+    final nextNeedsReview = old.reviewReasons.contains(ReviewReason.missingName)
+        ? nextReasons.isNotEmpty
+        : old.needsReview;
     _items = List.of(_items)
       ..[index] = ParsedReceiptItem(
         name: trimmed,
@@ -245,7 +248,7 @@ class OcrReviewController extends ChangeNotifier {
         unitPriceVnd: old.unitPriceVnd,
         lineTotalVnd: old.lineTotalVnd,
         suggestedCategoryCode: old.suggestedCategoryCode,
-        needsReview: nextReasons.isNotEmpty,
+        needsReview: nextNeedsReview,
         reviewReasons: nextReasons,
         rawLine: old.rawLine,
       );
