@@ -80,15 +80,14 @@ class LayoutReceiptParser implements ReceiptParser {
         if (_knownReceiptHeader(line, label)) metadata.add(line);
         continue;
       }
+      final payment =
+          (_payment.hasMatch(label) || _spatialPayment.hasMatch(label)) &&
+              !_hasPricedItemRow(line);
       // Preserve a structurally complete item even when its name starts like metadata.
       if (_isAuxiliaryReceiptLine(line) &&
-          (_payment.hasMatch(label) ||
-              _spatialPayment.hasMatch(label) ||
-              _readBand(band, layout, headers).numbers.length < 2)) {
+          (payment || _readBand(band, layout, headers).numbers.length < 2)) {
         notes.add((
-          kind: _payment.hasMatch(label) || _spatialPayment.hasMatch(label)
-              ? ReceiptNoteKind.payment
-              : ReceiptNoteKind.unparsed,
+          kind: payment ? ReceiptNoteKind.payment : ReceiptNoteKind.unparsed,
           rawLine: line
         ));
 
@@ -109,7 +108,7 @@ class LayoutReceiptParser implements ReceiptParser {
         } else {
           totals.add((totalRank, line, amount, index));
         }
-      } else if (_payment.hasMatch(label) || _spatialPayment.hasMatch(label)) {
+      } else if (payment) {
         notes.add((kind: ReceiptNoteKind.payment, rawLine: line));
       } else if (_adjustment.hasMatch(label) ||
           _spatialAdjustment.hasMatch(label)) {

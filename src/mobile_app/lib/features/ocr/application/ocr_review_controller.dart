@@ -123,14 +123,10 @@ class OcrReviewController extends ChangeNotifier {
         : source.printedTotalVnd! - total;
   }
 
-  /// Positive VND total usable for the v2.1 quick-total shortcut when line
-  /// items are blurry or incomplete.
+  /// OCR may miss entire rows even when every detected item is valid.
   int? get quickTotalVnd {
     final printed = source.printedTotalVnd;
-    if (printed != null && printed > 0) return printed;
-    final computed = checkedTotal;
-    if (computed != null && computed > 0) return computed;
-    return null;
+    return printed != null && printed > 0 ? printed : null;
   }
 
   bool get canQuickTotal => !ambiguousCurrency && quickTotalVnd != null;
