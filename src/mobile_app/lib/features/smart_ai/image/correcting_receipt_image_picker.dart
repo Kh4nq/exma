@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../../ocr/data/receipt_image_picker.dart';
+import 'receipt_image_sizing.dart';
 
 const receiptMlKitChannel = MethodChannel('exma.ai/receipt');
 
@@ -17,11 +18,13 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
     required this.sourcePicker,
     this.channel = receiptMlKitChannel,
     this.saveDebugOverlay = false,
-  });
+    this.maxWidth = defaultReceiptOcrMaxWidth,
+  }) : assert(maxWidth > 0);
 
   final ReceiptImagePicker sourcePicker;
   final MethodChannel channel;
   final bool saveDebugOverlay;
+  final int maxWidth;
 
   /// Available for the AI harness and later DP local image persistence.
   ReceiptImageSelection? get lastSelection => _lastSelection;
@@ -85,6 +88,7 @@ class CorrectingReceiptImagePicker implements ReceiptImagePicker {
         {
           'path': originalPath,
           if (saveDebugOverlay) 'debugOverlay': true,
+          if (maxWidth != defaultReceiptOcrMaxWidth) 'maxWidth': maxWidth,
         },
       );
       final decision = reply is Map && reply.keys.every((key) => key is String)

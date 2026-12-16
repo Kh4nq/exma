@@ -74,6 +74,7 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         val file = File(path)
         val overlay = current.debug && call.argument<Boolean>("debugOverlay") == true
+        val maxWidth = call.argument<Int>("maxWidth")?.takeIf { it > 0 } ?: RECEIPT_OCR_MAX_WIDTH
         runOnWorker(current, result) {
             when (call.method) {
                 "retainOriginal" -> {
@@ -88,7 +89,7 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     }
                 }
                 "correctImage" -> {
-                    val correction = current.perspective.correct(file, current.cacheDir, overlay)
+                    val correction = current.perspective.correct(file, current.cacheDir, overlay, maxWidth)
                     if (!current.active) {
                         correction.path?.let { File(it).delete() }
                         (correction.diagnostics["overlay_path"] as? String)?.let { File(it).delete() }
@@ -100,7 +101,7 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         "rejected=${correction.diagnostics["rejected"]}")
                     result.success(correction.toWire())
                 }
-                "recognizeLatin" -> recognize(file, current, result)
+                "recognizeLatin" -> recognize(file, current, result, maxWidth)
             }
         }
     }
@@ -122,7 +123,12 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun recognize(file: File, current: Session, result: MethodChannel.Result) {
+    private fun recognize(
+        file: File,
+        current: Session,
+        result: MethodChannel.Result,
+        maxWidth: Int = RECEIPT_OCR_MAX_WIDTH,
+    ) {
         val recognizer = try {
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         } catch (_: Exception) {
@@ -130,7 +136,7 @@ class ReceiptMlKitPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
         try {
-            val bitmap = decodeUprightReceipt(file)
+            val bitmap = decodeUprightReceipt(file, maxWidth)
             try {
                 val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
                 if (current.active) result.success(mapOf(

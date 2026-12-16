@@ -170,6 +170,7 @@ class VietnameseReceiptParser implements ReceiptParser {
           flushPending();
           table = true;
         } else if (_metadata.hasMatch(key) ||
+            _isObviousNoiseLine(line, key) ||
             key.isEmpty && !_placeholder(line)) {
           flushPending();
         } else {
@@ -245,7 +246,7 @@ final _totalPrefix = RegExp(
 final _adjustment = RegExp(
     r'^(?:tam tinh|subtotal|giam gia|chiet khau|khuyen mai|discount|voucher|phu phi|phu thu|phi|vat|thue|service charge|tax)(?: |$)');
 final _payment = RegExp(
-    r'^(?:thanh toan|tien khach dua|khach dua|tien nhan|tien mat|chuyen khoan|tien thua|tra lai|cash|change|payment|card)(?: |$)');
+    r'^(?:thanh toan|tien khach dua|khach dua|tien khach tra|khach tra|tien nhan|tien mat|chuyen khoan|tien thua|tien thoi(?: lai)?|tien tra lai|tra lai|tra khach|cash|change|payment|card)(?: |$)');
 final _merchantPrefix =
     RegExp(r'^(?:quan|sieu thi|cua hang|nha hang|tap hoa|tiem)(?: |$)');
 final _merchantLabel = RegExp(
