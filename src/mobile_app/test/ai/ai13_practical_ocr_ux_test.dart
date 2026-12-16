@@ -150,6 +150,27 @@ void main() {
       expect(small.targetHeight, 2000);
       expect(small.wasResized, isFalse);
 
+      final rotated180 = computeReceiptResizePlan(
+        rawWidth: 4000,
+        rawHeight: 3000,
+        exifRotationDegrees: 180,
+      );
+      expect(rotated180.rawUprightWidth, 4000);
+      expect(rotated180.rawUprightHeight, 3000);
+      expect(rotated180.targetWidth, 1600);
+      expect(rotated180.targetHeight, 1200);
+
+      final rotated270 = computeReceiptResizePlan(
+        rawWidth: 4000,
+        rawHeight: 3000,
+        exifRotationDegrees: 270,
+      );
+      expect(rotated270.rawUprightWidth, 3000);
+      expect(rotated270.rawUprightHeight, 4000);
+      expect(rotated270.targetWidth, 1500);
+      expect(rotated270.targetHeight, 2000);
+      expect(rotated270.targetWidth, lessThanOrEqualTo(1600));
+
       final ultraWide = computeReceiptResizePlan(
         rawWidth: 4800,
         rawHeight: 1000,
@@ -241,8 +262,12 @@ void main() {
     test('filters unmistakable SĐT, MST, Wi-Fi, Website and change lines without dropping valid items',
         () {
       expect(isObviousReceiptNoiseLine('SĐT: 0909123456'), isTrue);
+      expect(isObviousReceiptNoiseLine('SĐT: 028 3812 3456'), isTrue);
       expect(isObviousReceiptNoiseLine('ĐT: 02838123456'), isTrue);
+      expect(isObviousReceiptNoiseLine('Điện thoại: 0909 123 456'), isTrue);
+      expect(isObviousReceiptNoiseLine('Hotline 1900 1234'), isTrue);
       expect(isObviousReceiptNoiseLine('MST: 0312345678'), isTrue);
+      expect(isObviousReceiptNoiseLine('MST 0312345678'), isTrue);
       expect(isObviousReceiptNoiseLine('Pass wifi: 88888888'), isTrue);
       expect(isObviousReceiptNoiseLine('Wi-Fi: QuanCafe'), isTrue);
       expect(isObviousReceiptNoiseLine('Website: www.cafe.vn'), isTrue);
@@ -254,7 +279,27 @@ void main() {
         isFalse,
       );
       expect(
+        isObviousReceiptNoiseLine('Điện thoại đồ chơi 1 120000 120000'),
+        isFalse,
+      );
+      expect(
+        isObviousReceiptNoiseLine('Phone case 2 50000 100000'),
+        isFalse,
+      );
+      expect(
+        isObviousReceiptNoiseLine('Điện thoại bàn'),
+        isFalse,
+      );
+      expect(
         isObviousReceiptNoiseLine('Bộ phát wifi 1 x 350000 350000'),
+        isFalse,
+      );
+      expect(
+        isObviousReceiptNoiseLine('Wifi Router 1 350000 350000'),
+        isFalse,
+      );
+      expect(
+        isObviousReceiptNoiseLine('Wifi Repeater'),
         isFalse,
       );
       expect(
@@ -264,19 +309,28 @@ void main() {
 
       const receiptText = '''
 Quán Cà Phê Sáng
-SĐT: 0909123456
+SĐT: 028 3812 3456
 ĐT: 02838123456
-MST: 0312345678
+Điện thoại: 0909 123 456
+Hotline 1900 1234
+MST 0312345678
 Pass wifi: 88888888
 Wi-Fi: QuanCafe
 Website: www.cafe.vn
 Cà phê sữa 2 x 29000 58000
 Dây sạc điện thoại 1 x 150000 150000
+Điện thoại đồ chơi 1 120000 120000
+Phone case 2 50000 100000
+Điện thoại bàn
+1 x 350000 350000
+Wifi Router 1 350000 350000
+Wifi Repeater
+1 x 250000 250000
 Bộ phát wifi 1 x 350000 350000
-Tổng cộng 558000
-Tiền khách đưa 600000
-Tiền thối: 42,000
-Tiền trả lại 42000
+Tổng cộng 1728000
+Tiền khách đưa 1800000
+Tiền thối: 72,000
+Tiền trả lại 72000
 Xin cảm ơn quý khách
 ''';
       final parsed = textParser.parse(OcrRawResult(
@@ -288,10 +342,15 @@ Xin cảm ơn quý khách
       expect(parsed.items.map((e) => e.name), [
         'Cà phê sữa',
         'Dây sạc điện thoại',
+        'Điện thoại đồ chơi',
+        'Phone case',
+        'Điện thoại bàn',
+        'Wifi Router',
+        'Wifi Repeater',
         'Bộ phát wifi',
       ]);
-      expect(parsed.printedTotalVnd, 558000);
-      expect(parsed.computedTotalVnd, 558000);
+      expect(parsed.printedTotalVnd, 1728000);
+      expect(parsed.computedTotalVnd, 1728000);
       expect(parsed.discrepancyVnd, 0);
     });
 
@@ -534,6 +593,71 @@ Xin cảm ơn quý khách
       expect(c.items.single.name, 'Cà phê');
       expect(c.canApply, isFalse);
       expect(c.canQuickTotal, isFalse);
+    });
+
+    test(
+        'applyMemoryName preserves needsReview when reviewReasons is empty and undo preserves provenance',
+        () {
+      final c = OcrReviewController(
+        OcrParseResult(
+          schemaVersion: '1.0.0',
+          status: OcrParseStatus.partialReviewRequired,
+          printedTotalVnd: 50000,
+          computedTotalVnd: 50000,
+          discrepancyVnd: 0,
+          items: [
+            _item(
+              name: 'Ca phe',
+              unitPriceVnd: 20000,
+              lineTotalVnd: 20000,
+              needsReview: true,
+              reviewReasons: const [],
+              rawLine: 'Ca phe \$20',
+            ),
+            _item(
+              name: 'Tra sua',
+              unitPriceVnd: 30000,
+              lineTotalVnd: 30000,
+              needsReview: false,
+              rawLine: 'Tra sua 1 x 30000',
+            ),
+          ],
+        ),
+        ambiguousCurrency: true,
+      );
+      addTearDown(c.dispose);
+
+      c.applyMemoryName(0, 'Cà phê');
+      c.applyMemoryCategory(0, ItemCategory.groceries);
+      expect(c.items[0].needsReview, isTrue);
+      expect(c.items[0].unitPriceVnd, 20000);
+      expect(c.items[0].lineTotalVnd, 20000);
+      expect(c.canApply, isFalse);
+
+      final removed = c.remove(0);
+      expect(c.canApply, isTrue);
+
+      c.restore(removed);
+      expect(c.items[0].name, 'Cà phê');
+      expect(c.items[0].suggestedCategoryCode, 'GROCERIES');
+      expect(c.items[0].needsReview, isTrue);
+      expect(c.canApply, isFalse);
+
+      // Clear ambiguous currency + needsReview via explicit edit -> provenance intact.
+      c.update(
+        0,
+        BillItemInput(
+          name: 'Cà phê',
+          unit: 'ly',
+          unitPriceVnd: 20000,
+          quantity: ExactQuantity.parse('1'),
+          categoryCode: ItemCategory.groceries,
+        ),
+      );
+      expect(c.canApply, isTrue);
+      final payload = c.toApplyPayload();
+      expect(payload.edits[0]?.ocrName, 'Ca phe');
+      expect(payload.edits[0]?.categoryEdited, isTrue);
     });
   });
 

@@ -6,13 +6,18 @@ bool _explicitContactMetadata(String line, String label) =>
     RegExp(r'(?:^| )www(?: |$)').hasMatch(label) ||
     RegExp(r'^e\s*ma\s*il(?: |$)').hasMatch(label) && line.contains(':');
 
-final _noiseWifiLabel = RegExp(
-    r'^(?:(?:pass(?:word)?|mk|mat khau|ten|mang)\s*wi ?fi|wi ?fi(?:\s+(?:pass(?:word)?|mk|mat khau))?)(?: |$)');
-final _noisePhoneLabel =
-    RegExp(r'^(?:sdt|so dien thoai|dien thoai|tel|phone|hotline|fax|zalo)(?: |$)');
-final _noiseDtPrefix = RegExp(r'^\s*(?:đt|dt)\s*[:.]\s*\d', caseSensitive: false);
-final _noiseTaxLabel =
-    RegExp(r'^(?:mst|ma so thue|so thue|tax id|tax code)(?: |$)');
+final _noiseWifiCredential = RegExp(
+    r'^(?:(?:pass(?:word)?|mk|mat khau|ten|mang)\s*wi ?fi|wi ?fi\s+(?:pass(?:word)?|mk|mat khau|free))(?: |$)');
+final _noiseWifiExplicit =
+    RegExp(r'^\s*wi-?fi\s*[:=]', caseSensitive: false);
+final _noiseContactWithSep = RegExp(
+    r'^\s*(?:sđt|sdt|đt|dt|số điện thoại|điện thoại|tel|phone|hotline|fax|zalo|mst|mã số thuế|số thuế|tax\s*id|tax\s*code)\s*[:.=]',
+    caseSensitive: false);
+final _noisePhoneWithDigits = RegExp(
+    r'^(?:sdt|dt|so dien thoai|dien thoai|tel|phone|fax|zalo)\s+\d[\d ]{4,}$');
+final _noiseHotlineWithDigits = RegExp(r'^hotline\s+\d[\d ]{3,}$');
+final _noiseTaxWithDigits =
+    RegExp(r'^(?:mst|ma so thue|so thue|tax id|tax code)\s+\d[\d ]{5,}$');
 final _noiseWebOrEmailPrefix = RegExp(
     r'^\s*(?:website|web|email|e-?mail|fanpage|facebook|fb|instagram|ig)\s*[:.]',
     caseSensitive: false);
@@ -34,6 +39,21 @@ bool _hasValidMoneyOrArithmeticRow(String line) {
       cols.any((c) => _money(c) != null || _spatialMoney(c) != null)) {
     return true;
   }
+  final row = _parseRow(line);
+  if (row != null) {
+    final qty = _quantity(row.quantity);
+    final price = _money(row.price) ?? _spatialMoney(row.price);
+    final printed = _money(row.printed) ?? _spatialMoney(row.printed);
+    if (qty != null && price != null && printed != null) {
+      try {
+        if (qty.lineTotalVnd(price) == printed) return true;
+      } on FormatException {
+        // Ignore non-integer line totals when checking item arithmetic.
+      } on RangeError {
+        // Ignore overflow when checking item arithmetic.
+      }
+    }
+  }
   return false;
 }
 
@@ -43,21 +63,16 @@ bool _isObviousNoiseLine(String line, String label) {
   if (_hasValidMoneyOrArithmeticRow(trimmed)) return false;
 
   if (_explicitContactMetadata(trimmed, label) ||
-      _noisePhoneLabel.hasMatch(label) ||
-      _noiseDtPrefix.hasMatch(trimmed) ||
-      _noiseTaxLabel.hasMatch(label) ||
+      _noiseContactWithSep.hasMatch(trimmed) ||
+      _noisePhoneWithDigits.hasMatch(label) ||
+      _noiseHotlineWithDigits.hasMatch(label) ||
+      _noiseTaxWithDigits.hasMatch(label) ||
       _noiseWebOrEmailPrefix.hasMatch(trimmed) ||
       _noiseUrl.hasMatch(trimmed) ||
-      _noiseCourtesy.hasMatch(label)) {
+      _noiseCourtesy.hasMatch(label) ||
+      _noiseWifiCredential.hasMatch(label) ||
+      _noiseWifiExplicit.hasMatch(trimmed)) {
     return true;
-  }
-
-  if (_noiseWifiLabel.hasMatch(label)) {
-    // Only filter Wi-Fi lines when they look like a label/password rather than a priced item.
-    final hasSeparator = trimmed.contains(':') || trimmed.contains('=');
-    if (hasSeparator || _parseRow(trimmed)?.price == null) {
-      return true;
-    }
   }
   return false;
 }
