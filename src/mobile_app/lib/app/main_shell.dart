@@ -35,7 +35,7 @@ class MainShellNotificationBell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final unreadCount = ref.watch(unreadNotificationCountProvider);
-    final baseIcon = const Icon(
+    const baseIcon = Icon(
       Icons.notifications_outlined,
       size: 22,
       color: ExmaColors.pastelInk,
@@ -74,6 +74,34 @@ class MainShellNotificationBell extends ConsumerWidget {
 
 class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
+  static const List<({Key key, IconData icon, String label, String route})>
+      _tabs = [
+    (
+      key: Key('nav-home'),
+      icon: Icons.home_outlined,
+      label: 'Tổng quan',
+      route: '/home',
+    ),
+    (
+      key: Key('nav-bills'),
+      icon: Icons.receipt_long_outlined,
+      label: 'Hóa đơn',
+      route: '/bills',
+    ),
+    (
+      key: Key('nav-debts'),
+      icon: Icons.account_balance_wallet_outlined,
+      label: 'Sổ nợ',
+      route: '/debts',
+    ),
+    (
+      key: Key('nav-profile'),
+      icon: Icons.person_outline_rounded,
+      label: 'Cá nhân',
+      route: '/profile',
+    ),
+  ];
+
   String? _bootstrappedScope;
   bool _isAddMenuOpen = false;
 
@@ -155,9 +183,16 @@ class _MainShellState extends ConsumerState<MainShell>
     final selected = _selectedIndex();
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      backgroundColor: ExmaColors.cream,
-      body: Stack(
+    return PopScope(
+      canPop: !_isAddMenuOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isAddMenuOpen) {
+          setState(() => _isAddMenuOpen = false);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: ExmaColors.cream,
+        body: Stack(
         children: [
           Padding(
             padding: EdgeInsets.only(bottom: 90 + bottomInset),
@@ -284,43 +319,16 @@ class _MainShellState extends ConsumerState<MainShell>
                                       const EdgeInsets.symmetric(horizontal: 4),
                                   child: Row(
                                     children: [
-                                      Expanded(
-                                        child: _ShellTab(
-                                          key: const Key('nav-home'),
-                                          icon: Icons.home_outlined,
-                                          label: 'Tổng quan',
-                                          selected: selected == 0,
-                                          onTap: () => _goTab('/home'),
+                                      for (var i = 0; i < _tabs.length; i++)
+                                        Expanded(
+                                          child: _ShellTab(
+                                            key: _tabs[i].key,
+                                            icon: _tabs[i].icon,
+                                            label: _tabs[i].label,
+                                            selected: selected == i,
+                                            onTap: () => _goTab(_tabs[i].route),
+                                          ),
                                         ),
-                                      ),
-                                      Expanded(
-                                        child: _ShellTab(
-                                          key: const Key('nav-bills'),
-                                          icon: Icons.receipt_long_outlined,
-                                          label: 'Hóa đơn',
-                                          selected: selected == 1,
-                                          onTap: () => _goTab('/bills'),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: _ShellTab(
-                                          key: const Key('nav-debts'),
-                                          icon: Icons
-                                              .account_balance_wallet_outlined,
-                                          label: 'Sổ nợ',
-                                          selected: selected == 2,
-                                          onTap: () => _goTab('/debts'),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: _ShellTab(
-                                          key: const Key('nav-profile'),
-                                          icon: Icons.person_outline_rounded,
-                                          label: 'Cá nhân',
-                                          selected: selected == 3,
-                                          onTap: () => _goTab('/profile'),
-                                        ),
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -383,6 +391,7 @@ class _MainShellState extends ConsumerState<MainShell>
             ),
           ),
         ],
+      ),
       ),
     );
   }

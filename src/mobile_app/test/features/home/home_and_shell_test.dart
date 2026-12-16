@@ -16,6 +16,24 @@ import 'package:exma_mobile/features/notifications/domain/notification_repositor
 import 'package:exma_mobile/features/notifications/domain/push_messaging_gateway.dart';
 import 'package:exma_mobile/features/notifications/presentation/notifications_screen.dart';
 
+void _expectFourShellTabLabels() {
+  const expected = [
+    (key: Key('nav-home'), label: 'Tổng quan'),
+    (key: Key('nav-bills'), label: 'Hóa đơn'),
+    (key: Key('nav-debts'), label: 'Sổ nợ'),
+    (key: Key('nav-profile'), label: 'Cá nhân'),
+  ];
+  for (final tab in expected) {
+    expect(
+      find.descendant(
+        of: find.byKey(tab.key),
+        matching: find.text(tab.label),
+      ),
+      findsOneWidget,
+    );
+  }
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -76,34 +94,7 @@ void main() {
     expect(find.byKey(const Key('nav-profile')), findsOneWidget);
     expect(find.byKey(const Key('nav-notifications')), findsOneWidget);
     expect(find.byKey(const Key('nav-add-bill')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-home')),
-        matching: find.text('Tổng quan'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-bills')),
-        matching: find.text('Hóa đơn'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-debts')),
-        matching: find.text('Sổ nợ'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-profile')),
-        matching: find.text('Cá nhân'),
-      ),
-      findsOneWidget,
-    );
+    _expectFourShellTabLabels();
     expect(
       find.descendant(
         of: find.byKey(const Key('nav-notifications')),
@@ -158,13 +149,17 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Chia cùng nhau'), findsOneWidget);
 
-    // Quick-add Bolt item opens /bills/quick outside MainShell, then back returns to /home.
+    // Quick-add Bolt item opens /bills/quick outside MainShell; pushing full editor replaces placeholder cleanly.
     await t.tap(find.byKey(const Key('nav-add-bill')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('nav-add-bill-quick')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('quick-split-placeholder')), findsOneWidget);
     expect(find.byKey(const Key('nav-home')), findsNothing);
+
+    await t.tap(find.text('Mở nhập hóa đơn chi tiết'));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm hóa đơn'), findsOneWidget);
 
     await t.pageBack();
     await t.pumpAndSettle();
@@ -573,38 +568,17 @@ void main() {
 
     expect(find.byKey(const Key('home-mascot')), findsOneWidget);
     expect(find.byKey(const Key('nav-notifications')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-home')),
-        matching: find.text('Tổng quan'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-bills')),
-        matching: find.text('Hóa đơn'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-debts')),
-        matching: find.text('Sổ nợ'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-profile')),
-        matching: find.text('Cá nhân'),
-      ),
-      findsOneWidget,
-    );
+    _expectFourShellTabLabels();
     await t.tap(find.byKey(const Key('nav-add-bill')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('nav-add-bill-menu')), findsOneWidget);
     expect(find.byKey(const Key('nav-add-bill-quick')), findsOneWidget);
+
+    // Hardware/system Back dismisses open quick-add popover cleanly without leaving /home.
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('nav-add-bill-menu')), findsNothing);
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

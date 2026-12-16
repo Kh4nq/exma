@@ -102,7 +102,9 @@ class NotificationController extends StateNotifier<NotificationsState> {
   PushMessagingGateway get _push => _ref.read(pushMessagingGatewayProvider);
 
   void reset() {
-    state = const NotificationsState();
+    if (mounted) {
+      state = const NotificationsState();
+    }
   }
 
   /// Refreshes notifications silently in the background without toggling
@@ -203,6 +205,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
     state = state.copyWith(clearBlocked: true);
     if (!item.isRead) {
       await markAsRead(item.id);
+      if (!mounted) return null;
     }
 
     final session = _ref.read(billSessionProvider);
@@ -269,7 +272,11 @@ class NotificationController extends StateNotifier<NotificationsState> {
       }
     }
 
-    if (isDemo) return;
+    if (!mounted ||
+        isDemo ||
+        _ref.read(billSessionProvider).scopeNamespace != scope) {
+      return;
+    }
     try {
       await syncFcmToken();
     } catch (_) {
@@ -279,9 +286,9 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> syncFcmToken() async {
     final granted = await _push.requestPermission();
-    if (!granted) return;
+    if (!mounted || !granted) return;
     final token = await _push.getToken();
-    if (token == null || token.isEmpty) return;
+    if (!mounted || token == null || token.isEmpty) return;
     await _repo.registerFcmToken(fcmToken: token);
   }
 

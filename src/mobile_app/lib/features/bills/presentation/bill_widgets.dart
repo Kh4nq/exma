@@ -220,11 +220,9 @@ void popOrGo(BuildContext context, String fallbackRoute) {
   }
 }
 
-String _resolveCurrentPath(BuildContext context, GoRouter router) {
-  // Avoid GoRouterState.of(context): in go_router 14.8.1, calling it from a
-  // ShellRoute child whose Page was removed during pop/go triggers a
-  // synchronous while(true) loop because Navigator.maybeOf returns the
-  // ShellRoute NavigatorState itself on its StatefulElement.
+String _resolveCurrentPath(GoRouter router) {
+  // Read router state directly instead of GoRouterState.of(context) to avoid a
+  // go_router 14.8.1 ShellRoute infinite loop during closing/pop transitions.
   final delegatePath = router.routerDelegate.currentConfiguration.uri.path;
   if (delegatePath.isNotEmpty) {
     return delegatePath;
@@ -575,7 +573,7 @@ class BillPage extends StatelessWidget {
 
     String? effectiveFallback;
     if (!canPopRoute && allowsPop && router != null) {
-      final currentPath = _resolveCurrentPath(context, router);
+      final currentPath = _resolveCurrentPath(router);
       final isGuest = _resolveIsGuest(context);
       if ((currentPath != '/bills' || isGuest) &&
           currentPath != '/guest-home' &&

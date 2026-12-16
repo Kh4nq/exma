@@ -38,6 +38,7 @@ const _guestAllowedRoutes = {
   '/guest-home',
   '/guest-require-login',
   '/bills',
+  '/bills/quick',
   '/bills/new',
   '/bills/trash',
   '/search',
@@ -231,7 +232,7 @@ GoRouter createBillRouter({
         GoRoute(
           path: '/debts/pair/:userId',
           builder: (_, s) => _PairDebtPlaceholderScreen(
-            counterpartyId: s.pathParameters['userId']!,
+            counterpartyId: s.pathParameters['userId'] ?? '',
             counterpartyName: s.uri.queryParameters['name'],
           ),
         ),
@@ -292,13 +293,11 @@ class _QuickSplitPlaceholderScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uri = Uri(
-      path: '/bills/new',
-      queryParameters: {
-        if (initialScope != null && initialScope!.isNotEmpty)
-          'scope': initialScope!,
-      },
-    );
+    final trimmedScope = initialScope?.trim();
+    final targetPath = (trimmedScope != null && trimmedScope.isNotEmpty)
+        ? Uri(path: '/bills/new', queryParameters: {'scope': trimmedScope})
+            .toString()
+        : '/bills/new';
     return Scaffold(
       appBar: AppBar(title: const Text('Ghi nợ nhanh')),
       body: SafeArea(
@@ -313,7 +312,7 @@ class _QuickSplitPlaceholderScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => context.push(uri.toString()),
+                onPressed: () => context.pushReplacement(targetPath),
                 child: const Text('Mở nhập hóa đơn chi tiết'),
               ),
             ],
