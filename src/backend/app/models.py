@@ -504,6 +504,11 @@ class ObligationLedger(Base):
         CheckConstraint("paid_settled_vnd >= 0", name="ck_obligation_paid_nn"),
         CheckConstraint("netted_settled_vnd >= 0", name="ck_obligation_netted_nn"),
         CheckConstraint("remaining_amount_vnd >= 0", name="ck_obligation_rem_nn"),
+        CheckConstraint("reserved_amount_vnd >= 0", name="ck_obligation_reserved_nn"),
+        CheckConstraint(
+            "reserved_amount_vnd <= remaining_amount_vnd",
+            name="ck_obligation_reserved_le_rem",
+        ),
         CheckConstraint(
             "original_amount_vnd - paid_settled_vnd - netted_settled_vnd = remaining_amount_vnd",
             name="ck_obligation_balance_equation",
@@ -535,6 +540,9 @@ class ObligationLedger(Base):
         BigInteger, nullable=False, server_default=text("0")
     )
     remaining_amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reserved_amount_vnd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default=text("'OPEN'")
     )
@@ -606,7 +614,7 @@ class SettlementBatchSource(Base):
             "uq_active_source_reservation",
             "obligation_id",
             unique=True,
-            postgresql_where=text("source_status = 'ACTIVE'"),
+            postgresql_where=text("source_status = 'ACTIVE' AND is_partial = false"),
         ),
     )
 
@@ -620,6 +628,9 @@ class SettlementBatchSource(Base):
     reserved_amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
     netted_amount_vnd: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("0")
+    )
+    is_partial: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
     )
     source_status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default=text("'ACTIVE'")

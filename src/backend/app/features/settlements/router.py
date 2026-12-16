@@ -17,6 +17,7 @@ from app.features.notifications.service import (
 )
 from app.features.settlements import service
 from app.features.settlements.schemas import (
+    QuickPairSettlementRequest,
     SettlementIssueRequest,
     SettlementPreviewRequest,
     TransferConfirmRequest,
@@ -174,6 +175,58 @@ def issue_settlement(
         return cached
 
     data = service.issue_settlement(
+        db,
+        current_user_id=current_user.id,
+        body=body,
+    )
+    resp = ok_response(data, request, status_code=201)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    events = [
+        NotificationEvent(
+            user_id=t["from_user_id"],
+            event_type="SETTLEMENT_TRANSFER_ISSUED",
+            resource_type="TRANSFER",
+            resource_id=t["id"],
+            event_dedup_key=f"transfer_issued:{t['id']}:v{t['version']}",
+            title="Có lệnh chuyển tiền mới",
+            body="Bạn có một khoản cần chuyển trong đợt tất toán mới.",
+        )
+        for t in data.get("transfers", [])
+        if t["from_user_id"] != current_user.id
+    ]
+    saved_events = persist_notifications(db, events)
+    db.commit()
+    dispatch_fcm_post_commit(db, saved_events)
+    return resp
+
+
+@settlements_router.post("/quick-pair", status_code=201)
+def issue_quick_pair_settlement(
+    body: QuickPairSettlementRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+    )
+    if cached is not None:
+        return cached
+
+    data = service.issue_quick_pair_settlement(
         db,
         current_user_id=current_user.id,
         body=body,

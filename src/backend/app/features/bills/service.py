@@ -286,7 +286,10 @@ def _compute_payment_status(
     if all(ob.status == "SETTLED" or ob.remaining_amount_vnd == 0 for ob in obligations):
         return "PAID"
     if active_batch_id is not None or any(
-        ob.paid_settled_vnd > 0 or ob.netted_settled_vnd > 0 or ob.status == "RESERVED"
+        ob.paid_settled_vnd > 0
+        or ob.netted_settled_vnd > 0
+        or ob.reserved_amount_vnd > 0
+        or ob.status == "RESERVED"
         for ob in obligations
     ):
         return "IN_PROGRESS"
@@ -1255,7 +1258,11 @@ def _evaluate_cancel_state(
         return False, "BILL_LOCKED_IN_SETTLEMENT", batch_src.batch_id, None
 
     for ob in obligations:
-        if ob.status in ("RESERVED", "SETTLED") or ob.netted_settled_vnd > 0:
+        if (
+            ob.status in ("RESERVED", "SETTLED")
+            or ob.netted_settled_vnd > 0
+            or ob.reserved_amount_vnd > 0
+        ):
             return False, "BILL_LOCKED_IN_SETTLEMENT", None, None
 
     return True, None, None, None

@@ -29,6 +29,30 @@ class SettlementIssueRequest(BaseModel):
     bill_ids: list[str] | None = None
 
 
+class QuickPairSettlementRequest(BaseModel):
+    """Yêu cầu tất toán nhanh 1-1 (trả đủ hoặc trả nợ một phần — BE15)."""
+
+    counterparty_id: str = Field(..., min_length=1)
+    amount_vnd: int | None = Field(default=None, le=1_000_000_000_000)
+    note: str | None = Field(default=None, max_length=300)
+
+    @field_validator("counterparty_id")
+    @classmethod
+    def strip_counterparty_id(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("counterparty_id không được để trống.")
+        return s
+
+    @field_validator("note")
+    @classmethod
+    def strip_note(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        return s if s else None
+
+
 class TransferReportPaidRequest(BaseModel):
     expected_version: int = Field(..., ge=1)
     note: str | None = Field(default=None, max_length=300)
