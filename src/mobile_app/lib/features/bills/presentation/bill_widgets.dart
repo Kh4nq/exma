@@ -221,11 +221,15 @@ void popOrGo(BuildContext context, String fallbackRoute) {
 }
 
 String _resolveCurrentPath(BuildContext context, GoRouter router) {
-  try {
-    return GoRouterState.of(context).uri.path;
-  } catch (_) {
-    return router.routeInformationProvider.value.uri.path;
+  // Avoid GoRouterState.of(context): in go_router 14.8.1, calling it from a
+  // ShellRoute child whose Page was removed during pop/go triggers a
+  // synchronous while(true) loop because Navigator.maybeOf returns the
+  // ShellRoute NavigatorState itself on its StatefulElement.
+  final delegatePath = router.routerDelegate.currentConfiguration.uri.path;
+  if (delegatePath.isNotEmpty) {
+    return delegatePath;
   }
+  return router.routeInformationProvider.value.uri.path;
 }
 
 bool _resolveIsGuest(BuildContext context) {

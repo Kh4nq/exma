@@ -140,6 +140,35 @@ void main() {
     await t.tap(find.byKey(const Key('nav-debts')));
     await t.pumpAndSettle();
     expect(find.text('Công nợ'), findsOneWidget);
+    // /debts lives inside MainShell so all 4 bottom tabs stay visible.
+    expect(find.byKey(const Key('nav-debts')), findsOneWidget);
+    expect(find.byKey(const Key('nav-home')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('nav-home')));
+    await t.pumpAndSettle();
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
+
+    // Bell icon pushes /notifications outside MainShell, then back returns to /home.
+    await t.tap(find.byKey(const Key('nav-notifications')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('notif-search')), findsOneWidget);
+    expect(find.byKey(const Key('nav-debts')), findsNothing);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
+
+    // Quick-add Bolt item opens /bills/quick outside MainShell, then back returns to /home.
+    await t.tap(find.byKey(const Key('nav-add-bill')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('nav-add-bill-quick')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('quick-split-placeholder')), findsOneWidget);
+    expect(find.byKey(const Key('nav-home')), findsNothing);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('Chia cùng nhau'), findsOneWidget);
   });
 
   testWidgets('MainShell hides 4-tab bar in guestOffline mode', (t) async {
@@ -577,6 +606,50 @@ void main() {
     expect(find.byKey(const Key('nav-add-bill-menu')), findsOneWidget);
     expect(find.byKey(const Key('nav-add-bill-quick')), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Router registers /debts/pair/:userId and handles /bills -> push(/debts) -> back safely inside ShellRoute',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    final repo = MockBillRepository();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          billRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_pair_route_test',
+        );
+    await t.pumpAndSettle();
+
+    final router = container.read(billRouterProvider);
+    router.go('/bills');
+    await t.pumpAndSettle();
+    router.push('/debts');
+    await t.pumpAndSettle();
+    expect(find.text('Công nợ'), findsOneWidget);
+    expect(find.byKey(const Key('nav-debts')), findsOneWidget);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('Kho hóa đơn'), findsOneWidget);
+
+    router.push('/debts/pair/u2?name=B%C3%ACnh');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('pair-debt-placeholder')), findsOneWidget);
+    expect(find.textContaining('Bình'), findsOneWidget);
   });
 }
 

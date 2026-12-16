@@ -77,7 +77,12 @@ final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
 
 final notificationControllerProvider =
     StateNotifierProvider<NotificationController, NotificationsState>(
-  (ref) => NotificationController(ref),
+  (ref) {
+    ref.watch(
+      billSessionProvider.select((s) => (s.mode, s.scopeNamespace)),
+    );
+    return NotificationController(ref);
+  },
 );
 
 final unreadNotificationCountProvider = Provider<int>(
@@ -90,14 +95,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
   final Ref _ref;
   bool _silentRefreshInFlight = false;
 
-  NotificationController(this._ref) : super(const NotificationsState()) {
-    _ref.listen<SessionState>(billSessionProvider, (prev, next) {
-      if (prev?.mode != next.mode ||
-          prev?.scopeNamespace != next.scopeNamespace) {
-        state = const NotificationsState();
-      }
-    });
-  }
+  NotificationController(this._ref) : super(const NotificationsState());
 
   NotificationRepository get _repo => _ref.read(notificationRepositoryProvider);
   ApiClient get _client => _ref.read(apiClientProvider);
@@ -141,13 +139,16 @@ class NotificationController extends StateNotifier<NotificationsState> {
     );
     try {
       final page = await _repo.listNotifications(unreadOnly: filterUnread);
+      if (!mounted) return;
       final items = filterUnread
           ? page.items.where((i) => !i.isRead).toList()
           : page.items;
       state = state.copyWith(isLoading: false, items: items);
     } on ApiError catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.message);
     } catch (_) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Không thể tải danh sách thông báo.',
@@ -159,6 +160,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
   Future<void> markAsRead(String notificationId) async {
     try {
       await _repo.markRead(notificationId);
+      if (!mounted) return;
       state = state.copyWith(
         items: state.unreadOnly
             ? state.items.where((item) => item.id != notificationId).toList()
@@ -178,14 +180,17 @@ class NotificationController extends StateNotifier<NotificationsState> {
   Future<void> markAllAsRead() async {
     try {
       await _repo.markAllRead();
+      if (!mounted) return;
       state = state.copyWith(
         items: state.unreadOnly
             ? const []
             : [for (final item in state.items) item.copyWith(isRead: true)],
       );
     } on ApiError catch (e) {
+      if (!mounted) return;
       state = state.copyWith(errorMessage: e.message);
     } catch (_) {
+      if (!mounted) return;
       state = state.copyWith(
         errorMessage: 'Không thể đánh dấu đã đọc lúc này. Vui lòng thử lại.',
       );
@@ -224,13 +229,16 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (target.verificationEndpoint != null && !_ref.read(demoModeProvider)) {
       try {
         await _client.get(target.verificationEndpoint!);
+        if (!mounted) return null;
       } on ApiError catch (e) {
+        if (!mounted) return null;
         final msg = (e.statusCode == 403 || e.statusCode == 404)
             ? 'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.'
             : e.message;
         state = state.copyWith(navigationBlockedMessage: msg);
         return null;
       } on NetworkUncertainException {
+        if (!mounted) return null;
         state = state.copyWith(
           navigationBlockedMessage:
               'Không thể kiểm tra quyền truy cập lúc này. Vui lòng thử lại.',
