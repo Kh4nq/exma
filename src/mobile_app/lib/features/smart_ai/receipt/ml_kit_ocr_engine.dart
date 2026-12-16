@@ -4,12 +4,17 @@ import 'package:flutter/services.dart';
 
 import '../domain/ocr.dart';
 import '../image/correcting_receipt_image_picker.dart' show receiptMlKitChannel;
+import '../image/receipt_image_sizing.dart';
 import 'ocr_geometry.dart';
 
 class MlKitOcrEngine implements OcrEngine {
-  const MlKitOcrEngine({this.channel = receiptMlKitChannel});
+  const MlKitOcrEngine({
+    this.channel = receiptMlKitChannel,
+    this.maxWidth = defaultReceiptOcrMaxWidth,
+  }) : assert(maxWidth > 0);
 
   final MethodChannel channel;
+  final int maxWidth;
 
   @override
   Future<OcrRawResult> recognizeImage(String localFilePath) async {
@@ -27,7 +32,10 @@ class MlKitOcrEngine implements OcrEngine {
     try {
       final output = await channel.invokeMapMethod<String, Object?>(
         'recognizeLatin',
-        {'path': localFilePath},
+        {
+          'path': localFilePath,
+          if (maxWidth != defaultReceiptOcrMaxWidth) 'maxWidth': maxWidth,
+        },
       ).timeout(const Duration(seconds: 30));
       final text = output?['text'];
       final lines = output?['lines'];

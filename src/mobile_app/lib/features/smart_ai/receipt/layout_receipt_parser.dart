@@ -378,8 +378,8 @@ bool _knownReceiptHeader(String line, String label) =>
     _receiptItemCount.hasMatch(label);
 
 final _spatialPayment =
-    RegExp(r'^(?:(?:tong )?(?:tien )?khach (?:dua|tra)|tien thoi lai|'
-        r'tien thua|tien thu|phuong thuc thanh toan|tra khach)(?: |$)');
+    RegExp(r'^(?:(?:tong )?(?:tien )?khach (?:dua|tra)|tien thoi(?: lai)?|'
+        r'tien tra lai|tien thua|tien thu|phuong thuc thanh toan|tra khach)(?: |$)');
 final _spatialAdjustment =
     RegExp(r'^(?:tien chiet khau|cong (?:tien )?thue)(?: |$)');
 final _receiptItemCount =
