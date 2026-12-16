@@ -7,6 +7,8 @@ import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart'
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
+import 'package:exma_mobile/features/ocr/presentation/ocr_scan_screen.dart';
+import 'package:exma_mobile/features/smart_ai/corrections/correction_hints.dart';
 import 'package:exma_mobile/features/smart_ai/corrections/correction_memory.dart';
 import 'package:exma_mobile/features/smart_ai/image/correcting_receipt_image_picker.dart';
 import 'package:exma_mobile/features/smart_ai/image/receipt_image_sizing.dart';
@@ -102,6 +104,242 @@ PositionedOcrResult _positionedRows(List<List<(String, double, double)>> rows,
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Phase A audit', () {
+    OcrReviewController review({String? groupId, int? printed = 50000}) {
+      final c = OcrReviewController(
+        OcrParseResult(
+          schemaVersion: '1.0.0',
+          status: OcrParseStatus.readyForReview,
+          printedTotalVnd: printed,
+          computedTotalVnd: 50000,
+          discrepancyVnd: printed == null ? null : printed - 50000,
+          items: [_item(name: 'Coffee'), _item(name: 'Tea')],
+        ),
+        initialScope: groupId == null ? 'PERSONAL' : 'GROUP',
+        initialGroupId: groupId,
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('a computed sum never substitutes for an absent or zero printed total',
+        () {
+      for (final printed in [null, 0]) {
+        final c = review(printed: printed);
+        expect(c.canApply, isTrue);
+        expect(c.quickTotalVnd, isNull);
+        c.remove(0);
+        expect(c.computedTotalVnd, 25000);
+        expect(c.canQuickTotal, isFalse);
+        expect(c.toQuickTotalPayload, throwsStateError);
+      }
+    });
+
+    test('unverified rows do not provide a quick total', () {
+      const text = 'Tea 1 x 25000\nCoffee 2 x ???';
+      final parsed = const VietnameseReceiptParser().parse(const OcrRawResult(
+        success: true,
+        fullText: text,
+        lines: [],
+        elapsedMs: 1,
+      ));
+      final c = OcrReviewController(parsed);
+      addTearDown(c.dispose);
+      expect(c.canApply, isFalse);
+      expect(c.computedTotalVnd, 25000);
+      expect(c.canQuickTotal, isFalse);
+      expect(c.toQuickTotalPayload, throwsStateError);
+    });
+
+    testWidgets(
+        'revoked group blocks both payloads and stale correction hints until reselected',
+        (t) async {
+      t.view.physicalSize = const Size(800, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final c = review(groupId: 'g1');
+      const g1 = BillGroup('g1', 'First', [BillParticipant('u1', 'An')]);
+      const g2 = BillGroup('g2', 'Second', [BillParticipant('u1', 'An')]);
+      final groups = ValueNotifier([g1, g2]);
+      addTearDown(groups.dispose);
+      OcrApplyPayload? quick;
+      await t.pumpWidget(ProviderScope(
+          child: MaterialApp(
+        home: Builder(
+            builder: (context) => TextButton(
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<OcrApplyPayload>(
+                        builder: (_) => ValueListenableBuilder(
+                          valueListenable: groups,
+                          builder: (_, value, __) => OcrReviewScreen(
+                            controller: c,
+                            memoryScope: const (
+                              namespace: 'user:u1',
+                              context: 'GROUP:g1'
+                            ),
+                            resolveMemoryScope: (_, id) => id == 'g1'
+                                ? null
+                                : (namespace: 'user:u1', context: 'GROUP:$id'),
+                            allowScopeSelection: true,
+                            availableGroups: value,
+                            onCancel: () {},
+                            onQuickTotal: (p) => quick = p,
+                          ),
+                        ),
+                      )),
+                  child: const Text('Open'),
+                )),
+      )));
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      expect(find.byType(CorrectionHints), findsNothing);
+      groups.value = [g2];
+      await t.pumpAndSettle();
+      expect(find.byType(CorrectionHints), findsNothing);
+      expect(find.byKey(const Key('ocr-quick-total')), findsNothing);
+      expect(
+          t.widget<FilledButton>(find.byKey(const Key('ocr-apply'))).onPressed,
+          isNull);
+      await t.tap(find.byKey(const Key('ocr-scope-group')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('ocr-quick-total')));
+      expect(quick?.preferredGroupId, 'g2');
+      expect(c.toApplyPayload().preferredGroupId, 'g2');
+    });
+
+    for (final session in [
+      const SessionState(mode: AppMode.guestOffline),
+      const SessionState(mode: AppMode.authenticated, userId: 'u1'),
+      const SessionState(
+          mode: AppMode.authenticated, userId: 'u1', sessionExpired: true),
+    ]) {
+      testWidgets(
+          'scan excludes inaccessible groups for ${session.mode.name} expired=${session.sessionExpired}',
+          (t) async {
+        t.view.physicalSize = const Size(800, 1200);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        await t.pumpWidget(ProviderScope(
+          overrides: [
+            billSessionProvider.overrideWithValue(session),
+            billGroupsProvider.overrideWithValue(const [
+              BillGroup('g1', 'Private', [BillParticipant('u2', 'Other')]),
+              BillGroup('g2', 'Mine', [BillParticipant('u1', 'An')]),
+            ]),
+          ],
+          child: MaterialApp(
+              home: OcrScanScreen(memoryScope: (
+            namespace: session.scopeNamespace,
+            context: 'GROUP:g1',
+          ))),
+        ));
+        await t.tap(find.byKey(const Key('ocr-toggle-paste-text')));
+        await t.pumpAndSettle();
+        await t.enterText(
+            find.byKey(const Key('ocr-paste-text-field')), 'Tea 1 x 25000');
+        final submit = find.byKey(const Key('ocr-parse-text-submit'));
+        await t.ensureVisible(submit);
+        await t.pumpAndSettle();
+        await t.tap(submit);
+        await t.pumpAndSettle();
+        final screen = t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen));
+        expect(
+            screen.availableGroups.map((g) => g.id),
+            session.isAuthenticated && !session.sessionExpired
+                ? ['g2']
+                : <String>[]);
+        expect(
+            t
+                .widgetList<CorrectionHints>(find.byType(CorrectionHints))
+                .map((hint) => hint.scope.context),
+            isNot(contains('GROUP:g1')));
+        if (session.isGuest) {
+          expect(find.byKey(const Key('ocr-scope-group')), findsNothing);
+          expect(screen.controller.preferredGroupId, isNull);
+          expect(screen.controller.preferredScope, 'PERSONAL');
+        }
+      });
+    }
+
+    testWidgets('undo while editing a different row preserves the edit target',
+        (t) async {
+      final c = review();
+      await t.pumpWidget(
+          MaterialApp(home: OcrReviewScreen(controller: c, onCancel: () {})));
+      await t.tap(find.byTooltip('Xóa dòng OCR 1'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Sửa dòng OCR 1'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Hoàn tác'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('ocr-name')), 'Green tea');
+      await t.tap(find.byKey(const Key('ocr-save-line')));
+      await t.pumpAndSettle();
+      expect(c.items.map((i) => i.name), ['Coffee', 'Green tea']);
+      expect(c.toApplyPayload().edits[1]?.ocrName, 'Tea');
+    });
+
+    test('a product after a contact-like label with quantity and price is kept',
+        () {
+      const text = 'Điện thoại: Nokia 1 350000\nĐiện thoại: 028 3812 3456';
+      final parsed = const VietnameseReceiptParser().parse(const OcrRawResult(
+        success: true,
+        fullText: text,
+        lines: [],
+        elapsedMs: 1,
+      ));
+      expect(parsed.items.map((i) => i.name), ['Điện thoại: Nokia']);
+      expect(parsed.computedTotalVnd, 350000);
+    });
+
+    test('payment rows with empty table cells are still excluded', () {
+      const text = 'Tea 1 x 25000\nTiền thối | | | 5000\nKhách trả | | | 30000';
+      final parsed = const VietnameseReceiptParser().parse(const OcrRawResult(
+        success: true,
+        fullText: text,
+        lines: [],
+        elapsedMs: 1,
+      ));
+      expect(parsed.items.map((i) => i.name), ['Tea']);
+    });
+
+    test('payment-like item names with arithmetic survive text OCR', () {
+      const text = 'Trà khách 2 x 25000 50000\nTiền thối 10000';
+      final parsed = const VietnameseReceiptParser().parse(const OcrRawResult(
+        success: true,
+        fullText: text,
+        lines: [],
+        elapsedMs: 1,
+      ));
+      expect(parsed.items.map((i) => i.name), ['Trà khách']);
+      expect(parsed.computedTotalVnd, 50000);
+    });
+
+    test('payment-like item names with arithmetic survive layout OCR', () {
+      final parsed = const LayoutReceiptParser().parse(_positionedRows([
+        [
+          ('Món', 24, 90),
+          ('SL', 280, 310),
+          ('Đơn giá', 380, 460),
+          ('Thành tiền', 540, 640)
+        ],
+        [
+          ('Trà khách', 24, 150),
+          ('2', 280, 295),
+          ('25,000', 380, 445),
+          ('50,000', 540, 605)
+        ],
+        [('Tiền thối:', 24, 120), ('10,000', 540, 605)],
+        [('Tổng cộng', 24, 130), ('50,000', 540, 615)],
+      ]));
+      expect(parsed.items.map((i) => i.name), ['Trà khách']);
+      expect(parsed.computedTotalVnd, 50000);
+    });
+  });
 
   group('AI13 Item 1 — Image resize maxWidth 1600, orientation, bbox, source hash', () {
     test('computeReceiptResizePlan caps width to 1600 while keeping aspect ratio & EXIF orientation',

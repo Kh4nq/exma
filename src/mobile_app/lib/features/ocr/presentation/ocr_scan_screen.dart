@@ -43,16 +43,22 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   bool _applied = false;
 
   ({String? scope, String? groupId}) _initialScopeFromMemoryScope() {
-    final ctx = widget.memoryScope?.context.trim();
-    if (ctx == null || ctx.isEmpty) return (scope: null, groupId: null);
+    final session = ref.read(billSessionProvider);
+    final memory = widget.memoryScope;
+    if (memory == null || memory.namespace != session.scopeNamespace) {
+      return (scope: 'PERSONAL', groupId: null);
+    }
+    final ctx = memory.context.trim();
     if (ctx == 'PERSONAL' || ctx == 'DIRECT') {
       return (scope: ctx, groupId: null);
     }
-    if (ctx.startsWith('GROUP:')) {
+    if (session.isAuthenticated &&
+        !session.sessionExpired &&
+        ctx.startsWith('GROUP:')) {
       final groupId = ctx.substring('GROUP:'.length).trim();
       return (scope: 'GROUP', groupId: groupId.isEmpty ? null : groupId);
     }
-    return (scope: null, groupId: null);
+    return (scope: 'PERSONAL', groupId: null);
   }
 
   List<String>? _batchPaths;
@@ -344,9 +350,15 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     }
     if (review != null) {
       final session = ref.watch(billSessionProvider);
-      final groups = session.isAuthenticated
-          ? ref.watch(billGroupsProvider)
-          : const <BillGroup>[];
+      final groups = <BillGroup>[
+        if (session.isAuthenticated &&
+            !session.sessionExpired &&
+            (session.userId ?? '').trim().isNotEmpty)
+          for (final group in ref.watch(billGroupsProvider))
+            if (group.id.trim().isNotEmpty &&
+                group.members.any((member) => member.id == session.userId))
+              group,
+      ];
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -356,11 +368,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         },
         child: OcrReviewScreen(
           controller: review!,
-          memoryScope: widget.memoryScope,
           allowScopeSelection: true,
           availableGroups: groups,
           resolveMemoryScope: (scope, groupId) => scope == null
-              ? widget.memoryScope
+              ? null
               : correctionScope(ref.read(billSessionProvider), scope, groupId),
           onCancel: cancel,
           onRetake: retake,

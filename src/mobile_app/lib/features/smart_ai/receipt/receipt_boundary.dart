@@ -39,12 +39,28 @@ bool _hasValidMoneyOrArithmeticRow(String line) {
       cols.any((c) => _money(c) != null || _spatialMoney(c) != null)) {
     return true;
   }
+  return _hasPricedItemRow(line);
+}
+
+// Payment labels can also be item names after accent folding (e.g. "Trà khách").
+// Empty table cells alone are insufficient evidence of a purchased item.
+bool _hasPricedItemRow(String line) {
   final row = _parseRow(line);
   if (row != null) {
     final qty = _quantity(row.quantity);
     final price = _money(row.price) ?? _spatialMoney(row.price);
     final printed = _money(row.printed) ?? _spatialMoney(row.printed);
-    if (qty != null && price != null && printed != null) {
+    if (qty == null || price == null) return false;
+    if (_explicit.hasMatch(line)) return true;
+    // A model name after the label distinguishes goods from phone digits.
+    final name = row.name;
+    if (row.printed == null &&
+        name != null &&
+        _noiseContactWithSep.hasMatch(name) &&
+        _itemName(name.replaceFirst(_noiseContactWithSep, '')) != null) {
+      return true;
+    }
+    if (printed != null) {
       try {
         if (qty.lineTotalVnd(price) == printed) return true;
       } on FormatException {

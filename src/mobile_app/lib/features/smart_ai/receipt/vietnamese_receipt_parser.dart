@@ -139,7 +139,8 @@ class VietnameseReceiptParser implements ReceiptParser {
           } else {
             note(ReceiptNoteKind.unparsed, line);
           }
-        } else if (_adjustment.hasMatch(key) || _payment.hasMatch(key)) {
+        } else if (_adjustment.hasMatch(key) ||
+            (_payment.hasMatch(key) && !_hasPricedItemRow(line))) {
           flushPending();
           note(
               _adjustment.hasMatch(key)

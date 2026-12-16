@@ -52,17 +52,20 @@ class OcrReviewScreen extends StatelessWidget {
     int index,
     CorrectionScope? activeScope,
   ) async {
+    final item = controller.items[index];
     final edited = await Navigator.push<BillItemInput>(
       context,
       MaterialPageRoute(
         builder: (_) => OcrEditLineScreen(
-          item: controller.items[index],
+          item: item,
           memoryScope: activeScope,
         ),
       ),
     );
     if (edited != null && context.mounted) {
-      controller.update(index, edited);
+      // Undo can reinsert an earlier row while the editor is open.
+      final current = controller.items.indexOf(item);
+      if (current >= 0) controller.update(current, edited);
     }
   }
 
@@ -95,14 +98,14 @@ class OcrReviewScreen extends StatelessWidget {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
   }
 
+  bool _hasGroup(String? id) =>
+      id != null && availableGroups.any((g) => g.id == id);
+
   Widget _buildScopeSelector(BuildContext context, OcrReviewController c) {
     final currentScope = c.preferredScope;
     final hasGroups = availableGroups.isNotEmpty;
-    final validGroupId = hasGroups
-        ? (availableGroups.any((g) => g.id == c.preferredGroupId)
-            ? c.preferredGroupId!
-            : availableGroups.first.id)
-        : null;
+    final groupSelected =
+        currentScope == 'GROUP' && _hasGroup(c.preferredGroupId);
 
     return ExmaCalloutCard(
       key: const Key('ocr-scope-selector'),
@@ -139,17 +142,21 @@ class OcrReviewScreen extends StatelessWidget {
                   key: const Key('ocr-scope-group'),
                   materialTapTargetSize: MaterialTapTargetSize.padded,
                   label: const Text('Nhóm'),
-                  selected: currentScope == 'GROUP',
-                  onSelected: (_) =>
-                      c.setPreferredScope('GROUP', groupId: validGroupId),
+                  selected: groupSelected,
+                  onSelected: (_) => c.setPreferredScope('GROUP',
+                      groupId: groupSelected
+                          ? c.preferredGroupId
+                          : availableGroups.first.id),
                 ),
             ],
           ),
-          if (currentScope == 'GROUP' && hasGroups) ...[
+          if (currentScope == 'GROUP' && !groupSelected)
+            const Text('Nhóm đã chọn chưa khả dụng. Hãy chọn lại phạm vi.'),
+          if (groupSelected) ...[
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               key: const Key('ocr-scope-group-dropdown'),
-              initialValue: validGroupId,
+              initialValue: c.preferredGroupId,
               isExpanded: true,
               decoration: exmaEmbeddedDecoration(labelText: 'Chọn nhóm'),
               items: [
@@ -176,11 +183,18 @@ class OcrReviewScreen extends StatelessWidget {
           final discrepancy = c.discrepancyVnd;
           final hasImagePath =
               c.imagePath != null && c.imagePath!.trim().isNotEmpty;
-          final activeMemoryScope =
-              resolveMemoryScope?.call(c.preferredScope, c.preferredGroupId) ??
-                  memoryScope;
-          final showQuickTotal =
-              onQuickTotal != null && onSaveDraft == null && c.canQuickTotal;
+          final scopeValid = !allowScopeSelection ||
+              c.preferredScope != 'GROUP' ||
+              _hasGroup(c.preferredGroupId);
+          final activeMemoryScope = !scopeValid
+              ? null
+              : resolveMemoryScope == null
+                  ? memoryScope
+                  : resolveMemoryScope!(c.preferredScope, c.preferredGroupId);
+          final showQuickTotal = scopeValid &&
+              onQuickTotal != null &&
+              onSaveDraft == null &&
+              c.canQuickTotal;
 
           final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
               Navigator.of(context).canPop();
@@ -193,7 +207,7 @@ class OcrReviewScreen extends StatelessWidget {
                         onSaveDraft!();
                       }
                     : null)
-                : c.canApply && canPopRoute
+                : scopeValid && c.canApply && canPopRoute
                     ? () {
                         _hideSnackBar(context);
                         final payload = c.toApplyPayload();
