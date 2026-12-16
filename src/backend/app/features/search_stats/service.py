@@ -19,8 +19,7 @@ from app.core.search_ranking import (
     trigram_similarity,
 )
 from app.features.bills.schemas import VALID_CATEGORIES
-from app.features.bills.service import allocate_bill_adjustments
-from app.features.bills.splitter import normalize_text
+from app.features.bills.splitter import allocate_bill_adjustments, normalize_text
 from app.features.search_stats.schemas import (
     CategorySpendOut,
     ItemSearchAppliedFiltersOut,
@@ -407,7 +406,7 @@ def get_monthly_stats(
                         extra_fee_vnd=max(0, adj_user_total - raw_user_total),
                     )
                     for ccode, raw_c_val in raw_cats.items():
-                        cat_spent[ccode] += adj_cats.get(ccode, 0) - raw_c_val
+                        cat_spent[ccode] += adj_cats.get(ccode.lower(), 0) - raw_c_val
 
     total_advanced = 0
     for bill in advanced_rows:

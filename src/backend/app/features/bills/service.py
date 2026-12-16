@@ -25,6 +25,7 @@ from app.features.bills.schemas import (
     VoidedObligationOut,
 )
 from app.features.bills.splitter import (
+    allocate_bill_adjustments,
     compute_line_total_vnd,
     normalize_beneficiary_id,
     normalize_text,
@@ -54,63 +55,6 @@ def _format_quantity(qty: Decimal) -> str:
     if "." in s:
         s = s.rstrip("0").rstrip(".")
     return s
-
-
-def allocate_bill_adjustments(
-    consumed_by_user: dict[str, int],
-    discount_vnd: int = 0,
-    extra_fee_vnd: int = 0,
-) -> dict[str, int]:
-    """Allocate discount_vnd & extra_fee_vnd proportionally across users (BE14).
-
-    Uses exact integer Largest Remainder + ascending ASCII user_id tie-breaker
-    so sum(result.values()) == sum(consumed_by_user.values()) - discount_vnd + extra_fee_vnd.
-    """
-    if discount_vnd < 0 or extra_fee_vnd < 0:
-        raise AppError(
-            status_code=422,
-            code="VALIDATION_ERROR",
-            message="Giảm giá và phụ phí phải là số nguyên không âm.",
-        )
-
-    keys = sorted(consumed_by_user.keys())
-    subtotal = sum(consumed_by_user[k] for k in keys)
-    net_total = subtotal - discount_vnd + extra_fee_vnd
-
-    if net_total < 0:
-        raise AppError(
-            status_code=422,
-            code="VALIDATION_ERROR",
-            message="Giảm giá không được vượt quá tổng tiền hàng cộng phụ phí.",
-        )
-
-    if not keys:
-        return {}
-
-    if discount_vnd == 0 and extra_fee_vnd == 0:
-        return {k: consumed_by_user[k] for k in keys}
-
-    if subtotal == 0:
-        if net_total == 0:
-            return {k: 0 for k in keys}
-        base, rem = divmod(net_total, len(keys))
-        return {k: base + (1 if idx < rem else 0) for idx, k in enumerate(keys)}
-
-    base_map: dict[str, int] = {}
-    remainders: list[tuple[int, str]] = []
-    for k in keys:
-        numerator = net_total * consumed_by_user[k]
-        base, rem = divmod(numerator, subtotal)
-        base_map[k] = base
-        remainders.append((-rem, k))
-
-    leftover = net_total - sum(base_map.values())
-    remainders.sort()
-    for i in range(leftover):
-        _, uid = remainders[i]
-        base_map[uid] += 1
-
-    return base_map
 
 
 def _compute_net_total_vnd(subtotal_vnd: int, discount_vnd: int, extra_fee_vnd: int) -> int:
