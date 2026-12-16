@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,7 +24,7 @@ from app.features.groups.schemas import (
 )
 from app.features.notifications.service import (
     NotificationEvent,
-    dispatch_fcm_post_commit,
+    dispatch_fcm_background,
     persist_notifications,
 )
 from app.models import (
@@ -247,6 +247,7 @@ def invite_member(
     group_id: str,
     body: InviteMemberRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -292,7 +293,8 @@ def invite_member(
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -300,6 +302,7 @@ def invite_member(
 def leave_group(
     group_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -352,7 +355,7 @@ def leave_group(
         )
     db.commit()
     if saved_events:
-        dispatch_fcm_post_commit(db, saved_events)
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -361,6 +364,7 @@ def remove_member(
     group_id: str,
     member_user_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -409,7 +413,8 @@ def remove_member(
         ],
     )
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -544,6 +549,7 @@ def decline_invitation(
 def open_claim_request(
     bill_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     body: ClaimVersionRequest | None = Body(default=None),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
@@ -590,7 +596,8 @@ def open_claim_request(
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -610,6 +617,7 @@ def submit_claim(
     bill_id: str,
     body: SubmitClaimRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -659,7 +667,8 @@ def submit_claim(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -668,6 +677,7 @@ def approve_submission(
     bill_id: str,
     submission_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     body: ApproveClaimRequest | None = Body(default=None),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
@@ -720,7 +730,8 @@ def approve_submission(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -730,6 +741,7 @@ def reject_submission(
     submission_id: str,
     body: RejectClaimRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -785,7 +797,8 @@ def reject_submission(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -850,6 +863,7 @@ def submit_claim_by_request_id(
     claim_request_id: str,
     body: SubmitClaimRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -903,7 +917,8 @@ def submit_claim_by_request_id(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -912,6 +927,7 @@ def review_proposal(
     proposal_id: str,
     body: ReviewProposalRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -995,5 +1011,6 @@ def review_proposal(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp

@@ -19,7 +19,17 @@ class Settings(BaseSettings):
     jwt_secret: str = "exma_dev_only_jwt_secret_key_min_32_bytes_2026"
     cors_origins: str = "*"
 
-    # SMTP settings (active in staging/production when smtp_host & smtp_user are configured)
+    # HTTP Email API settings (preferred over SMTP on Cloud Hosting)
+    email_provider: str = ""  # "", "http", "smtp", "console"
+    email_api_provider: str = "brevo"  # "brevo" | "resend"
+    email_api_key: str = ""
+    email_api_url: str = ""
+    email_from: str = "noreply@exma.app"
+    email_from_name: str = "ExMa"
+    email_http_timeout_seconds: float = 4.0
+    email_http_max_retries: int = 2
+
+    # SMTP settings (fallback in staging/production when smtp_host & smtp_user are configured)
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 465
     smtp_user: str = ""
@@ -38,8 +48,9 @@ class Settings(BaseSettings):
     # Dev-only fixed OTP for multi-account stage demo (ONLY active when app_env == "development")
     demo_fixed_otp: str = ""
 
-    # Firebase Cloud Messaging service account path
+    # Firebase Cloud Messaging service account path or JSON/base64 env var
     firebase_credentials_path: str = ""
+    firebase_credentials_json: str = ""
 
 
 settings = Settings()
