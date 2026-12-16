@@ -42,6 +42,19 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   ReceiptImageSelection? _selection;
   bool _applied = false;
 
+  ({String? scope, String? groupId}) _initialScopeFromMemoryScope() {
+    final ctx = widget.memoryScope?.context.trim();
+    if (ctx == null || ctx.isEmpty) return (scope: null, groupId: null);
+    if (ctx == 'PERSONAL' || ctx == 'DIRECT') {
+      return (scope: ctx, groupId: null);
+    }
+    if (ctx.startsWith('GROUP:')) {
+      final groupId = ctx.substring('GROUP:'.length).trim();
+      return (scope: 'GROUP', groupId: groupId.isEmpty ? null : groupId);
+    }
+    return (scope: null, groupId: null);
+  }
+
   List<String>? _batchPaths;
 
   bool get _canBatch =>
@@ -216,12 +229,15 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
             'Hãy chụp rõ một hóa đơn hoặc chuyển sang nhập tay.');
         return;
       }
+      final initialScope = _initialScopeFromMemoryScope();
       setState(() {
         review?.dispose();
         review = OcrReviewController(
           result,
           ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
           imagePath: source == null ? null : (_selection?.originalPath ?? path),
+          initialScope: initialScope.scope,
+          initialGroupId: initialScope.groupId,
         );
       });
     } on PlatformException catch (e) {
@@ -287,12 +303,17 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
       );
       return;
     }
+    final initialScope = _initialScopeFromMemoryScope();
     setState(() {
       error = null;
       review?.dispose();
-      review = OcrReviewController(result,
-          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
-          imagePath: _lastPickedPath);
+      review = OcrReviewController(
+        result,
+        ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
+        imagePath: _lastPickedPath,
+        initialScope: initialScope.scope,
+        initialGroupId: initialScope.groupId,
+      );
     });
   }
 
@@ -322,6 +343,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           onClose: () => setState(() => _batchPaths = null));
     }
     if (review != null) {
+      final session = ref.watch(billSessionProvider);
+      final groups = session.isAuthenticated
+          ? ref.watch(billGroupsProvider)
+          : const <BillGroup>[];
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -332,6 +357,11 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         child: OcrReviewScreen(
           controller: review!,
           memoryScope: widget.memoryScope,
+          allowScopeSelection: true,
+          availableGroups: groups,
+          resolveMemoryScope: (scope, groupId) => scope == null
+              ? widget.memoryScope
+              : correctionScope(ref.read(billSessionProvider), scope, groupId),
           onCancel: cancel,
           onRetake: retake,
           onApply: () => _applied = true,

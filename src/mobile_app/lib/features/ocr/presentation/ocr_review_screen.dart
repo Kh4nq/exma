@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
-import '../application/ocr_review_controller.dart';
+import '../../smart_ai/corrections/correction_hints.dart';
 import '../../smart_ai/corrections/correction_memory.dart';
+import '../application/ocr_review_controller.dart';
 import '../domain/ocr_contracts.dart';
 import 'ocr_edit_line_screen.dart';
 import 'receipt_image_screen.dart';
@@ -25,6 +27,11 @@ class OcrReviewScreen extends StatelessWidget {
   final VoidCallback? onRetake;
   final VoidCallback? onApply;
   final VoidCallback? onSaveDraft;
+  final bool allowScopeSelection;
+  final List<BillGroup> availableGroups;
+  final CorrectionScope? Function(String? scope, String? groupId)?
+      resolveMemoryScope;
+  final ValueChanged<OcrApplyPayload>? onQuickTotal;
 
   const OcrReviewScreen({
     super.key,
@@ -34,19 +41,131 @@ class OcrReviewScreen extends StatelessWidget {
     this.onRetake,
     this.onApply,
     this.onSaveDraft,
+    this.allowScopeSelection = false,
+    this.availableGroups = const [],
+    this.resolveMemoryScope,
+    this.onQuickTotal,
   });
 
-  Future<void> _editLine(BuildContext context, int index) async {
+  Future<void> _editLine(
+    BuildContext context,
+    int index,
+    CorrectionScope? activeScope,
+  ) async {
     final edited = await Navigator.push<BillItemInput>(
       context,
       MaterialPageRoute(
         builder: (_) => OcrEditLineScreen(
-            item: controller.items[index], memoryScope: memoryScope),
+          item: controller.items[index],
+          memoryScope: activeScope,
+        ),
       ),
     );
     if (edited != null && context.mounted) {
       controller.update(index, edited);
     }
+  }
+
+  void _deleteLine(BuildContext context, int index) {
+    final removed = controller.remove(index);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    final label = (removed.item.name ?? '').trim().isNotEmpty
+        ? removed.item.name!.trim()
+        : 'dòng ${index + 1}';
+    var undone = false;
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 4),
+        content: Text('Đã xóa "$label"'),
+        action: SnackBarAction(
+          label: 'Hoàn tác',
+          onPressed: () {
+            if (undone || controller.isDisposed) return;
+            undone = true;
+            controller.restore(removed);
+          },
+        ),
+      ),
+    );
+  }
+
+  void _hideSnackBar(BuildContext context) {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+  }
+
+  Widget _buildScopeSelector(BuildContext context, OcrReviewController c) {
+    final currentScope = c.preferredScope;
+    final hasGroups = availableGroups.isNotEmpty;
+    final validGroupId = hasGroups
+        ? (availableGroups.any((g) => g.id == c.preferredGroupId)
+            ? c.preferredGroupId!
+            : availableGroups.first.id)
+        : null;
+
+    return ExmaCalloutCard(
+      key: const Key('ocr-scope-selector'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Phạm vi hóa đơn',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                key: const Key('ocr-scope-personal'),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                label: const Text('Cá nhân'),
+                selected: currentScope == 'PERSONAL',
+                onSelected: (_) => c.setPreferredScope('PERSONAL'),
+              ),
+              ChoiceChip(
+                key: const Key('ocr-scope-direct'),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                label: const Text('Trực tiếp'),
+                selected: currentScope == 'DIRECT',
+                onSelected: (_) => c.setPreferredScope('DIRECT'),
+              ),
+              if (hasGroups)
+                ChoiceChip(
+                  key: const Key('ocr-scope-group'),
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  label: const Text('Nhóm'),
+                  selected: currentScope == 'GROUP',
+                  onSelected: (_) =>
+                      c.setPreferredScope('GROUP', groupId: validGroupId),
+                ),
+            ],
+          ),
+          if (currentScope == 'GROUP' && hasGroups) ...[
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              key: const Key('ocr-scope-group-dropdown'),
+              initialValue: validGroupId,
+              isExpanded: true,
+              decoration: exmaEmbeddedDecoration(labelText: 'Chọn nhóm'),
+              items: [
+                for (final g in availableGroups)
+                  DropdownMenuItem(value: g.id, child: Text(g.name)),
+              ],
+              onChanged: (groupId) {
+                if (groupId != null) {
+                  c.setPreferredScope('GROUP', groupId: groupId);
+                }
+              },
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -57,12 +176,48 @@ class OcrReviewScreen extends StatelessWidget {
           final discrepancy = c.discrepancyVnd;
           final hasImagePath =
               c.imagePath != null && c.imagePath!.trim().isNotEmpty;
+          final activeMemoryScope =
+              resolveMemoryScope?.call(c.preferredScope, c.preferredGroupId) ??
+                  memoryScope;
+          final showQuickTotal =
+              onQuickTotal != null && onSaveDraft == null && c.canQuickTotal;
+
+          final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
+              Navigator.of(context).canPop();
+          final applyButton = FilledButton(
+            key: const Key('ocr-apply'),
+            onPressed: onSaveDraft != null
+                ? (c.canApply
+                    ? () {
+                        _hideSnackBar(context);
+                        onSaveDraft!();
+                      }
+                    : null)
+                : c.canApply && canPopRoute
+                    ? () {
+                        _hideSnackBar(context);
+                        final payload = c.toApplyPayload();
+                        onApply?.call();
+                        if (GoRouter.maybeOf(context) != null) {
+                          context.pop<OcrApplyPayload>(payload);
+                        } else {
+                          Navigator.of(context).pop<OcrApplyPayload>(payload);
+                        }
+                      }
+                    : null,
+            child: Text(onSaveDraft == null
+                ? 'Xác nhận tiền VND và đưa vào nháp'
+                : 'Xác nhận VND và lưu nháp cá nhân'),
+          );
 
           return BillPage(
             title: 'Kiểm tra hóa đơn',
             actions: [
               TextButton(
-                  onPressed: onCancel,
+                  onPressed: () {
+                    _hideSnackBar(context);
+                    onCancel();
+                  },
                   child: Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
             ],
             children: [
@@ -81,6 +236,10 @@ class OcrReviewScreen extends StatelessWidget {
               const Text(
                 'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
               ),
+              if (allowScopeSelection && onSaveDraft == null) ...[
+                const SizedBox(height: 10),
+                _buildScopeSelector(context, c),
+              ],
               if (onRetake != null || hasImagePath) ...[
                 const SizedBox(height: 10),
                 Wrap(
@@ -102,7 +261,10 @@ class OcrReviewScreen extends StatelessWidget {
                     if (onRetake != null)
                       OutlinedButton.icon(
                         key: const Key('ocr-retake'),
-                        onPressed: onRetake,
+                        onPressed: () {
+                          _hideSnackBar(context);
+                          onRetake!();
+                        },
                         icon: const Icon(Icons.camera_alt_outlined, size: 18),
                         label: const Text('Thử chụp lại hoặc chọn ảnh khác'),
                       ),
@@ -136,7 +298,7 @@ class OcrReviewScreen extends StatelessWidget {
                 Card(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => _editLine(context, n),
+                    onTap: () => _editLine(context, n, activeMemoryScope),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -158,12 +320,13 @@ class OcrReviewScreen extends StatelessWidget {
                               ),
                               IconButton(
                                 tooltip: 'Sửa dòng OCR ${n + 1}',
-                                onPressed: () => _editLine(context, n),
+                                onPressed: () =>
+                                    _editLine(context, n, activeMemoryScope),
                                 icon: const Icon(Icons.edit_outlined),
                               ),
                               IconButton(
                                 tooltip: 'Xóa dòng OCR ${n + 1}',
-                                onPressed: () => c.remove(n),
+                                onPressed: () => _deleteLine(context, n),
                                 icon: const Icon(Icons.delete_outline),
                               ),
                             ],
@@ -209,6 +372,22 @@ class OcrReviewScreen extends StatelessWidget {
                           Text(
                             'Phân loại đề xuất: ${categoryLabel(ItemCategory.fromJson(c.items[n].suggestedCategoryCode))}',
                           ),
+                          if (activeMemoryScope != null &&
+                              (c.items[n].name ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            CorrectionHints(
+                              keyPrefix: 'ocr-line-$n',
+                              scope: activeMemoryScope,
+                              name: c.items[n].name!,
+                              category: ItemCategory.fromJson(
+                                c.items[n].suggestedCategoryCode,
+                              ),
+                              onName: (suggested) =>
+                                  c.applyMemoryName(n, suggested),
+                              onCategory: (suggested) =>
+                                  c.applyMemoryCategory(n, suggested),
+                            ),
+                          ],
                           if (c.totalFor(c.items[n]) != null)
                             amountRow('Thành tiền', c.totalFor(c.items[n])!),
                         ],
@@ -232,21 +411,29 @@ class OcrReviewScreen extends StatelessWidget {
                   'Sửa hoặc xóa các dòng Cần kiểm tra trước khi áp dụng.',
                 ),
             ],
-            bottom: FilledButton(
-              key: const Key('ocr-apply'),
-              onPressed: onSaveDraft != null
-                  ? (c.canApply ? onSaveDraft : null)
-                  : c.canApply && context.canPop()
-                      ? () {
-                          final payload = c.toApplyPayload();
+            bottom: showQuickTotal
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('ocr-quick-total'),
+                        onPressed: () {
+                          _hideSnackBar(context);
+                          final payload = c.toQuickTotalPayload();
                           onApply?.call();
-                          context.pop<OcrApplyPayload>(payload);
-                        }
-                      : null,
-              child: Text(onSaveDraft == null
-                  ? 'Xác nhận tiền VND và đưa vào nháp'
-                  : 'Xác nhận VND và lưu nháp cá nhân'),
-            ),
+                          onQuickTotal!(payload);
+                        },
+                        icon: const Icon(Icons.bolt_outlined, size: 18),
+                        label: Text(
+                          'Dùng tổng hóa đơn để chia nhanh (${formatVnd(c.quickTotalVnd!)})',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      applyButton,
+                    ],
+                  )
+                : applyButton,
           );
         },
       );
