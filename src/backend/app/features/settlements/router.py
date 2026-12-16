@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,7 +12,7 @@ from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.notifications.service import (
     NotificationEvent,
-    dispatch_fcm_post_commit,
+    dispatch_fcm_background,
     persist_notifications,
 )
 from app.features.settlements import service
@@ -158,6 +158,7 @@ def preview_settlement(
 def issue_settlement(
     body: SettlementIssueRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -203,7 +204,8 @@ def issue_settlement(
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -211,6 +213,7 @@ def issue_settlement(
 def issue_quick_pair_settlement(
     body: QuickPairSettlementRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -255,7 +258,8 @@ def issue_quick_pair_settlement(
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -298,6 +302,7 @@ def report_paid(
     transfer_id: str,
     body: TransferReportPaidRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -354,7 +359,8 @@ def report_paid(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -363,6 +369,7 @@ def dispute_transfer(
     transfer_id: str,
     body: TransferDisputeRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -419,7 +426,8 @@ def dispute_transfer(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -428,6 +436,7 @@ def confirm_received(
     transfer_id: str,
     body: TransferConfirmRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -479,5 +488,6 @@ def confirm_received(
     )
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp

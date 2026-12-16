@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,7 @@ from app.features.bills.schemas import (
 )
 from app.features.notifications.service import (
     NotificationEvent,
-    dispatch_fcm_post_commit,
+    dispatch_fcm_background,
     persist_notifications,
 )
 from app.models import Bill, User
@@ -170,6 +170,7 @@ def confirm_bill(
     bill_id: str,
     body: VersionActionRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -219,7 +220,8 @@ def confirm_bill(
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -323,6 +325,7 @@ def cancel_bill(
     bill_id: str,
     body: CancelBillRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -373,5 +376,6 @@ def cancel_bill(
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp

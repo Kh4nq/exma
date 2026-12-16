@@ -170,6 +170,48 @@ def _create_challenge(
 # ---------------------------------------------------------------------------
 
 
+def _cleanup_failed_otp_challenge(
+    db: Session,
+    *,
+    failed_challenge_id: str,
+    restore_prev_challenge_id: str | None = None,
+) -> None:
+    """Xóa challenge vừa tạo khi gửi mail thất bại để không kẹt cooldown 60s (BE-SYS1)."""
+    db.execute(delete(EmailChallenge).where(EmailChallenge.id == failed_challenge_id))
+    if restore_prev_challenge_id is not None:
+        prev_ch = db.get(EmailChallenge, restore_prev_challenge_id)
+        if prev_ch is not None:
+            prev_ch.consumed_at = None
+    db.commit()
+
+
+def _send_otp_or_503(
+    db: Session,
+    *,
+    email_sender,
+    to_email: str,
+    otp_code: str,
+    purpose: str,
+    challenge_id: str,
+    restore_prev_challenge_id: str | None = None,
+    context_label: str,
+) -> None:
+    try:
+        email_sender.send_otp(to_email=to_email, otp_code=otp_code, purpose=purpose)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Gửi email OTP thất bại (%s): %s", context_label, type(exc).__name__)
+        _cleanup_failed_otp_challenge(
+            db,
+            failed_challenge_id=challenge_id,
+            restore_prev_challenge_id=restore_prev_challenge_id,
+        )
+        raise AppError(
+            status_code=503,
+            code="EMAIL_DELIVERY_FAILED",
+            message="Không thể gửi mã xác minh lúc này. Vui lòng thử lại.",
+        )
+
+
 def register(
     db: Session,
     display_name: str,
@@ -213,10 +255,15 @@ def register(
     challenge_id, code = _create_challenge(db, email, "REGISTER", user_id)
     db.commit()
 
-    try:
-        email_sender.send_otp(to_email=email, otp_code=code, purpose="REGISTER")
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Gửi email OTP thất bại (register): %s", type(exc).__name__)
+    _send_otp_or_503(
+        db,
+        email_sender=email_sender,
+        to_email=email,
+        otp_code=code,
+        purpose="REGISTER",
+        challenge_id=challenge_id,
+        context_label="register",
+    )
 
     return {
         "challenge_id": challenge_id,
@@ -284,10 +331,15 @@ def login(
     challenge_id, code = _create_challenge(db, email, purpose, user.id)
     db.commit()
 
-    try:
-        email_sender.send_otp(to_email=email, otp_code=code, purpose=purpose)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Gửi email OTP thất bại (login): %s", type(exc).__name__)
+    _send_otp_or_503(
+        db,
+        email_sender=email_sender,
+        to_email=email,
+        otp_code=code,
+        purpose=purpose,
+        challenge_id=challenge_id,
+        context_label="login",
+    )
 
     challenge_data = {
         "challenge_id": challenge_id,
@@ -504,10 +556,16 @@ def resend_otp(
     new_challenge_id, code = _create_challenge(db, email, purpose, user.id)
     db.commit()
 
-    try:
-        email_sender.send_otp(to_email=email, otp_code=code, purpose=purpose)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Gửi email OTP thất bại (resend): %s", type(exc).__name__)
+    _send_otp_or_503(
+        db,
+        email_sender=email_sender,
+        to_email=email,
+        otp_code=code,
+        purpose=purpose,
+        challenge_id=new_challenge_id,
+        restore_prev_challenge_id=prev.id,
+        context_label="resend",
+    )
 
     return {
         "challenge_id": new_challenge_id,
