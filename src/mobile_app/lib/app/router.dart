@@ -38,6 +38,7 @@ const _guestAllowedRoutes = {
   '/guest-home',
   '/guest-require-login',
   '/bills',
+  '/bills/quick',
   '/bills/new',
   '/bills/trash',
   '/search',
@@ -49,6 +50,7 @@ const _guestAllowedRoutes = {
 /// - `guestOffline` redirects `/home` to `/guest-home`, allows `/bills/:id/cancel`,
 ///   and redirects account-only routes to `/guest-require-login`.
 /// - `unauthenticated` is redirected to `/login` for protected routes.
+/// - `DP13`: `/debts` and `/debts/pair/:userId` stay account-only until `DP14`.
 String? guardRoute(SessionState session, String location) {
   if (_authRoutes.contains(location)) {
     if (session.isAuthenticated) return '/home';
@@ -142,14 +144,27 @@ GoRouter createBillRouter({
               builder: (_, s) => const BillTrashScreen(),
             ),
             GoRoute(
+              path: '/debts',
+              builder: (_, s) => DebtsScreen(
+                initialScope: s.uri.queryParameters['scope'],
+                initialGroupId: s.uri.queryParameters['groupId'],
+              ),
+            ),
+            GoRoute(
               path: '/profile',
               builder: (_, __) => const ProfileScreen(),
             ),
-            GoRoute(
-              path: '/notifications',
-              builder: (_, __) => const NotificationsScreen(),
-            ),
           ],
+        ),
+        GoRoute(
+          path: '/notifications',
+          builder: (_, __) => const NotificationsScreen(),
+        ),
+        GoRoute(
+          path: '/bills/quick',
+          builder: (_, s) => _QuickSplitPlaceholderScreen(
+            initialScope: s.uri.queryParameters['scope'],
+          ),
         ),
         GoRoute(
           path: '/bills/new',
@@ -215,10 +230,10 @@ GoRouter createBillRouter({
           ),
         ),
         GoRoute(
-          path: '/debts',
-          builder: (_, s) => DebtsScreen(
-            initialScope: s.uri.queryParameters['scope'],
-            initialGroupId: s.uri.queryParameters['groupId'],
+          path: '/debts/pair/:userId',
+          builder: (_, s) => _PairDebtPlaceholderScreen(
+            counterpartyId: s.pathParameters['userId'] ?? '',
+            counterpartyName: s.uri.queryParameters['name'],
           ),
         ),
         GoRoute(
@@ -268,4 +283,73 @@ GoRouter createBillRouter({
         ),
       ],
   );
+}
+
+/// Temporary placeholder for `/bills/quick` until `FE14` merges `QuickSplitScreen`.
+class _QuickSplitPlaceholderScreen extends StatelessWidget {
+  final String? initialScope;
+
+  const _QuickSplitPlaceholderScreen({this.initialScope});
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmedScope = initialScope?.trim();
+    final targetPath = (trimmedScope != null && trimmedScope.isNotEmpty)
+        ? Uri(path: '/bills/new', queryParameters: {'scope': trimmedScope})
+            .toString()
+        : '/bills/new';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ghi nợ nhanh')),
+      body: SafeArea(
+        child: Padding(
+          key: const Key('quick-split-placeholder'),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Màn Ghi nợ nhanh đang được hoàn thiện ở gói giao diện tiếp theo.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => context.pushReplacement(targetPath),
+                child: const Text('Mở nhập hóa đơn chi tiết'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Temporary placeholder for `/debts/pair/:userId` until `DP-Q1` merges `PairDebtScreen`.
+class _PairDebtPlaceholderScreen extends StatelessWidget {
+  final String counterpartyId;
+  final String? counterpartyName;
+
+  const _PairDebtPlaceholderScreen({
+    required this.counterpartyId,
+    this.counterpartyName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final display = (counterpartyName != null &&
+            counterpartyName!.trim().isNotEmpty)
+        ? counterpartyName!.trim()
+        : counterpartyId;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sổ nợ 1-1')),
+      body: SafeArea(
+        child: Padding(
+          key: const Key('pair-debt-placeholder'),
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            'Chi tiết công nợ 1-1 với $display sẽ hiển thị đầy đủ sau khi tích hợp màn Sổ nợ.',
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -18,6 +18,8 @@ void main() {
   test('unauthenticated redirects protected routes to /login', () {
     const session = SessionState(mode: AppMode.unauthenticated);
     expect(guardRoute(session, '/bills'), '/login');
+    expect(guardRoute(session, '/bills/quick'), '/login');
+    expect(guardRoute(session, '/debts/pair/u2'), '/login');
     expect(guardRoute(session, '/groups'), '/login');
     expect(guardRoute(session, '/login'), isNull);
     expect(guardRoute(session, '/guest-home'), isNull);
@@ -34,11 +36,13 @@ void main() {
     expect(guardRoute(session, '/guest-home'), isNull);
     expect(guardRoute(session, '/bills'), isNull);
     expect(guardRoute(session, '/bills/new'), isNull);
+    expect(guardRoute(session, '/bills/quick'), isNull);
     expect(guardRoute(session, '/bills/123/cancel'), isNull);
     expect(guardRoute(session, '/search'), isNull);
     expect(guardRoute(session, '/stats'), isNull);
     expect(guardRoute(session, '/groups'), '/guest-require-login');
     expect(guardRoute(session, '/debts'), '/guest-require-login');
+    expect(guardRoute(session, '/debts/pair/u2'), '/guest-require-login');
     expect(guardRoute(session, '/notifications'), '/guest-require-login');
     expect(guardRoute(session, '/bills/123/claims'), '/guest-require-login');
   });
@@ -51,7 +55,9 @@ void main() {
     );
     expect(guardRoute(session, '/login'), '/home');
     expect(guardRoute(session, '/groups'), isNull);
+    expect(guardRoute(session, '/bills/quick'), isNull);
     expect(guardRoute(session, '/debts'), isNull);
+    expect(guardRoute(session, '/debts/pair/u2'), isNull);
     expect(guardRoute(session, '/notifications'), isNull);
   });
 

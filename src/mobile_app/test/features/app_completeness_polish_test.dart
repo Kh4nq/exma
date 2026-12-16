@@ -35,7 +35,7 @@ void main() {
   });
 
   testWidgets(
-      'HomeScreen shows shared bill count and friend tap prefills DIRECT bill editor',
+      'HomeScreen shows counterparty net debt and friend tap opens /debts/pair/:userId',
       (t) async {
     final tokenStore = InMemoryTokenStore();
     final repo = MockBillRepository();
@@ -71,19 +71,12 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.textContaining('hóa đơn chung'), findsWidgets);
+    expect(find.text('+180.000 đ'), findsOneWidget);
     await t.tap(binhCard);
     await t.pumpAndSettle();
 
-    expect(find.byKey(const Key('bill-title')), findsOneWidget);
-    expect(find.text('Bình'), findsWidgets);
-    expect(container.read(billEditorProvider('new')).scope, equals('DIRECT'));
-    expect(
-      container
-          .read(billEditorProvider('new'))
-          .participants
-          .any((p) => p.id == BillFixtures.binh),
-      isTrue,
-    );
+    expect(find.byKey(const Key('pair-debt-placeholder')), findsOneWidget);
+    expect(find.textContaining('Bình'), findsOneWidget);
   });
 
   testWidgets(
@@ -462,6 +455,9 @@ void main() {
     await t.pumpAndSettle();
 
     expect(container.read(unreadNotificationCountProvider), 1);
+
+    await t.tap(find.byKey(const Key('nav-home')));
+    await t.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byKey(const Key('nav-notifications')),
