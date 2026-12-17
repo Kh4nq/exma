@@ -16,6 +16,7 @@ from app.core.envelope import AppError
 from app.core.ids import uuid7_str
 from app.core.qr_storage import resolve_safe_qr_path
 from app.core.time_utils import to_utc_iso, utc_now
+from app.database import SessionLocal
 from app.features.notifications.fcm_adapter import FcmSender, get_fcm_sender
 from app.features.notifications.schemas import (
     NotificationListOut,
@@ -523,33 +524,26 @@ def persist_notifications(
     return inserted
 
 
-def dispatch_fcm_post_commit(
-    db: Session,
-    events: list[NotificationEvent],
-    fcm_sender: FcmSender | None = None,
-) -> None:
-    """Send FCM pushes AFTER db.commit(). Errors are logged and NEVER rollback DB."""
-    if not events:
-        return
-    sender = fcm_sender or get_fcm_sender(
-        settings.app_env, settings.firebase_credentials_path
+def _resolve_fcm_sender(fcm_sender: FcmSender | None = None) -> FcmSender:
+    return fcm_sender or get_fcm_sender(
+        settings.app_env,
+        settings.firebase_credentials_path,
+        settings.firebase_credentials_json,
     )
 
-    user_ids = {e.user_id for e in events}
-    tokens_by_user: dict[str, list[str]] = {}
-    for dt in db.scalars(
-        select(DeviceToken).where(DeviceToken.user_id.in_(user_ids))
-    ).all():
-        tokens_by_user.setdefault(dt.user_id, []).append(dt.fcm_token)
-    # Release the read-only DB transaction and pool connection before external HTTPS push calls.
-    db.rollback()
 
+def _send_fcm_events(
+    events: list[NotificationEvent],
+    tokens_by_user: dict[str, list[str]],
+    sender: FcmSender,
+) -> list[str]:
+    invalid_tokens: list[str] = []
     for ev in events:
         tokens = tokens_by_user.get(ev.user_id, [])
         if not tokens:
             continue
         try:
-            sender.send_push(
+            dead = sender.send_push(
                 tokens=tokens,
                 title=ev.title,
                 body=ev.body,
@@ -565,6 +559,8 @@ def dispatch_fcm_post_commit(
                     "body": ev.body,
                 },
             )
+            if dead:
+                invalid_tokens.extend(dead)
         except Exception as exc:  # noqa: BLE001
             # Never propagate FCM errors; never log sensitive user/token details
             logger.warning(
@@ -574,3 +570,64 @@ def dispatch_fcm_post_commit(
                 ev.resource_id,
                 type(exc).__name__,
             )
+    return list(dict.fromkeys(invalid_tokens))
+
+
+def dispatch_fcm_background(
+    events: list[NotificationEvent],
+    fcm_sender: FcmSender | None = None,
+) -> None:
+    """FastAPI BackgroundTasks entrypoint: opens short SessionLocal() sessions, never uses request db."""
+    if not events:
+        return
+    sender = _resolve_fcm_sender(fcm_sender)
+    user_ids = {e.user_id for e in events}
+    tokens_by_user: dict[str, list[str]] = {}
+
+    with SessionLocal() as read_db:
+        for dt in read_db.scalars(
+            select(DeviceToken).where(DeviceToken.user_id.in_(user_ids))
+        ).all():
+            tokens_by_user.setdefault(dt.user_id, []).append(dt.fcm_token)
+
+    invalid_tokens = _send_fcm_events(events, tokens_by_user, sender)
+    if invalid_tokens:
+        try:
+            with SessionLocal() as cleanup_db:
+                cleanup_db.execute(
+                    delete(DeviceToken).where(DeviceToken.fcm_token.in_(invalid_tokens))
+                )
+                cleanup_db.commit()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("FCM dead-token cleanup failed: %s", type(exc).__name__)
+
+
+def dispatch_fcm_post_commit(
+    db: Session,
+    events: list[NotificationEvent],
+    fcm_sender: FcmSender | None = None,
+) -> None:
+    """Send FCM pushes synchronously AFTER db.commit() (kept for direct/unit callers)."""
+    if not events:
+        return
+    sender = _resolve_fcm_sender(fcm_sender)
+
+    user_ids = {e.user_id for e in events}
+    tokens_by_user: dict[str, list[str]] = {}
+    for dt in db.scalars(
+        select(DeviceToken).where(DeviceToken.user_id.in_(user_ids))
+    ).all():
+        tokens_by_user.setdefault(dt.user_id, []).append(dt.fcm_token)
+    # Release the read-only DB transaction and pool connection before external HTTPS push calls.
+    db.rollback()
+
+    invalid_tokens = _send_fcm_events(events, tokens_by_user, sender)
+    if invalid_tokens:
+        try:
+            db.execute(
+                delete(DeviceToken).where(DeviceToken.fcm_token.in_(invalid_tokens))
+            )
+            db.commit()
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            logger.warning("FCM dead-token cleanup failed: %s", type(exc).__name__)

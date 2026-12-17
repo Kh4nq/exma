@@ -47,7 +47,7 @@ BillDetail historyBill(
     });
 
 class HistoryTestRepository extends MockBillRepository {
-  HistoryTestRepository(this.bills, {this.pageCap = 100}) : super(fixtures: []);
+  HistoryTestRepository(this.bills, {this.pageCap = 500}) : super(fixtures: []);
 
   final List<BillDetail> bills;
   final int pageCap;
@@ -87,10 +87,12 @@ class HistoryTestRepository extends MockBillRepository {
   }
 }
 
-BillRepositoryBeneficiaryHistorySource historySource(BillRepository repo) =>
+BillRepositoryBeneficiaryHistorySource historySource(BillRepository repo,
+        {bool allowStaleCache = false}) =>
     BillRepositoryBeneficiaryHistorySource(
       repository: repo,
       scopeNamespace: historyNamespace,
+      allowStaleCache: allowStaleCache,
     );
 
 Future<List<BeneficiaryHistoryItem>> loadHistory(
@@ -166,102 +168,61 @@ void main() {
     expect(rows.map((r) => r.billId).toSet(), {'one'});
   });
 
-  test('reads beyond 100 bills and does not stop on a short capped page',
+  test('uses a single bounded list read without pagination or detail loops',
       () async {
-    for (final cap in [100, 2]) {
-      final count = cap == 100 ? 205 : 5;
-      final repo = HistoryTestRepository(
-        [for (var n = 0; n < count; n++) historyBill('bill-$n')],
-        pageCap: cap,
-      );
-      expect((await loadHistory(historySource(repo))).length, count);
-      expect(repo.queries.map((q) => q.offset),
-          cap == 100 ? [0, 100, 200, 205] : [0, 2, 4, 5]);
-    }
+    final repo = HistoryTestRepository(
+      [for (var n = 0; n < 205; n++) historyBill('bill-$n')],
+      pageCap: 500,
+    );
+    expect((await loadHistory(historySource(repo))).length, 205);
+    expect(repo.queries.length, 1);
+    expect(repo.queries.single.offset, 0);
+    expect(repo.queries.single.limit, 500);
+    expect(repo.detailReads, isEmpty);
   });
 
-  test('detects a repository that ignores the pagination offset', () async {
-    final repo = HistoryTestRepository([historyBill('one')])..repeatPage = true;
-    await expectLater(loadHistory(historySource(repo)), throwsStateError);
-    expect(repo.queries.length, 2);
-  });
-
-  test('hydrates missing item data through getBillDetail', () async {
-    final full = historyBill('one');
-    final sparse = BillDetail.fromJson({...full.toJson(), 'items': []});
-    final repo = HistoryTestRepository([sparse])..details['one'] = full;
-    final rows = await loadHistory(historySource(repo));
-    expect(rows.single.beneficiaryIds, [BillFixtures.binh]);
-    expect(repo.detailReads, ['one']);
-  });
-
-  test('partial allocations need detail, not a guessed beneficiary set',
+  test('skips sparse bills and partial allocations without getBillDetail HTTP',
       () async {
-    final full = historyBill('one', allocations: {
+    final full = historyBill('full', allocations: {
       'Cà phê đen': [BillFixtures.an, BillFixtures.binh],
     });
-    final json = full.toJson();
-    (json['items'] as List).single['allocations'] = [
+    final sparse = BillDetail.fromJson({...full.toJson(), 'id': 'sparse', 'items': []});
+    final partialJson = full.toJson();
+    partialJson['id'] = 'partial';
+    (partialJson['items'] as List).single['allocations'] = [
       full.items.single.allocations.first.toJson(),
     ];
-    final repo = HistoryTestRepository([BillDetail.fromJson(json)])
-      ..details['one'] = full;
-    expect((await loadHistory(historySource(repo))).single.beneficiaryIds,
-        [BillFixtures.an, BillFixtures.binh]);
-    expect(repo.detailReads, ['one']);
+    final repo = HistoryTestRepository([
+      sparse,
+      BillDetail.fromJson(partialJson),
+      full,
+    ]);
+    final rows = await loadHistory(historySource(repo));
+    expect(rows.single.billId, 'full');
+    expect(rows.single.beneficiaryIds, [BillFixtures.an, BillFixtures.binh]);
+    expect(repo.detailReads, isEmpty);
   });
 
-  test('rechecks detail status/group and rejects still incomplete data',
-      () async {
-    final sparse = historyBill('one', allocations: {});
-    for (final detail in [
-      historyBill('one', status: BillStatus.cancelled),
-      historyBill('one', groupId: 'other-group'),
-    ]) {
-      final repo = HistoryTestRepository([sparse])..details['one'] = detail;
-      expect(await loadHistory(historySource(repo)), isEmpty);
-    }
-    await expectLater(
-      loadHistory(historySource(HistoryTestRepository([sparse]))),
-      throwsStateError,
-    );
-  });
-
-  test('list/detail errors never return a partial successful history',
+  test('repository list errors propagate cleanly without partial history',
       () async {
     final error = StateError('repository unavailable');
-    final repo = HistoryTestRepository([
-      historyBill('one'),
-      historyBill('two'),
-      historyBill('three'),
-    ], pageCap: 2)
-      ..listError = error
-      ..errorOffset = 2;
+    final repo = HistoryTestRepository([historyBill('one')])..listError = error;
     await expectLater(
         suggestHistory(historySource(repo)), throwsA(same(error)));
-    final sparse =
-        HistoryTestRepository([historyBill('sparse', allocations: {})])
-          ..detailError = error;
-    await expectLater(
-        suggestHistory(historySource(sparse)), throwsA(same(error)));
+    expect(repo.detailReads, isEmpty);
   });
 
-  test('stale list or detail cannot become a suggestion', () async {
-    final staleList = HistoryTestRepository([historyBill('one')])
+  test('stale snapshot is rejected unless allowStaleCache is true', () async {
+    final staleRepo = HistoryTestRepository([historyBill('one')])
       ..staleList = true;
     await expectLater(
-        suggestHistory(historySource(staleList)), throwsStateError);
-    final staleDetail = HistoryTestRepository([
-      historyBill('one', allocations: {}),
-    ])
-      ..details['one'] = historyBill('one')
-      ..staleDetail = true;
-    await expectLater(
-        suggestHistory(historySource(staleDetail)), throwsStateError);
+        suggestHistory(historySource(staleRepo)), throwsStateError);
+    final allowed =
+        await suggestHistory(historySource(staleRepo, allowStaleCache: true));
+    expect(allowed!.beneficiaryIds, [BillFixtures.binh]);
   });
 
-  test('a new explicit request reads changed history without a cache',
-      () async {
+  test('a new explicit request reads changed snapshot history', () async {
     final repo = HistoryTestRepository([historyBill('one')]);
     final source = historySource(repo);
     expect((await loadHistory(source)).length, 1);

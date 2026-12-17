@@ -16,13 +16,16 @@ from app.features.settlements.calculator import (
     ObligationInput,
     SummaryObligationRow,
     compute_debts_summary_data,
+    compute_fifo_partial_plan,
     compute_settlement_plan,
 )
 from app.features.settlements.schemas import (
     ActiveBatchSummaryOut,
+    CounterpartyDebtOut,
     DebtsSummaryOut,
     MemberBalanceOut,
     ProposedTransferOut,
+    QuickPairSettlementRequest,
     SettlementBatchOut,
     SettlementIssueRequest,
     SettlementPreviewOut,
@@ -89,6 +92,7 @@ def _select_candidate_obligations(
             select(ObligationLedger)
             .where(
                 ObligationLedger.status == "OPEN",
+                ObligationLedger.reserved_amount_vnd < ObligationLedger.remaining_amount_vnd,
                 or_(
                     (ObligationLedger.debtor_id == current_user_id)
                     & (ObligationLedger.creditor_id == counterparty_id),
@@ -139,6 +143,7 @@ def _select_candidate_obligations(
             .where(
                 Bill.group_id == group_id,
                 ObligationLedger.status == "OPEN",
+                ObligationLedger.reserved_amount_vnd < ObligationLedger.remaining_amount_vnd,
             )
             .order_by(ObligationLedger.id.asc())
         )
@@ -302,6 +307,7 @@ def get_debts_summary(
             status=ob.status,
             version=ob.version,
             group_id=ob_group_id,
+            reserved_amount_vnd=ob.reserved_amount_vnd,
         )
         for ob, ob_group_id in rows
     ]
@@ -532,7 +538,7 @@ def preview_settlement(
                 bill_id=ob.bill_id,
                 debtor_id=ob.debtor_id,
                 creditor_id=ob.creditor_id,
-                remaining_amount_vnd=ob.remaining_amount_vnd,
+                remaining_amount_vnd=ob.remaining_amount_vnd - ob.reserved_amount_vnd,
             )
             for ob in obligations
         ]
@@ -671,7 +677,7 @@ def issue_settlement(
                 bill_id=ob.bill_id,
                 debtor_id=ob.debtor_id,
                 creditor_id=ob.creditor_id,
-                remaining_amount_vnd=ob.remaining_amount_vnd,
+                remaining_amount_vnd=ob.remaining_amount_vnd - ob.reserved_amount_vnd,
             )
             for ob in obligations
         ]
@@ -697,17 +703,28 @@ def issue_settlement(
     ob_map = {ob.id: ob for ob in obligations}
     for ob_plan in plan.obligation_plans:
         ob = ob_map[ob_plan.obligation_id]
+        locked_amt = ob_plan.reserved_vnd + ob_plan.netted_vnd
+        is_partial_src = locked_amt < ob.remaining_amount_vnd
         if is_netted_complete:
             # Zero-netting (HD06 §1.2.5): apply netted_vnd immediately and link settled sources
             if ob_plan.netted_vnd > 0:
                 ob.netted_settled_vnd += ob_plan.netted_vnd
                 ob.remaining_amount_vnd -= ob_plan.netted_vnd
-            ob.status = "SETTLED"
+            if ob.remaining_amount_vnd == 0:
+                ob.status = "SETTLED"
+            elif ob.reserved_amount_vnd >= ob.remaining_amount_vnd:
+                ob.status = "RESERVED"
+            else:
+                ob.status = "OPEN"
             src_status = "SETTLED"
         else:
             # ISSUED batch (HD06 §1.3 & §2.5): DO NOT subtract netted_vnd prematurely!
-            # Reserve ALL participating sources until batch transfers complete.
-            ob.status = "RESERVED"
+            ob.reserved_amount_vnd += locked_amt
+            ob.status = (
+                "RESERVED"
+                if ob.reserved_amount_vnd >= ob.remaining_amount_vnd
+                else "OPEN"
+            )
             src_status = "ACTIVE"
 
         db.add(
@@ -717,6 +734,7 @@ def issue_settlement(
                 obligation_id=ob.id,
                 reserved_amount_vnd=ob_plan.reserved_vnd,
                 netted_amount_vnd=ob_plan.netted_vnd,
+                is_partial=is_partial_src,
                 source_status=src_status,
                 created_at=now,
             )
@@ -735,6 +753,231 @@ def issue_settlement(
                 amount_vnd=planned_t.amount_vnd,
                 status="UNREPORTED",
                 version=1,
+            )
+        )
+        db.flush()
+        for alloc in planned_t.allocations:
+            db.add(
+                TransferSourceAllocation(
+                    id=uuid7_str(),
+                    transfer_id=transfer_id,
+                    obligation_id=alloc.obligation_id,
+                    allocated_amount_vnd=alloc.amount_vnd,
+                )
+            )
+
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise AppError(
+            status_code=409,
+            code="SOURCE_ALREADY_RESERVED",
+            message="Nguồn nợ đang được giữ chỗ bởi một đợt tất toán khác.",
+        )
+
+    return _serialize_batch(db, batch)
+
+
+def issue_quick_pair_settlement(
+    db: Session,
+    *,
+    current_user_id: str,
+    body: QuickPairSettlementRequest,
+) -> dict:
+    """Tất toán nhanh 1-1: trả đủ số dư ròng hoặc trả trước một phần theo FIFO (BE15)."""
+    counterparty_id = body.counterparty_id
+    if counterparty_id == current_user_id:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Không thể quyết toán với chính mình.",
+        )
+    if body.amount_vnd is not None and body.amount_vnd <= 0:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Số tiền tất toán phải lớn hơn 0.",
+        )
+
+    peer = db.get(User, counterparty_id)
+    if peer is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy người đối ứng.",
+        )
+
+    obligations, _ = _select_candidate_obligations(
+        db,
+        current_user_id=current_user_id,
+        scope="PAIR",
+        group_id=None,
+        counterparty_id=counterparty_id,
+        lock=True,
+    )
+
+    avail_inputs = [
+        ObligationInput(
+            id=ob.id,
+            bill_id=ob.bill_id,
+            debtor_id=ob.debtor_id,
+            creditor_id=ob.creditor_id,
+            remaining_amount_vnd=ob.remaining_amount_vnd - ob.reserved_amount_vnd,
+        )
+        for ob in obligations
+        if (ob.remaining_amount_vnd - ob.reserved_amount_vnd) > 0
+    ]
+
+    me_owes_peer = sum(
+        inp.remaining_amount_vnd
+        for inp in avail_inputs
+        if inp.debtor_id == current_user_id
+    )
+    peer_owes_me = sum(
+        inp.remaining_amount_vnd
+        for inp in avail_inputs
+        if inp.debtor_id == counterparty_id
+    )
+    net_pair_amount = abs(peer_owes_me - me_owes_peer)
+
+    if net_pair_amount == 0:
+        if body.amount_vnd is not None:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Hai bên hiện không có số dư nợ ròng khả dụng để trả một phần.",
+            )
+        # If no available obligations at all, check whether debt is locked in active batch
+        if not avail_inputs:
+            has_locked = (
+                db.scalar(
+                    select(ObligationLedger.id)
+                    .where(
+                        ObligationLedger.status.in_(["OPEN", "RESERVED"]),
+                        ObligationLedger.remaining_amount_vnd > 0,
+                        or_(
+                            (ObligationLedger.debtor_id == current_user_id)
+                            & (ObligationLedger.creditor_id == counterparty_id),
+                            (ObligationLedger.debtor_id == counterparty_id)
+                            & (ObligationLedger.creditor_id == current_user_id),
+                        ),
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+            if has_locked:
+                raise AppError(
+                    status_code=409,
+                    code="SOURCE_ALREADY_RESERVED",
+                    message="Khoản nợ giữa hai bên đang được giữ chỗ trong đợt tất toán khác.",
+                )
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Hai bên hiện không có khoản nợ ròng nào cần tất toán.",
+            )
+
+    if body.amount_vnd is not None and body.amount_vnd > net_pair_amount:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=(
+                f"Số tiền trả ({body.amount_vnd} đ) vượt quá số dư nợ ròng khả dụng "
+                f"({net_pair_amount} đ)."
+            ),
+            details={"net_pair_amount_vnd": net_pair_amount},
+        )
+
+    is_partial_payment = (
+        body.amount_vnd is not None and body.amount_vnd < net_pair_amount
+    )
+
+    if is_partial_payment:
+        assert body.amount_vnd is not None
+        if me_owes_peer > peer_owes_me:
+            payer_id, payee_id = current_user_id, counterparty_id
+        else:
+            payer_id, payee_id = counterparty_id, current_user_id
+        plan = compute_fifo_partial_plan(
+            avail_inputs,
+            payer_id=payer_id,
+            payee_id=payee_id,
+            amount_vnd=body.amount_vnd,
+        )
+    else:
+        plan = compute_settlement_plan(avail_inputs)
+
+    now = utc_now()
+    batch_id = uuid7_str()
+    is_netted_complete = len(plan.transfers) == 0
+
+    batch = SettlementBatch(
+        id=batch_id,
+        scope="PAIR",
+        group_id=None,
+        created_by=current_user_id,
+        status="COMPLETED_BY_NETTING" if is_netted_complete else "ISSUED",
+        version=1,
+        created_at=now,
+        completed_at=now if is_netted_complete else None,
+    )
+    db.add(batch)
+    db.flush()
+
+    ob_map = {ob.id: ob for ob in obligations}
+    for ob_plan in plan.obligation_plans:
+        ob = ob_map[ob_plan.obligation_id]
+        locked_amt = ob_plan.reserved_vnd + ob_plan.netted_vnd
+        is_partial_src = locked_amt < ob.remaining_amount_vnd
+        if is_netted_complete:
+            if ob_plan.netted_vnd > 0:
+                ob.netted_settled_vnd += ob_plan.netted_vnd
+                ob.remaining_amount_vnd -= ob_plan.netted_vnd
+            if ob.remaining_amount_vnd == 0:
+                ob.status = "SETTLED"
+            elif ob.reserved_amount_vnd >= ob.remaining_amount_vnd:
+                ob.status = "RESERVED"
+            else:
+                ob.status = "OPEN"
+            src_status = "SETTLED"
+        else:
+            ob.reserved_amount_vnd += locked_amt
+            ob.status = (
+                "RESERVED"
+                if ob.reserved_amount_vnd >= ob.remaining_amount_vnd
+                else "OPEN"
+            )
+            src_status = "ACTIVE"
+
+        db.add(
+            SettlementBatchSource(
+                id=uuid7_str(),
+                batch_id=batch_id,
+                obligation_id=ob.id,
+                reserved_amount_vnd=ob_plan.reserved_vnd,
+                netted_amount_vnd=ob_plan.netted_vnd,
+                is_partial=is_partial_src,
+                source_status=src_status,
+                created_at=now,
+            )
+        )
+        ob.version += 1
+        ob.updated_at = now
+
+    for planned_t in plan.transfers:
+        transfer_id = uuid7_str()
+        db.add(
+            TransferItem(
+                id=transfer_id,
+                batch_id=batch_id,
+                payer_id=planned_t.payer_id,
+                payee_id=planned_t.payee_id,
+                amount_vnd=planned_t.amount_vnd,
+                status="UNREPORTED",
+                version=1,
+                report_note=body.note,
             )
         )
         db.flush()
@@ -1158,11 +1401,18 @@ def confirm_received(
         ob = obs[alloc.obligation_id]
         ob.paid_settled_vnd += alloc.allocated_amount_vnd
         ob.remaining_amount_vnd -= alloc.allocated_amount_vnd
+        ob.reserved_amount_vnd = max(
+            0, ob.reserved_amount_vnd - alloc.allocated_amount_vnd
+        )
         if ob.remaining_amount_vnd == 0:
             ob.status = "SETTLED"
             src = sources_by_ob.get(ob.id)
             if src is not None:
                 src.source_status = "SETTLED"
+        elif ob.reserved_amount_vnd >= ob.remaining_amount_vnd:
+            ob.status = "RESERVED"
+        else:
+            ob.status = "OPEN"
         ob.version += 1
         ob.updated_at = now
         touched_obs.add(ob.id)
@@ -1185,8 +1435,15 @@ def confirm_received(
             if src.netted_amount_vnd > 0:
                 ob.netted_settled_vnd += src.netted_amount_vnd
                 ob.remaining_amount_vnd -= src.netted_amount_vnd
+                ob.reserved_amount_vnd = max(
+                    0, ob.reserved_amount_vnd - src.netted_amount_vnd
+                )
             if ob.remaining_amount_vnd == 0:
                 ob.status = "SETTLED"
+            elif ob.reserved_amount_vnd >= ob.remaining_amount_vnd:
+                ob.status = "RESERVED"
+            else:
+                ob.status = "OPEN"
             src.source_status = "SETTLED"
             if ob.id not in touched_obs:
                 ob.version += 1
@@ -1196,3 +1453,91 @@ def confirm_received(
     db.flush()
 
     return _serialize_batch(db, batch)
+
+
+def list_debt_counterparties(
+    db: Session,
+    *,
+    current_user_id: str,
+) -> list[dict]:
+    """Danh sách người quen kèm số dư ròng 1-1, số hóa đơn chung/mở và transfer đang hoạt động.
+
+    Quy ước dấu net_balance_vnd:
+    - > 0: họ nợ bạn (creditor_id == current_user_id)
+    - < 0: bạn nợ họ (debtor_id == current_user_id)
+    - = 0: đã cân bằng
+    """
+    ob_rows = db.scalars(
+        select(ObligationLedger).where(
+            ObligationLedger.status.in_(["OPEN", "RESERVED", "SETTLED"]),
+            or_(
+                ObligationLedger.debtor_id == current_user_id,
+                ObligationLedger.creditor_id == current_user_id,
+            ),
+        )
+    ).all()
+
+    net_by_peer: dict[str, int] = {}
+    shared_bills_by_peer: dict[str, set[str]] = {}
+    open_bills_by_peer: dict[str, set[str]] = {}
+
+    for ob in ob_rows:
+        if ob.creditor_id == current_user_id:
+            peer_id = ob.debtor_id
+            delta = ob.remaining_amount_vnd
+        else:
+            peer_id = ob.creditor_id
+            delta = -ob.remaining_amount_vnd
+
+        shared_bills_by_peer.setdefault(peer_id, set()).add(ob.bill_id)
+        if ob.status in ("OPEN", "RESERVED"):
+            net_by_peer[peer_id] = net_by_peer.get(peer_id, 0) + delta
+            open_bills_by_peer.setdefault(peer_id, set()).add(ob.bill_id)
+        else:
+            net_by_peer.setdefault(peer_id, 0)
+
+    active_transfers = db.scalars(
+        select(TransferItem)
+        .where(
+            TransferItem.status.in_(
+                ["UNREPORTED", "PENDING_CONFIRMATION", "DISPUTED"]
+            ),
+            or_(
+                TransferItem.payer_id == current_user_id,
+                TransferItem.payee_id == current_user_id,
+            ),
+        )
+        .order_by(TransferItem.id.desc())
+    ).all()
+
+    active_transfer_by_peer: dict[str, str] = {}
+    for tr in active_transfers:
+        peer_id = tr.payee_id if tr.payer_id == current_user_id else tr.payer_id
+        active_transfer_by_peer.setdefault(peer_id, tr.id)
+        net_by_peer.setdefault(peer_id, 0)
+
+    peer_ids = set(net_by_peer.keys())
+    if not peer_ids:
+        return []
+
+    users_map = _load_users_map(db, peer_ids)
+    items = [
+        CounterpartyDebtOut(
+            user_id=pid,
+            display_name=users_map[pid].display_name if pid in users_map else pid,
+            net_balance_vnd=net_by_peer.get(pid, 0),
+            shared_bill_count=len(shared_bills_by_peer.get(pid, set())),
+            open_bill_count=len(open_bills_by_peer.get(pid, set())),
+            active_transfer_id=active_transfer_by_peer.get(pid),
+        )
+        for pid in peer_ids
+    ]
+    items.sort(
+        key=lambda x: (
+            -abs(x.net_balance_vnd),
+            -x.open_bill_count,
+            x.display_name.lower(),
+            x.user_id,
+        )
+    )
+    return [item.model_dump() for item in items]

@@ -107,14 +107,8 @@ class RemoteGroupRepository implements GroupRepository {
       }
       return DataEnvelope(data: group, fetchedAt: res.serverTime);
     } on ApiError catch (e) {
-      if (_canUseCache && (e.statusCode == 403 || e.statusCode == 404)) {
-        try {
-          await _cacheStore!.delete(
-            userId: _userId!,
-            entityType: 'GROUP',
-            entityId: groupId,
-          );
-        } catch (_) {}
+      if (e.statusCode == 403 || e.statusCode == 404) {
+        await _invalidateGroupCache(groupId, includeBills: true);
       }
       if (_canUseCache && _isOfflineError(e)) {
         final cached = await _readCachedGroup(groupId);
@@ -329,6 +323,34 @@ class RemoteGroupRepository implements GroupRepository {
     return ProposalReviewResultDto.fromJson(res.data);
   }
 
+  Future<void> _invalidateGroupCache(
+    String groupId, {
+    bool invalidateGroupList = false,
+    bool includeBills = false,
+  }) async {
+    if (!_canUseCache) return;
+    try {
+      await _cacheStore!.delete(
+        userId: _userId!,
+        entityType: 'GROUP',
+        entityId: groupId,
+      );
+      if (invalidateGroupList) {
+        await _cacheStore.delete(
+          userId: _userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+      }
+      if (includeBills) {
+        await _cacheStore.deleteBillsForScope(
+          userId: _userId,
+          groupId: groupId,
+        );
+      }
+    } catch (_) {}
+  }
+
   @override
   Future<void> leaveGroup(
     String groupId, {
@@ -339,20 +361,11 @@ class RemoteGroupRepository implements GroupRepository {
       idempotencyKey: idempotencyKey,
       body: const <String, dynamic>{},
     );
-    if (_canUseCache) {
-      try {
-        await _cacheStore!.delete(
-          userId: _userId!,
-          entityType: 'GROUP',
-          entityId: groupId,
-        );
-        await _cacheStore.delete(
-          userId: _userId,
-          entityType: 'GROUP_LIST',
-          entityId: 'my_groups',
-        );
-      } catch (_) {}
-    }
+    await _invalidateGroupCache(
+      groupId,
+      invalidateGroupList: true,
+      includeBills: true,
+    );
   }
 
   @override
@@ -365,19 +378,10 @@ class RemoteGroupRepository implements GroupRepository {
       '/groups/$groupId/members/$memberUserId',
       idempotencyKey: idempotencyKey,
     );
-    if (_canUseCache) {
-      try {
-        await _cacheStore!.delete(
-          userId: _userId!,
-          entityType: 'GROUP',
-          entityId: groupId,
-        );
-        await _cacheStore.delete(
-          userId: _userId,
-          entityType: 'GROUP_LIST',
-          entityId: 'my_groups',
-        );
-      } catch (_) {}
-    }
+    await _invalidateGroupCache(
+      groupId,
+      invalidateGroupList: true,
+      includeBills: memberUserId == _userId,
+    );
   }
 }

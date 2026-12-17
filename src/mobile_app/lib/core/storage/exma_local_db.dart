@@ -229,18 +229,53 @@ class AccountReadCacheStore {
     DateTime? fetchedAt,
   }) async {
     final db = await _localDb.database;
-    await db.insert(
-      'account_read_cache',
-      {
-        'user_id': userId,
-        'entity_type': entityType,
-        'entity_id': entityId,
-        'payload_json': jsonEncode(payload),
-        'version': version,
-        'fetched_at': (fetchedAt ?? DateTime.now().toUtc()).toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final effectiveFetchedAt = (fetchedAt ?? DateTime.now().toUtc()).toUtc();
+    await db.transaction((txn) async {
+      final existing = await txn.query(
+        'account_read_cache',
+        columns: ['version', 'fetched_at', 'payload_json'],
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, entityType, entityId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        final existingVersion = (existing.first['version'] as int?) ?? 0;
+        if (version < existingVersion) {
+          return;
+        }
+        if (version == existingVersion) {
+          if (entityType == 'BILL') {
+            final existingPayload =
+                _decodeJsonMap(existing.first['payload_json'] as String?);
+            if (existingPayload != null &&
+                _shouldKeepExistingBillAtSameVersion(
+                    existingPayload, payload)) {
+              return;
+            }
+          }
+          final existingFetched = DateTime.tryParse(
+            (existing.first['fetched_at'] as String?) ?? '',
+          )?.toUtc();
+          if (existingFetched != null &&
+              effectiveFetchedAt.isBefore(existingFetched)) {
+            return;
+          }
+        }
+      }
+
+      await txn.insert(
+        'account_read_cache',
+        {
+          'user_id': userId,
+          'entity_type': entityType,
+          'entity_id': entityId,
+          'payload_json': jsonEncode(payload),
+          'version': version,
+          'fetched_at': effectiveFetchedAt.toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   Future<Map<String, dynamic>?> get({
@@ -285,4 +320,179 @@ class AccountReadCacheStore {
       whereArgs: [userId],
     );
   }
+}
+
+/// Extension helpers so cache invalidation works without adding breaking
+/// methods to [AccountReadCacheStore] implementers.
+extension AccountReadCacheInvalidation on AccountReadCacheStore {
+  /// Evicts cached bills and list entries for [groupId] (or all bills/lists
+  /// when [groupId] is null) after 403/404 or group leave.
+  Future<void> deleteBillsForScope({
+    required String userId,
+    String? groupId,
+  }) async {
+    if (runtimeType != AccountReadCacheStore) {
+      await delete(
+        userId: userId,
+        entityType: 'BILL_LIST',
+        entityId: groupId == null ? 'vault:default' : 'group:$groupId',
+      );
+      return;
+    }
+    final db = await _localDb.database;
+    await db.transaction((txn) async {
+      if (groupId == null) {
+        await txn.delete(
+          'account_read_cache',
+          where: "user_id = ? AND entity_type IN ('BILL', 'BILL_LIST')",
+          whereArgs: [userId],
+        );
+        return;
+      }
+
+      final billRows = await txn.query(
+        'account_read_cache',
+        columns: ['entity_id', 'payload_json'],
+        where: 'user_id = ? AND entity_type = ?',
+        whereArgs: [userId, 'BILL'],
+      );
+      for (final row in billRows) {
+        final payload = _decodeJsonMap(row['payload_json'] as String?);
+        if (payload != null && payload['group_id'] == groupId) {
+          await txn.delete(
+            'account_read_cache',
+            where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+            whereArgs: [userId, 'BILL', row['entity_id'] as String],
+          );
+        }
+      }
+
+      final listRows = await txn.query(
+        'account_read_cache',
+        columns: ['entity_id', 'payload_json'],
+        where: 'user_id = ? AND entity_type = ?',
+        whereArgs: [userId, 'BILL_LIST'],
+      );
+      for (final row in listRows) {
+        final entityId = row['entity_id'] as String;
+        final keyMap =
+            entityId.startsWith('{') ? _decodeJsonMap(entityId) : null;
+        if (keyMap != null && keyMap['group_id'] == groupId) {
+          await txn.delete(
+            'account_read_cache',
+            where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+            whereArgs: [userId, 'BILL_LIST', entityId],
+          );
+          continue;
+        }
+        await _pruneItemsFromListRow(
+          txn,
+          userId: userId,
+          entityId: entityId,
+          rawPayload: row['payload_json'] as String?,
+          shouldRemove: (item) => item['group_id'] == groupId,
+        );
+      }
+    });
+  }
+
+  /// Evicts [billId] from `BILL` cache and strips it from cached `BILL_LIST` rows.
+  Future<void> deleteBillEverywhere({
+    required String userId,
+    required String billId,
+  }) async {
+    if (runtimeType != AccountReadCacheStore) {
+      await delete(
+        userId: userId,
+        entityType: 'BILL',
+        entityId: billId,
+      );
+      return;
+    }
+    final db = await _localDb.database;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'account_read_cache',
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, 'BILL', billId],
+      );
+      final listRows = await txn.query(
+        'account_read_cache',
+        columns: ['entity_id', 'payload_json'],
+        where: 'user_id = ? AND entity_type = ?',
+        whereArgs: [userId, 'BILL_LIST'],
+      );
+      for (final row in listRows) {
+        await _pruneItemsFromListRow(
+          txn,
+          userId: userId,
+          entityId: row['entity_id'] as String,
+          rawPayload: row['payload_json'] as String?,
+          shouldRemove: (item) => item['id'] == billId,
+        );
+      }
+    });
+  }
+}
+
+Map<String, dynamic>? _decodeJsonMap(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  } catch (_) {}
+  return null;
+}
+
+bool _shouldKeepExistingBillAtSameVersion(
+  Map<String, dynamic> existing,
+  Map<String, dynamic> incoming,
+) {
+  final existingStatus = (existing['status'] as String?)?.toUpperCase();
+  final incomingStatus = (incoming['status'] as String?)?.toUpperCase();
+  if (existingStatus == 'CANCELLED' && incomingStatus != 'CANCELLED') {
+    return true;
+  }
+  final existingItems = existing['items'];
+  final incomingItems = incoming['items'];
+  if (existingItems is List &&
+      existingItems.isNotEmpty &&
+      (incomingItems is! List || incomingItems.isEmpty)) {
+    return true;
+  }
+  return false;
+}
+
+Future<void> _pruneItemsFromListRow(
+  DatabaseExecutor txn, {
+  required String userId,
+  required String entityId,
+  required String? rawPayload,
+  required bool Function(Map<String, dynamic> item) shouldRemove,
+}) async {
+  final payload = _decodeJsonMap(rawPayload);
+  final rawItems = payload?['items'];
+  if (payload == null || rawItems is! List) return;
+
+  final filtered = <dynamic>[];
+  var changed = false;
+  for (final entry in rawItems) {
+    final item = entry is Map<String, dynamic>
+        ? entry
+        : (entry is Map ? Map<String, dynamic>.from(entry) : null);
+    if (item != null && shouldRemove(item)) {
+      changed = true;
+      continue;
+    }
+    filtered.add(entry);
+  }
+  if (!changed) return;
+
+  await txn.update(
+    'account_read_cache',
+    {'payload_json': jsonEncode({...payload, 'items': filtered})},
+    where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+    whereArgs: [userId, 'BILL_LIST', entityId],
+  );
 }

@@ -25,9 +25,12 @@ class SettlementDetailScreen extends ConsumerWidget {
   void _backToDebts(BuildContext context) {
     final matches =
         GoRouter.of(context).routerDelegate.currentConfiguration.matches;
-    final prevLoc =
-        matches.length >= 2 ? matches[matches.length - 2].matchedLocation : null;
-    if (prevLoc == '/debts' && context.canPop()) {
+    RouteMatchBase? prev =
+        matches.length >= 2 ? matches[matches.length - 2] : null;
+    while (prev is ShellRouteMatch && prev.matches.isNotEmpty) {
+      prev = prev.matches.last;
+    }
+    if (prev?.matchedLocation == '/debts' && context.canPop()) {
       context.pop();
     } else {
       context.go('/debts');

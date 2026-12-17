@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,7 @@ from app.features.bills.schemas import (
 )
 from app.features.notifications.service import (
     NotificationEvent,
-    dispatch_fcm_post_commit,
+    dispatch_fcm_background,
     persist_notifications,
 )
 from app.models import Bill, User
@@ -170,6 +170,7 @@ def confirm_bill(
     bill_id: str,
     body: VersionActionRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -201,22 +202,26 @@ def confirm_bill(
         request_hash=req_hash,
         response=resp,
     )
+    notify_targets = {
+        *(ob["debtor_id"] for ob in data.get("obligations", [])),
+        data["payer_id"],
+    } - {current_user.id}
     events = [
         NotificationEvent(
-            user_id=ob["debtor_id"],
+            user_id=target_uid,
             event_type="BILL_CONFIRMED",
             resource_type="BILL",
             resource_id=bill_id,
-            event_dedup_key=f"bill_confirmed:{bill_id}:{ob['debtor_id']}:v{data['version']}",
+            event_dedup_key=f"bill_confirmed:{bill_id}:{target_uid}:v{data['version']}",
             title="Có hóa đơn mới được xác nhận",
             body=f"Hóa đơn \"{data['title']}\" đã được xác nhận.",
         )
-        for ob in data.get("obligations", [])
-        if ob["debtor_id"] != current_user.id
+        for target_uid in sorted(notify_targets)
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp
 
 
@@ -320,6 +325,7 @@ def cancel_bill(
     bill_id: str,
     body: CancelBillRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -352,20 +358,24 @@ def cancel_bill(
         request_hash=req_hash,
         response=resp,
     )
+    cancel_targets = {
+        *(ob["debtor_id"] for ob in data.get("obligations", [])),
+        data["payer_id"],
+    } - {current_user.id}
     events = [
         NotificationEvent(
-            user_id=ob["debtor_id"],
+            user_id=target_uid,
             event_type="BILL_CANCELLED",
             resource_type="BILL",
             resource_id=bill_id,
-            event_dedup_key=f"bill_cancelled:{bill_id}:{ob['debtor_id']}:v{data['version']}",
+            event_dedup_key=f"bill_cancelled:{bill_id}:{target_uid}:v{data['version']}",
             title="Hóa đơn đã bị hủy",
             body=f"Hóa đơn \"{data['title']}\" đã được hủy.",
         )
-        for ob in data.get("obligations", [])
-        if ob["debtor_id"] != current_user.id
+        for target_uid in sorted(cancel_targets)
     ]
     saved_events = persist_notifications(db, events)
     db.commit()
-    dispatch_fcm_post_commit(db, saved_events)
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
     return resp

@@ -184,6 +184,70 @@ def compute_settlement_plan(obligations: list[ObligationInput]) -> SettlementPla
     )
 
 
+def compute_fifo_partial_plan(
+    obligations: list[ObligationInput],
+    *,
+    payer_id: str,
+    payee_id: str,
+    amount_vnd: int,
+) -> SettlementPlan:
+    """Compute FIFO (id ASC) direct source allocation for partial 1-1 settlement (BE15).
+
+    Allocates `amount_vnd` strictly against `payer_id -> payee_id` obligations
+    in ascending ID order with `netted_vnd = 0`, leaving unallocated balances open.
+    """
+    if amount_vnd <= 0:
+        raise ValueError("amount_vnd must be positive")
+    if payer_id == payee_id:
+        raise ValueError("payer_id and payee_id must differ")
+
+    direct_obs = [
+        ob
+        for ob in sorted(obligations, key=lambda o: o.id)
+        if ob.debtor_id == payer_id
+        and ob.creditor_id == payee_id
+        and ob.remaining_amount_vnd > 0
+    ]
+
+    need = amount_vnd
+    allocs: list[PlannedAllocation] = []
+    ob_plans: list[ObligationPlan] = []
+
+    for ob in direct_obs:
+        if need == 0:
+            break
+        take = min(need, ob.remaining_amount_vnd)
+        if take > 0:
+            allocs.append(PlannedAllocation(obligation_id=ob.id, amount_vnd=take))
+            ob_plans.append(
+                ObligationPlan(
+                    obligation_id=ob.id,
+                    netted_vnd=0,
+                    reserved_vnd=take,
+                )
+            )
+            need -= take
+
+    if need != 0:
+        raise ValueError(
+            f"Insufficient direct obligations ({amount_vnd - need}) for amount_vnd={amount_vnd}"
+        )
+
+    transfer = PlannedTransfer(
+        payer_id=payer_id,
+        payee_id=payee_id,
+        amount_vnd=amount_vnd,
+        allocations=allocs,
+    )
+    return SettlementPlan(
+        total_gross_vnd=amount_vnd,
+        total_netted_vnd=0,
+        total_transfer_vnd=amount_vnd,
+        obligation_plans=ob_plans,
+        transfers=[transfer],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Pure-Python Debts Summary Aggregation & Scope Isolation (HD06 §1.3 & §3.1)
 # ---------------------------------------------------------------------------
@@ -199,6 +263,7 @@ class SummaryObligationRow:
     status: str
     version: int
     group_id: str | None = None
+    reserved_amount_vnd: int = 0
 
 
 @dataclass(frozen=True)
@@ -279,10 +344,15 @@ def compute_debts_summary_data(
         elif ob.debtor_id == current_user_id:
             net_by_context_for_me[ctx_key] -= ob.remaining_amount_vnd
 
-        if ob.status == "OPEN" and (
-            scope == "GROUP"
-            or ob.debtor_id == current_user_id
-            or ob.creditor_id == current_user_id
+        avail_open = ob.remaining_amount_vnd - ob.reserved_amount_vnd
+        if (
+            ob.status == "OPEN"
+            and avail_open > 0
+            and (
+                scope == "GROUP"
+                or ob.debtor_id == current_user_id
+                or ob.creditor_id == current_user_id
+            )
         ):
             open_sources.append(
                 {
@@ -290,7 +360,7 @@ def compute_debts_summary_data(
                     "bill_id": ob.bill_id,
                     "debtor_id": ob.debtor_id,
                     "creditor_id": ob.creditor_id,
-                    "remaining_amount_vnd": ob.remaining_amount_vnd,
+                    "remaining_amount_vnd": avail_open,
                     "version": ob.version,
                 }
             )

@@ -19,7 +19,7 @@ from app.core.search_ranking import (
     trigram_similarity,
 )
 from app.features.bills.schemas import VALID_CATEGORIES
-from app.features.bills.splitter import normalize_text
+from app.features.bills.splitter import allocate_bill_adjustments, normalize_text
 from app.features.search_stats.schemas import (
     CategorySpendOut,
     ItemSearchAppliedFiltersOut,
@@ -346,11 +346,15 @@ def get_monthly_stats(
     bill_map: dict[str, Bill] = {}
     bill_consumed: dict[str, int] = defaultdict(int)
     bill_cats: dict[str, set[str]] = defaultdict(set)
+    adjusted_bills: dict[str, Bill] = {}
+    user_bill_raw_cat_spent: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
     for alloc, item, bill in alloc_rows:
         ym = f"{bill.purchase_date.year:04d}-{bill.purchase_date.month:02d}"
         spent_by_month[ym] += alloc.share_amount_vnd
         has_data_by_month[ym] = True
+        if bill.discount_vnd > 0 or bill.extra_fee_vnd > 0:
+            adjusted_bills[bill.id] = bill
 
         if start_date <= bill.purchase_date <= end_date:
             cat_spent[item.category_code] += alloc.share_amount_vnd
@@ -358,6 +362,51 @@ def get_monthly_stats(
             bill_map[bill.id] = bill
             bill_consumed[bill.id] += alloc.share_amount_vnd
             bill_cats[bill.id].add(item.category_code)
+            if bill.discount_vnd > 0 or bill.extra_fee_vnd > 0:
+                user_bill_raw_cat_spent[bill.id][item.category_code] += alloc.share_amount_vnd
+
+    # Apply proportional discount_vnd / extra_fee_vnd adjustments per bill (BE14)
+    if adjusted_bills:
+        adj_bill_ids = list(adjusted_bills.keys())
+        adj_rows = db.execute(
+            select(ItemAllocation.beneficiary_id, ItemAllocation.share_amount_vnd, BillItem.bill_id)
+            .join(BillItem, BillItem.id == ItemAllocation.bill_item_id)
+            .where(BillItem.bill_id.in_(adj_bill_ids))
+        ).all()
+        consumed_all_by_bill: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for beneficiary_id, share_vnd, bid in adj_rows:
+            consumed_all_by_bill[bid][beneficiary_id] += share_vnd
+
+        for bid, adj_bill in adjusted_bills.items():
+            raw_map = consumed_all_by_bill.get(bid, {})
+            if current_user_id not in raw_map:
+                continue
+            try:
+                adj_map = allocate_bill_adjustments(
+                    dict(raw_map),
+                    discount_vnd=adj_bill.discount_vnd,
+                    extra_fee_vnd=adj_bill.extra_fee_vnd,
+                )
+            except AppError:
+                continue
+            delta = adj_map.get(current_user_id, 0) - raw_map.get(current_user_id, 0)
+            if delta == 0:
+                continue
+            ym = f"{adj_bill.purchase_date.year:04d}-{adj_bill.purchase_date.month:02d}"
+            spent_by_month[ym] += delta
+            if start_date <= adj_bill.purchase_date <= end_date:
+                bill_consumed[bid] += delta
+                raw_cats = dict(user_bill_raw_cat_spent.get(bid, {}))
+                if raw_cats:
+                    raw_user_total = sum(raw_cats.values())
+                    adj_user_total = adj_map.get(current_user_id, 0)
+                    adj_cats = allocate_bill_adjustments(
+                        raw_cats,
+                        discount_vnd=max(0, raw_user_total - adj_user_total),
+                        extra_fee_vnd=max(0, adj_user_total - raw_user_total),
+                    )
+                    for ccode, raw_c_val in raw_cats.items():
+                        cat_spent[ccode] += adj_cats.get(ccode.lower(), 0) - raw_c_val
 
     total_advanced = 0
     for bill in advanced_rows:

@@ -71,9 +71,20 @@ class CreateBillRequest(BaseModel):
     purchase_date: date
     scope: Literal["PERSONAL", "DIRECT", "GROUP"]
     group_id: str | None = None
+    payer_id: str | None = None
+    discount_vnd: int = Field(default=0, ge=0, le=1_000_000_000_000)
+    extra_fee_vnd: int = Field(default=0, ge=0, le=1_000_000_000_000)
     currency_code: str = Field(default="VND", min_length=3, max_length=8)
     exchange_rate_to_vnd: int = Field(default=1, ge=1, le=1_000_000_000)
     items: list[BillItemInputSchema] = Field(default_factory=list)
+
+    @field_validator("payer_id")
+    @classmethod
+    def strip_payer_id(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip().lower()
+        return s if s else None
 
     @field_validator("currency_code")
     @classmethod
@@ -182,6 +193,9 @@ class BillDetailOut(BaseModel):
     title: str
     merchant_name: str | None
     purchase_date: str
+    subtotal_vnd: int
+    discount_vnd: int = 0
+    extra_fee_vnd: int = 0
     total_amount_vnd: int
     currency_code: str = "VND"
     exchange_rate_to_vnd: int = 1

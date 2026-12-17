@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/main_shell.dart';
 import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_models.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../../groups/application/group_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
+import '../application/home_providers.dart';
+import '../domain/counterparty_debt.dart';
 
 /// Authenticated home screen matching Figma `UI-04` (`node-id=102-5942`).
 class HomeScreen extends ConsumerWidget {
@@ -16,32 +19,19 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(billSessionProvider);
     final groups = ref.watch(billGroupsProvider);
-    final participants = ref
-        .watch(billParticipantsProvider)
-        .where((p) => p.id != session.userId)
-        .toList();
     final vaultBills =
         ref.watch(unfilteredBillListProvider).valueOrNull?.data ??
             const <BillSummaryDto>[];
     final debts = ref.watch(myPersonalDebtsProvider).valueOrNull?.data;
+    final counterparties =
+        ref.watch(debtCounterpartiesProvider).valueOrNull?.data ??
+            const <CounterpartyDebtDto>[];
 
     final billCountByGroup = <String, int>{};
-    final sharedCountByUser = <String, int>{};
     for (final bill in vaultBills) {
       final gid = bill.groupId;
       if (gid != null && gid.isNotEmpty) {
         billCountByGroup.update(gid, (v) => v + 1, ifAbsent: () => 1);
-      }
-      final involved = <String>{
-        bill.payerId,
-        for (final p in bill.participantSummaries) p.userId,
-        for (final item in bill.items)
-          for (final a in item.allocations) a.beneficiaryId,
-      };
-      for (final uid in involved) {
-        if (uid != session.userId) {
-          sharedCountByUser.update(uid, (v) => v + 1, ifAbsent: () => 1);
-        }
       }
     }
 
@@ -58,11 +48,13 @@ class HomeScreen extends ConsumerWidget {
                   onRefresh: () async {
                     ref.invalidate(unfilteredBillListProvider);
                     ref.invalidate(myPersonalDebtsProvider);
+                    ref.invalidate(debtCounterpartiesProvider);
                     ref.invalidate(groupsListProvider);
                     try {
                       await Future.wait([
                         ref.read(unfilteredBillListProvider.future),
                         ref.read(myPersonalDebtsProvider.future),
+                        ref.read(debtCounterpartiesProvider.future),
                       ]);
                     } catch (_) {}
                   },
@@ -72,47 +64,55 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                    // Pill search entry matching Figma UI-04 top search bar
-                    Material(
-                      color: Colors.white,
-                      shape: const StadiumBorder(
-                        side: BorderSide(color: ExmaColors.border),
-                      ),
-                      child: InkWell(
-                        key: const Key('home-search'),
-                        customBorder: const StadiumBorder(),
-                        onTap: () => context.push('/search'),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 13,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                                color: ExmaColors.mutedInk,
-                              ),
-                              const SizedBox(width: 10),
-                              const Expanded(
-                                child: Text(
-                                  'Tìm kiếm mặt hàng, hóa đơn...',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: ExmaColors.mutedInk,
-                                    fontSize: 14.5,
-                                  ),
+                    // Pill search entry + top notification bell (UI-04)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Material(
+                            color: Colors.white,
+                            shape: const StadiumBorder(
+                              side: BorderSide(color: ExmaColors.border),
+                            ),
+                            child: InkWell(
+                              key: const Key('home-search'),
+                              customBorder: const StadiumBorder(),
+                              onTap: () => context.push('/search'),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 13,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.search_rounded,
+                                      size: 20,
+                                      color: ExmaColors.mutedInk,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const Expanded(
+                                      child: Text(
+                                        'Tìm kiếm mặt hàng, hóa đơn...',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: ExmaColors.mutedInk,
+                                          fontSize: 14.5,
+                                        ),
+                                      ),
+                                    ),
+                                    if (session.displayName != null &&
+                                        session.displayName!.trim().isNotEmpty)
+                                      ExmaAvatar(session.displayName!, size: 28),
+                                  ],
                                 ),
                               ),
-                              if (session.displayName != null &&
-                                  session.displayName!.trim().isNotEmpty)
-                                ExmaAvatar(session.displayName!, size: 28),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        const MainShellNotificationBell(),
+                      ],
                     ),
                     const SizedBox(height: 16),
                     // Frosted cream hero card ("Chia cùng nhau") matching UI-04
@@ -133,13 +133,13 @@ class HomeScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      child: Row(
+                      child: const Row(
                         children: [
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'Chia cùng nhau',
                                   style: TextStyle(
                                     fontSize: 22,
@@ -148,141 +148,31 @@ class HomeScreen extends ConsumerWidget {
                                     color: ExmaColors.pastelInk,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                const Text(
+                                SizedBox(height: 4),
+                                Text(
                                   'Theo người hoặc theo nhóm',
                                   style: TextStyle(
                                     fontSize: 13.5,
                                     color: ExmaColors.mutedInk,
                                   ),
                                 ),
-                                const SizedBox(height: 14),
-                                InkWell(
-                                  key: const Key('home-quick-add'),
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: () => context.push('/bills/new'),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ExmaColors.olive,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.add_rounded,
-                                          size: 16,
-                                          color: Colors.white,
-                                        ),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Hóa đơn',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          const ExmaGhostMascot(
+                          SizedBox(width: 8),
+                          ExmaGhostMascot(
                             key: Key('home-mascot'),
                             size: 86,
                           ),
                         ],
                       ),
                     ),
-                    if (debts != null &&
-                        (debts.myToPayVnd > 0 || debts.myToReceiveVnd > 0)) ...[
-                      const SizedBox(height: 12),
-                      Material(
-                        color: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          side: const BorderSide(color: ExmaColors.border),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: const Key('home-debts-strip'),
-                          onTap: () => context.push('/debts'),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            child: Row(
-                              children: [
-                                const ExmaBadgeIcon(
-                                  Icons.account_balance_wallet_outlined,
-                                  size: 38,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Tổng hợp công nợ',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14.5,
-                                          color: ExmaColors.pastelInk,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Wrap(
-                                        spacing: 10,
-                                        runSpacing: 2,
-                                        children: [
-                                          if (debts.myToReceiveVnd > 0)
-                                            Text(
-                                              'Nhận ${formatVnd(debts.myToReceiveVnd)}',
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700,
-                                                color: ExmaColors.olive,
-                                                fontFeatures:
-                                                    exmaTabularFigures,
-                                              ),
-                                            ),
-                                          if (debts.myToPayVnd > 0)
-                                            Text(
-                                              'Trả ${formatVnd(debts.myToPayVnd)}',
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700,
-                                                color: ExmaColors.dangerInk,
-                                                fontFeatures:
-                                                    exmaTabularFigures,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: ExmaColors.olive,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    const SizedBox(height: 12),
+                    _HomeDebtSummaryCard(
+                      toReceiveVnd: debts?.myToReceiveVnd ?? 0,
+                      toPayVnd: debts?.myToPayVnd ?? 0,
+                      onTap: () => context.go('/debts'),
+                    ),
                     const SizedBox(height: 20),
                     // Nhóm section header + pastel action pills
                     Row(
@@ -358,28 +248,17 @@ class HomeScreen extends ConsumerWidget {
                         const SizedBox(height: 8),
                       ],
                     const SizedBox(height: 18),
-                    // Bạn bè và người quen section
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Bạn bè và người quen',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: ExmaColors.pastelInk,
-                            ),
-                          ),
-                        ),
-                        _SectionPillAction(
-                          key: const Key('home-add-person'),
-                          label: '+ Người',
-                          onTap: () => context.push('/bills/new?scope=DIRECT'),
-                        ),
-                      ],
+                    // Bạn bè và người quen section (connected to /debts/counterparties)
+                    const Text(
+                      'Bạn bè và người quen',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: ExmaColors.pastelInk,
+                      ),
                     ),
                     const SizedBox(height: 10),
-                    if (participants.isEmpty)
+                    if (counterparties.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -404,7 +283,7 @@ class HomeScreen extends ConsumerWidget {
                                   ),
                                   SizedBox(height: 2),
                                   Text(
-                                    'Thêm người khi lập hóa đơn chia trực tiếp.',
+                                    'Tạo hóa đơn chia chung để theo dõi công nợ 1-1.',
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: ExmaColors.mutedInk,
@@ -425,7 +304,9 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         child: Column(
                           children: [
-                            for (var i = 0; i < participants.length; i++) ...[
+                            for (var i = 0;
+                                i < counterparties.length;
+                                i++) ...[
                               if (i > 0)
                                 const Divider(
                                   height: 1,
@@ -434,20 +315,20 @@ class HomeScreen extends ConsumerWidget {
                                   indent: 14,
                                   endIndent: 14,
                                 ),
-                              _HomePersonRow(
-                                participant: participants[i],
-                                sharedBillCount:
-                                    sharedCountByUser[participants[i].id] ?? 0,
-                                onTap: () => context.push(
-                                  Uri(
-                                    path: '/bills/new',
-                                    queryParameters: {
-                                      'scope': 'DIRECT',
-                                      'participantId': participants[i].id,
-                                      'participantName': participants[i].name,
-                                    },
-                                  ).toString(),
-                                ),
+                              _HomeCounterpartyRow(
+                                counterparty: counterparties[i],
+                                onTap: () {
+                                  final c = counterparties[i];
+                                  final name = c.displayName.trim();
+                                  context.push(
+                                    Uri(
+                                      path: '/debts/pair/${c.userId}',
+                                      queryParameters: name.isNotEmpty
+                                          ? {'name': name}
+                                          : null,
+                                    ).toString(),
+                                  );
+                                },
                               ),
                             ],
                           ],
@@ -466,6 +347,108 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
+class _HomeDebtSummaryCard extends StatelessWidget {
+  final int toReceiveVnd;
+  final int toPayVnd;
+  final VoidCallback onTap;
+
+  const _HomeDebtSummaryCard({
+    required this.toReceiveVnd,
+    required this.toPayVnd,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isSettled = toReceiveVnd == 0 && toPayVnd == 0;
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: ExmaColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('home-debts-strip'),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                const ExmaBadgeIcon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 38,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Tổng hợp công nợ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                          color: ExmaColors.pastelInk,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      if (isSettled)
+                        const Text(
+                          'Đã cân bằng · 0 đ',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: ExmaColors.olive,
+                            fontFeatures: exmaTabularFigures,
+                          ),
+                        )
+                      else
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 2,
+                          children: [
+                            if (toReceiveVnd > 0)
+                              Text(
+                                'Nhận ${formatVnd(toReceiveVnd)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: ExmaColors.olive,
+                                  fontFeatures: exmaTabularFigures,
+                                ),
+                              ),
+                            if (toPayVnd > 0)
+                              Text(
+                                'Trả ${formatVnd(toPayVnd)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: ExmaColors.dangerInk,
+                                  fontFeatures: exmaTabularFigures,
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: ExmaColors.olive,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionPillAction extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
@@ -478,22 +461,26 @@ class _SectionPillAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: ExmaColors.pastel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: ExmaColors.pastelInk,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Center(
+          widthFactor: 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: ExmaColors.pastel,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: ExmaColors.pastelInk,
+              ),
             ),
           ),
         ),
@@ -588,63 +575,99 @@ class _HomeGroupCard extends StatelessWidget {
   }
 }
 
-class _HomePersonRow extends StatelessWidget {
-  final BillParticipant participant;
-  final int sharedBillCount;
+class _HomeCounterpartyRow extends StatelessWidget {
+  final CounterpartyDebtDto counterparty;
   final VoidCallback onTap;
 
-  const _HomePersonRow({
-    required this.participant,
-    required this.sharedBillCount,
+  const _HomeCounterpartyRow({
+    required this.counterparty,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = sharedBillCount > 0
-        ? '$sharedBillCount hóa đơn chung'
-        : 'Chia hóa đơn trực tiếp';
+    final balance = counterparty.netBalanceVnd;
+    final statusText = balance > 0
+        ? 'Họ nợ bạn'
+        : balance < 0
+            ? 'Bạn nợ họ'
+            : 'Đã cân bằng';
+    final subtitle = counterparty.sharedBillCount > 0
+        ? '$statusText · ${counterparty.sharedBillCount} hóa đơn chung'
+        : statusText;
+    final amountText = balance > 0
+        ? '+${formatVnd(balance)}'
+        : balance < 0
+            ? '-${formatVnd(-balance)}'
+            : '0 đ';
+    final amountColor = balance > 0
+        ? ExmaColors.olive
+        : balance < 0
+            ? ExmaColors.dangerInk
+            : ExmaColors.mutedInk;
+
     return InkWell(
-      key: Key('home-person-${participant.id}'),
+      key: Key('home-person-${counterparty.userId}'),
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            ExmaAvatar(participant.name, size: 38),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    participant.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: ExmaColors.pastelInk,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              ExmaAvatar(counterparty.displayName, size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      counterparty.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: ExmaColors.pastelInk,
+                      ),
                     ),
-                  ),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: ExmaColors.mutedInk,
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: ExmaColors.mutedInk,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Icon(
-              Icons.arrow_forward_rounded,
-              size: 18,
-              color: ExmaColors.mutedInk,
-            ),
-          ],
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 118),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    amountText,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: amountColor,
+                      fontFeatures: exmaTabularFigures,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: ExmaColors.mutedInk,
+              ),
+            ],
+          ),
         ),
       ),
     );
