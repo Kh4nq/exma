@@ -253,6 +253,148 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Chia cùng nhau'), findsOneWidget);
   });
+
+  testWidgets(
+      'DP14 GuestHomeScreen wires search, debts, pair shortcut, scan/vault split, and quick DIRECT split @ 360x800 1.2x',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+    final guestRepo = GuestBillRepository(localDb);
+    await guestRepo.upsertParticipant('peer_binh', 'Bình');
+
+    final directBill = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Bữa trưa',
+        purchaseDate: '2026-12-17',
+        scope: 'DIRECT',
+        items: [
+          BillItemInput(
+            name: 'Cơm tấm',
+            unit: 'phần',
+            unitPriceVnd: 200000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId, 'peer_binh'],
+          ),
+        ],
+      ),
+      idempotencyKey: 'gh_1',
+    );
+    await guestRepo.confirmBill(
+      directBill.id,
+      expectedVersion: 1,
+      idempotencyKey: 'gh_1c',
+    );
+
+    final router = createBillRouter(initialLocation: '/guest-home');
+    addTearDown(router.dispose);
+    final tokenStore = InMemoryTokenStore();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          billRouterProvider.overrideWithValue(router),
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.guestOffline,
+              userId: ExmaLocalDb.defaultGuestId,
+              displayName: 'Khách',
+            ),
+          ),
+        ],
+        child: const MediaQuery(
+          data: MediaQueryData(
+            size: Size(360, 800),
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: BillsApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.text('Nhận 100.000 đ'), findsOneWidget);
+
+    for (final key in const [
+      Key('guest-home-back'),
+      Key('guest-home-search'),
+    ]) {
+      final size = t.getSize(find.byKey(key));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
+    expect(
+      t.getSize(find.byKey(const Key('guest-home-new-bill'))).height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      t.getSize(find.byKey(const Key('guest-home-debts'))).height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(t.takeException(), isNull);
+
+    // 1) Search button opens /search -> back returns to /guest-home
+    await t.tap(find.byKey(const Key('guest-home-search')));
+    await t.pumpAndSettle();
+    expect(router.state.matchedLocation, '/search');
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    // 2) Bottom CTA opens /bills/quick?scope=DIRECT -> back returns to /guest-home
+    await t.tap(find.byKey(const Key('guest-home-new-bill')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('quick-split-placeholder')), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    // 3) Debt summary card opens /debts -> back returns to /guest-home
+    await t.tap(find.byKey(const Key('guest-home-debts')));
+    await t.pumpAndSettle();
+    expect(find.text('Sổ nợ ngoại tuyến'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    // 4) Lazy ListView items below the fold meet 48dp height and no overflow occurs
+    for (final key in const [
+      Key('guest-home-bills'),
+      Key('guest-home-scan-bill'),
+    ]) {
+      final target = find.byKey(key);
+      await t.scrollUntilVisible(
+        target,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(t.getSize(target).height, greaterThanOrEqualTo(48));
+    }
+    expect(t.takeException(), isNull);
+
+    // 5) Peer row appears in scrollable list, >= 48dp, and opens /debts/pair/:userId
+    final peerRow = find.byKey(const Key('guest-home-peer-peer_binh'));
+    await t.scrollUntilVisible(
+      peerRow,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    expect(peerRow, findsOneWidget);
+    expect(find.text('+100.000 đ'), findsOneWidget);
+    expect(t.getSize(peerRow).height, greaterThanOrEqualTo(48));
+    await t.tap(peerRow);
+    await t.pumpAndSettle();
+    expect(find.text('Bình'), findsOneWidget);
+    expect(find.text('Bình đang nợ bạn'), findsOneWidget);
+  });
 }
 
 class _EmptyNotificationRepository implements NotificationRepository {
