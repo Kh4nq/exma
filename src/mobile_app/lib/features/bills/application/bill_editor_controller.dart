@@ -469,6 +469,71 @@ class BillEditorController extends ChangeNotifier {
     changed();
   }
 
+  Set<String> _allowedOcrBeneficiaryIds() {
+    if (scope == 'PERSONAL' || session.sessionExpired) {
+      return const <String>{};
+    }
+    if (scope == 'GROUP') {
+      final uid = session.userId?.trim() ?? '';
+      if (!session.isAuthenticated || uid.isEmpty || groupId == null) {
+        return const <String>{};
+      }
+      final activeGroup = groups.where((g) => g.id == groupId).firstOrNull;
+      if (activeGroup == null ||
+          !activeGroup.members.any((m) => m.id == uid)) {
+        return const <String>{};
+      }
+      return {
+        for (final m in activeGroup.members)
+          if (m.id.trim().isNotEmpty) m.id.trim(),
+      };
+    }
+    if (scope == 'DIRECT') {
+      if (!session.isAuthenticated && !session.isGuest) {
+        return const <String>{};
+      }
+      return {
+        for (final p in allowedParticipants)
+          if (p.id.trim().isNotEmpty) p.id.trim(),
+      };
+    }
+    return const <String>{};
+  }
+
+  ({String scope, String? groupId})? _resolvePreferredOcrScope(
+      OcrApplyPayload payload) {
+    final rawScope = payload.preferredScope?.trim();
+    final rawGroup = payload.preferredGroupId?.trim();
+    final normalizedGroup =
+        (rawGroup == null || rawGroup.isEmpty) ? null : rawGroup;
+    if (rawScope == null || rawScope.isEmpty) {
+      if (normalizedGroup != null) return null;
+      return (scope: scope, groupId: groupId);
+    }
+    final normalizedScope = rawScope.toUpperCase();
+    if (normalizedScope == 'GROUP') {
+      final uid = session.userId?.trim() ?? '';
+      if (!session.isAuthenticated ||
+          session.sessionExpired ||
+          uid.isEmpty ||
+          normalizedGroup == null) {
+        return null;
+      }
+      final targetGroup =
+          groups.where((g) => g.id == normalizedGroup).firstOrNull;
+      if (targetGroup == null ||
+          !targetGroup.members.any((m) => m.id == uid)) {
+        return null;
+      }
+      return (scope: 'GROUP', groupId: targetGroup.id);
+    }
+    if (normalizedScope == 'PERSONAL' || normalizedScope == 'DIRECT') {
+      if (normalizedGroup != null) return null;
+      return (scope: normalizedScope, groupId: null);
+    }
+    return null;
+  }
+
   bool appendOcrItems(List<BillItemInput> incoming) {
     if (disposed || locked || currencyCode != 'VND' || incoming.isEmpty)
       return false;
@@ -476,15 +541,29 @@ class BillEditorController extends ChangeNotifier {
         null) {
       return false;
     }
+    final List<BillItemInput> appended;
     if (scope == 'PERSONAL') {
       // Only new OCR lines lose their automatic owner on return to sharing.
       _stashedSharedBeneficiaries ??= List.of(items);
       _stashedSharedBeneficiaries!
           .addAll(incoming.map((i) => _withIds(i, const [], forceEqual: true)));
+      appended = incoming
+          .map((i) => _withIds(i, [ownerId], forceEqual: true))
+          .toList();
+    } else {
+      final allowed = _allowedOcrBeneficiaryIds();
+      appended = [
+        for (final i in incoming)
+          _withIds(
+            i,
+            i.beneficiaryIds.isNotEmpty &&
+                    i.beneficiaryIds.every(allowed.contains)
+                ? i.beneficiaryIds
+                : const <String>[],
+            forceEqual: true,
+          ),
+      ];
     }
-    final appended = incoming
-        .map((i) => _withIds(i, scope == 'PERSONAL' ? [ownerId] : const []))
-        .toList();
     items = [...items, ...appended];
     step = 1;
     changed();
@@ -493,7 +572,26 @@ class BillEditorController extends ChangeNotifier {
 
   bool applyOcrPayload(OcrApplyPayload payload,
       {CorrectionScope? expectedScope}) {
+    if (disposed ||
+        locked ||
+        currencyCode != 'VND' ||
+        session.sessionExpired ||
+        (!session.isAuthenticated && !session.isGuest) ||
+        payload.quickTotalOnly ||
+        payload.items.isEmpty) {
+      return false;
+    }
     if (expectedScope != null && expectedScope != memoryScope) return false;
+    if (checkedTotalVnd([total, ...payload.items.map((i) => i.lineTotalVnd)]) ==
+        null) {
+      return false;
+    }
+    final target = _resolvePreferredOcrScope(payload);
+    if (target == null) return false;
+    if (target.scope != scope || target.groupId != groupId) {
+      setScope(target.scope, group: target.groupId);
+      if (scope != target.scope || groupId != target.groupId) return false;
+    }
     final offset = items.length;
     if (!appendOcrItems(payload.items)) return false;
     for (final entry in payload.edits.entries) {

@@ -1,17 +1,23 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:exma_mobile/app/bills_app.dart';
+import 'package:exma_mobile/app/router.dart';
 import 'package:exma_mobile/core/network/api_response.dart';
 import 'package:exma_mobile/core/network/network_providers.dart' show apiClientProvider;
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/remote_bill_repository.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
+import 'package:exma_mobile/features/bills/presentation/bill_editor_screen.dart';
 import 'package:exma_mobile/features/groups/application/group_providers.dart' show groupsListProvider;
 import 'package:exma_mobile/features/groups/domain/group_models.dart' show GroupDetailDto;
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
+import 'package:exma_mobile/features/ocr/application/ocr_providers.dart';
 import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart';
+import 'package:exma_mobile/features/ocr/data/mock_ocr_service.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
@@ -36,6 +42,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../features/bills/remote_bill_repository_test.dart'
     show FakeApiClient;
+import '../features/ocr/ocr_flow_test.dart'
+    show FakePicker, FixtureBundle, SpyRepo, tap;
 
 class _FilePicker implements ReceiptImagePicker {
   _FilePicker(this.path);
@@ -2717,6 +2725,614 @@ Xin cảm ơn quý khách
       expect(controller.beneficiaryIdsFor(0), isEmpty);
       expect(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')), findsNothing);
       expect(api.calls, isEmpty);
+    });
+  });
+
+  group('AI13 — OCR to BillEditorController & BillEditorScreen integration', () {
+    setUpAll(() {
+      sqfliteFfiInit();
+    });
+
+    const an = BillParticipant(BillFixtures.an, 'An');
+    const binh = BillParticipant(BillFixtures.binh, 'Bình');
+    const chi = BillParticipant(BillFixtures.chi, 'Chi');
+    const g1 = BillGroup(BillFixtures.groupId, 'Nhà chung', [an, binh]);
+    const g2 = BillGroup('group_other', 'Nhóm khác', [an, chi]);
+    const authSession = SessionState(
+      mode: AppMode.authenticated,
+      userId: BillFixtures.an,
+      displayName: 'An',
+    );
+
+    BillItemInput itemInput(
+      String name, {
+      int price = 50000,
+      List<String> beneficiaryIds = const [],
+    }) =>
+        BillItemInput(
+          name: name,
+          unit: 'phần',
+          unitPriceVnd: price,
+          quantity: ExactQuantity.parse('1'),
+          categoryCode: ItemCategory.foodDrink,
+          beneficiaryIds: beneficiaryIds,
+        );
+
+    BillDetail editorHistoryBill(
+      String id, {
+      String? groupId,
+      required List<({String name, List<String> ids})> items,
+    }) {
+      return BillDetail.fromJson({
+        ...BillFixtures.h01.toJson(),
+        'id': id,
+        'owner_id': BillFixtures.an,
+        'payer_id': BillFixtures.an,
+        'scope': groupId == null ? 'DIRECT' : 'GROUP',
+        'group_id': groupId,
+        'status': BillStatus.confirmed.jsonValue,
+        'version': 1,
+        'confirmed_at': '2026-12-16T09:00:00Z',
+        'items': [
+          for (var i = 0; i < items.length; i++)
+            {
+              'id': '$id-item-$i',
+              'name': items[i].name,
+              'unit': 'phần',
+              'quantity': '1',
+              'unit_price_vnd': 10000 * items[i].ids.length,
+              'line_total_vnd': 10000 * items[i].ids.length,
+              'category_code': 'FOOD_DRINK',
+              'allocations': [
+                for (final idVal in items[i].ids)
+                  {
+                    'beneficiary_id': idVal,
+                    'display_name': idVal,
+                    'share_amount_vnd': 10000,
+                  },
+              ],
+            },
+        ],
+      });
+    }
+
+    Future<({BillEditorController editor, SpyRepo repo, _EmptyApiClient api})>
+        pumpEditorWithOcr(
+      WidgetTester t, {
+      required ExmaLocalDb db,
+      required AccountReadCacheStore cache,
+      List<BillGroup> groups = const [g1, g2],
+      List<BillParticipant> participants = const [an, binh, chi],
+    }) async {
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      final api = _EmptyApiClient();
+      final remoteRepo = RemoteBillRepository(
+        api,
+        cacheStore: cache,
+        userId: BillFixtures.an,
+      );
+      final historySource = BillRepositoryBeneficiaryHistorySource(
+        repository: remoteRepo,
+        scopeNamespace: 'user:${BillFixtures.an}',
+        localDb: db,
+        cacheStore: cache,
+        userId: BillFixtures.an,
+      );
+      addTearDown(historySource.dispose);
+
+      final repo = SpyRepo();
+      final router = createBillRouter(initialLocation: '/bills/new');
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(authSession),
+            billParticipantsProvider.overrideWithValue(participants),
+            billGroupsProvider.overrideWithValue(groups),
+            mockOcrScenarioProvider.overrideWith((_) => MockOcrScenario.clear),
+            mockOcrServiceProvider.overrideWith(
+              (ref) => MockOcrService(
+                scenario: ref.watch(mockOcrScenarioProvider),
+                bundle: FixtureBundle(),
+              ),
+            ),
+            receiptImagePickerProvider.overrideWithValue(FakePicker()),
+            ...aiBeneficiaryOverrides(historySource),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final container =
+          ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      return (
+        editor: container.read(billEditorProvider('new')),
+        repo: repo,
+        api: api,
+      );
+    }
+
+    testWidgets(
+        'E2E PERSONAL -> GROUP from Step 0 preserves preferredGroupId, tapped AI11 beneficiaries, and unchosen rows without auto-confirm',
+        (t) async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfiNoIsolate,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      await t.runAsync(() async {
+        await cache.put(
+          userId: BillFixtures.an,
+          entityType: 'BILL',
+          entityId: 'b_hist_g1',
+          version: 1,
+          fetchedAt: DateTime.now().toUtc(),
+          payload: editorHistoryBill(
+            'b_hist_g1',
+            groupId: BillFixtures.groupId,
+            items: const [
+              (name: 'Pizza', ids: [BillFixtures.an, BillFixtures.binh]),
+            ],
+          ).toJson(),
+        );
+      });
+
+      final (:editor, :repo, :api) = await pumpEditorWithOcr(
+        t,
+        db: db,
+        cache: cache,
+      );
+      expect(editor.scope, 'PERSONAL');
+
+      await tap(t, find.byKey(const Key('step0-scan-receipt')));
+      await tap(t, find.text('Chọn từ thư viện'));
+      expect(find.text('Kiểm tra hóa đơn'), findsOneWidget);
+
+      await tap(t, find.byKey(const Key('ocr-scope-group')));
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('ocr-line-0-beneficiary-suggestion')),
+        findsOneWidget,
+      );
+      expect(find.text('Gợi ý: An, Bình'), findsOneWidget);
+      // Do not infer beneficiaries for items without history or tap.
+      expect(
+        find.byKey(const Key('ocr-line-1-beneficiary-suggestion')),
+        findsNothing,
+      );
+
+      await tap(t, find.byKey(const Key('ocr-line-0-beneficiary-suggestion')));
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('ocr-line-0-selected-beneficiaries')),
+        findsOneWidget,
+      );
+
+      await tap(t, find.byKey(const Key('ocr-apply')));
+
+      expect(find.textContaining('Bước 2/3'), findsOneWidget);
+      expect(editor.scope, 'GROUP');
+      expect(editor.groupId, BillFixtures.groupId);
+      expect(editor.items.map((i) => i.name), ['Pizza', 'Mì', 'Nước']);
+      expect(
+        editor.items[0].beneficiaryIds,
+        [BillFixtures.an, BillFixtures.binh],
+      );
+      expect(editor.items[1].beneficiaryIds, isEmpty);
+      expect(editor.items[2].beneficiaryIds, isEmpty);
+      expect(find.text('An, Bình'), findsOneWidget);
+      expect(find.text('Chưa gán người hưởng'), findsNWidgets(2));
+      expect(editor.canConfirm, isFalse);
+      expect(editor.confirmed, isNull);
+      expect((repo.creates, repo.updates, repo.confirms), (0, 0, 0));
+      expect(api.calls, isEmpty);
+    });
+
+    testWidgets(
+        'E2E PERSONAL -> DIRECT preserves DIRECT scope and tapped AI11 beneficiaries in BillEditorScreen',
+        (t) async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfiNoIsolate,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      await t.runAsync(() async {
+        await cache.put(
+          userId: BillFixtures.an,
+          entityType: 'BILL',
+          entityId: 'b_hist_direct',
+          version: 1,
+          fetchedAt: DateTime.now().toUtc(),
+          payload: editorHistoryBill(
+            'b_hist_direct',
+            groupId: null,
+            items: const [
+              (name: 'Pizza', ids: [BillFixtures.an, BillFixtures.chi]),
+            ],
+          ).toJson(),
+        );
+      });
+
+      final (:editor, :repo, :api) = await pumpEditorWithOcr(
+        t,
+        db: db,
+        cache: cache,
+      );
+
+      await tap(t, find.byKey(const Key('step0-scan-receipt')));
+      await tap(t, find.text('Chọn từ thư viện'));
+      await tap(t, find.byKey(const Key('ocr-scope-direct')));
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+
+      expect(find.text('Gợi ý: An, Chi'), findsOneWidget);
+      await tap(t, find.byKey(const Key('ocr-line-0-beneficiary-suggestion')));
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+
+      await tap(t, find.byKey(const Key('ocr-apply')));
+
+      expect(find.textContaining('Bước 2/3'), findsOneWidget);
+      expect(editor.scope, 'DIRECT');
+      expect(editor.groupId, isNull);
+      expect(
+        editor.items[0].beneficiaryIds,
+        [BillFixtures.an, BillFixtures.chi],
+      );
+      expect(editor.items[1].beneficiaryIds, isEmpty);
+      expect(editor.items[2].beneficiaryIds, isEmpty);
+      expect(find.text('An, Chi'), findsOneWidget);
+      expect(find.byKey(const Key('toggle-add-participant')), findsOneWidget);
+      expect(repo.confirms, 0);
+      expect(api.calls, isEmpty);
+    });
+
+    testWidgets(
+        'E2E GROUP -> PERSONAL switches editor to PERSONAL owner-only without leaking auto-owner back to GROUP',
+        (t) async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfiNoIsolate,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final (:editor, :repo, :api) = await pumpEditorWithOcr(
+        t,
+        db: db,
+        cache: cache,
+      );
+
+      editor.setScope('GROUP', group: BillFixtures.groupId);
+      editor.step = 1;
+      editor.changed();
+      await t.pumpAndSettle();
+
+      await tap(t, find.byKey(const Key('scan-receipt')));
+      await tap(t, find.text('Chọn từ thư viện'));
+      await tap(t, find.byKey(const Key('ocr-scope-personal')));
+      await tap(t, find.byKey(const Key('ocr-apply')));
+
+      expect(editor.scope, 'PERSONAL');
+      expect(editor.groupId, isNull);
+      expect(
+        editor.items.every(
+          (i) =>
+              i.beneficiaryIds.length == 1 &&
+              i.beneficiaryIds.single == BillFixtures.an,
+        ),
+        isTrue,
+      );
+
+      // Switching back to GROUP leaves newly applied OCR items unassigned.
+      editor.setScope('GROUP', group: BillFixtures.groupId);
+      expect(editor.items.every((i) => i.beneficiaryIds.isEmpty), isTrue);
+      expect(repo.confirms, 0);
+      expect(api.calls, isEmpty);
+    });
+
+    testWidgets(
+        'BillEditorScreen rejects revoked group OcrApplyPayload and shows safe SnackBar',
+        (t) async {
+      final groupsState = StateProvider<List<BillGroup>>((_) => const [g1]);
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      final repo = SpyRepo();
+      final router = GoRouter(
+        initialLocation: '/bills/new',
+        routes: [
+          GoRoute(
+            path: '/bills/new',
+            builder: (_, __) => const BillEditorScreen(draftId: 'new'),
+          ),
+          GoRoute(
+            path: '/bills/new/ocr',
+            builder: (context, _) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  key: const Key('fake-ocr-pop-revoked-group'),
+                  onPressed: () {
+                    context.pop(
+                      OcrApplyPayload(
+                        items: [
+                          itemInput(
+                            'Pizza',
+                            beneficiaryIds: const [
+                              BillFixtures.an,
+                              BillFixtures.binh,
+                            ],
+                          ),
+                        ],
+                        preferredScope: 'GROUP',
+                        preferredGroupId: BillFixtures.groupId,
+                      ),
+                    );
+                  },
+                  child: const Text('Pop stale group payload'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(authSession),
+            billParticipantsProvider.overrideWithValue(const [an, binh]),
+            billGroupsProvider.overrideWith((ref) => ref.watch(groupsState)),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final container =
+          ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      final editor = container.read(billEditorProvider('new'));
+      expect(editor.scope, 'PERSONAL');
+
+      await tap(t, find.byKey(const Key('step0-scan-receipt')));
+      expect(find.byKey(const Key('fake-ocr-pop-revoked-group')), findsOneWidget);
+      // Group membership is revoked while user is reviewing OCR.
+      container.read(groupsState.notifier).state = const [];
+      await t.pump();
+      await tap(t, find.byKey(const Key('fake-ocr-pop-revoked-group')));
+      expect(t.takeException(), isNull);
+
+      expect(editor.scope, 'PERSONAL');
+      expect(editor.groupId, isNull);
+      expect(editor.items, isEmpty);
+      expect(editor.step, 0);
+      expect(find.byKey(const Key('fake-ocr-pop-revoked-group')), findsNothing);
+      expect(
+        find.text('Nháp đã thay đổi trạng thái. Chưa áp dụng kết quả OCR.'),
+        findsOneWidget,
+      );
+      expect(editor.scope, 'PERSONAL');
+      expect(editor.groupId, isNull);
+      expect(editor.items, isEmpty);
+      expect(repo.creates, 0);
+      expect(repo.confirms, 0);
+    });
+
+    test(
+        'BillEditorController.applyOcrPayload rejects invalid/unauthorized scopes atomically without mutating draft',
+        () {
+      BillEditorController makeEditor({
+        SessionState session = authSession,
+        List<BillGroup> groups = const [g1],
+        List<BillParticipant> participants = const [an, binh],
+        String initialScope = 'PERSONAL',
+        String? initialGroupId,
+      }) {
+        final e = BillEditorController(
+          SpyRepo(),
+          session,
+          participants,
+          groups,
+        )..title = 'Ban đầu';
+        if (initialScope != 'PERSONAL') {
+          e.setScope(initialScope, group: initialGroupId);
+        }
+        addTearDown(e.dispose);
+        return e;
+      }
+
+      final baseItems = [
+        itemInput('Phở', beneficiaryIds: const [BillFixtures.an]),
+      ];
+
+      // Unknown group ID.
+      final e1 = makeEditor();
+      expect(
+        e1.applyOcrPayload(OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'GROUP',
+          preferredGroupId: 'missing_group',
+        )),
+        isFalse,
+      );
+      expect(e1.scope, 'PERSONAL');
+      expect(e1.items, isEmpty);
+
+      // Group exists but user is not a member.
+      final e2 = makeEditor(
+        groups: const [
+          BillGroup('stranger_group', 'Nhóm lạ', [binh, chi]),
+        ],
+      );
+      expect(
+        e2.applyOcrPayload(OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'GROUP',
+          preferredGroupId: 'stranger_group',
+        )),
+        isFalse,
+      );
+      expect(e2.scope, 'PERSONAL');
+      expect(e2.items, isEmpty);
+
+      // Guest cannot apply GROUP payload.
+      final eGuest = makeEditor(
+        session: const SessionState(
+          mode: AppMode.guestOffline,
+          userId: ExmaLocalDb.defaultGuestId,
+          displayName: 'Khách',
+        ),
+      );
+      expect(
+        eGuest.applyOcrPayload(OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'GROUP',
+          preferredGroupId: BillFixtures.groupId,
+        )),
+        isFalse,
+      );
+      expect(eGuest.scope, 'PERSONAL');
+      expect(eGuest.items, isEmpty);
+
+      // Expired session rejected.
+      final eExpired = makeEditor(
+        session: const SessionState(
+          mode: AppMode.authenticated,
+          userId: BillFixtures.an,
+          displayName: 'An',
+          sessionExpired: true,
+        ),
+      );
+      expect(
+        eExpired.applyOcrPayload(OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'DIRECT',
+        )),
+        isFalse,
+      );
+      expect(eExpired.items, isEmpty);
+
+      // quickTotalOnly payload must never be applied as line items.
+      final eQuick = makeEditor();
+      expect(
+        eQuick.applyOcrPayload(const OcrApplyPayload(
+          items: [],
+          preferredScope: 'DIRECT',
+          quickTotalOnly: true,
+          printedTotalVnd: 120000,
+        )),
+        isFalse,
+      );
+      expect(eQuick.scope, 'PERSONAL');
+
+      // Conflicting scope/groupId pairs or unsupported scope.
+      for (final bad in [
+        OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'PERSONAL',
+          preferredGroupId: BillFixtures.groupId,
+        ),
+        OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'DIRECT',
+          preferredGroupId: BillFixtures.groupId,
+        ),
+        OcrApplyPayload(
+          items: baseItems,
+          preferredScope: null,
+          preferredGroupId: BillFixtures.groupId,
+        ),
+        OcrApplyPayload(
+          items: baseItems,
+          preferredScope: 'PUBLIC',
+        ),
+      ]) {
+        final e = makeEditor();
+        expect(e.applyOcrPayload(bad), isFalse);
+        expect(e.scope, 'PERSONAL');
+        expect(e.groupId, isNull);
+        expect(e.items, isEmpty);
+      }
+
+      // Legacy callers without preferredScope/beneficiaryIds remain compatible.
+      final eLegacy = makeEditor(
+        initialScope: 'GROUP',
+        initialGroupId: BillFixtures.groupId,
+      );
+      expect(
+        eLegacy.applyOcrPayload(
+          OcrApplyPayload(
+            items: [itemInput('Bún bò')],
+            merchantGuess: 'Quán B',
+          ),
+          expectedScope: eLegacy.memoryScope,
+        ),
+        isTrue,
+      );
+      expect(eLegacy.scope, 'GROUP');
+      expect(eLegacy.groupId, BillFixtures.groupId);
+      expect(eLegacy.merchantName, 'Quán B');
+      expect(eLegacy.items.single.beneficiaryIds, isEmpty);
+    });
+
+    test(
+        'BillEditorController drops rows with partial/out-of-scope beneficiaries instead of shrinking split shares',
+        () {
+      final editor = BillEditorController(
+        SpyRepo(),
+        authSession,
+        const [an, binh, chi],
+        const [g1],
+      )..title = 'Nhóm';
+      addTearDown(editor.dispose);
+
+      // g1 only allows [an, binh]; chi is out-of-group.
+      final applied = editor.applyOcrPayload(
+        OcrApplyPayload(
+          items: [
+            itemInput(
+              'Món chứa người ngoài nhóm',
+              beneficiaryIds: const [BillFixtures.an, BillFixtures.chi],
+            ),
+            itemInput(
+              'Món hợp lệ',
+              beneficiaryIds: const [BillFixtures.an, BillFixtures.binh],
+            ),
+          ],
+          preferredScope: 'GROUP',
+          preferredGroupId: BillFixtures.groupId,
+        ),
+      );
+
+      expect(applied, isTrue);
+      expect(editor.scope, 'GROUP');
+      expect(editor.groupId, BillFixtures.groupId);
+      expect(editor.items[0].beneficiaryIds, isEmpty);
+      expect(
+        editor.items[1].beneficiaryIds,
+        [BillFixtures.an, BillFixtures.binh],
+      );
     });
   });
 }
