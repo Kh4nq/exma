@@ -40,9 +40,11 @@ void main() {
     expect(guardRoute(session, '/bills/123/cancel'), isNull);
     expect(guardRoute(session, '/search'), isNull);
     expect(guardRoute(session, '/stats'), isNull);
+    expect(guardRoute(session, '/debts'), isNull);
+    expect(guardRoute(session, '/debts/pair/u2'), isNull);
     expect(guardRoute(session, '/groups'), '/guest-require-login');
-    expect(guardRoute(session, '/debts'), '/guest-require-login');
-    expect(guardRoute(session, '/debts/pair/u2'), '/guest-require-login');
+    expect(guardRoute(session, '/settlements/new'), '/guest-require-login');
+    expect(guardRoute(session, '/transfers/t1'), '/guest-require-login');
     expect(guardRoute(session, '/notifications'), '/guest-require-login');
     expect(guardRoute(session, '/bills/123/claims'), '/guest-require-login');
   });

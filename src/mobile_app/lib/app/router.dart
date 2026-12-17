@@ -18,6 +18,8 @@ import '../features/groups/presentation/claim_submission_screen.dart';
 import '../features/groups/presentation/group_create_screen.dart';
 import '../features/groups/presentation/group_detail_screen.dart';
 import '../features/groups/presentation/groups_list_screen.dart';
+import '../features/guest/presentation/guest_debts_screen.dart';
+import '../features/guest/presentation/guest_pair_debt_screen.dart';
 import '../features/home/presentation/guest_home_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
@@ -41,6 +43,7 @@ const _guestAllowedRoutes = {
   '/bills/quick',
   '/bills/new',
   '/bills/trash',
+  '/debts',
   '/search',
   '/search/history',
   '/stats',
@@ -48,9 +51,9 @@ const _guestAllowedRoutes = {
 
 /// Pure route guard matching HD02 §1 & §6:
 /// - `guestOffline` redirects `/home` to `/guest-home`, allows `/bills/:id/cancel`,
-///   and redirects account-only routes to `/guest-require-login`.
+///   `/debts`, and `/debts/pair/:userId` (`DP14`), and redirects account-only
+///   routes to `/guest-require-login`.
 /// - `unauthenticated` is redirected to `/login` for protected routes.
-/// - `DP13`: `/debts` and `/debts/pair/:userId` stay account-only until `DP14`.
 String? guardRoute(SessionState session, String location) {
   if (_authRoutes.contains(location)) {
     if (session.isAuthenticated) return '/home';
@@ -59,8 +62,10 @@ String? guardRoute(SessionState session, String location) {
 
   final isGuestBillRoute =
       location.startsWith('/bills/') && !location.endsWith('/claims');
-  final isGuestAllowed =
-      _guestAllowedRoutes.contains(location) || isGuestBillRoute;
+  final isGuestDebtPairRoute = location.startsWith('/debts/pair/');
+  final isGuestAllowed = _guestAllowedRoutes.contains(location) ||
+      isGuestBillRoute ||
+      isGuestDebtPairRoute;
 
   if (session.isGuest) {
     if (location == '/home') return '/guest-home';
@@ -145,7 +150,7 @@ GoRouter createBillRouter({
             ),
             GoRoute(
               path: '/debts',
-              builder: (_, s) => DebtsScreen(
+              builder: (_, s) => _DebtsRouteGate(
                 initialScope: s.uri.queryParameters['scope'],
                 initialGroupId: s.uri.queryParameters['groupId'],
               ),
@@ -231,7 +236,7 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/debts/pair/:userId',
-          builder: (_, s) => _PairDebtPlaceholderScreen(
+          builder: (_, s) => _PairDebtRouteGate(
             counterpartyId: s.pathParameters['userId'] ?? '',
             counterpartyName: s.uri.queryParameters['name'],
           ),
@@ -350,6 +355,48 @@ class _PairDebtPlaceholderScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DebtsRouteGate extends ConsumerWidget {
+  final String? initialScope;
+  final String? initialGroupId;
+
+  const _DebtsRouteGate({this.initialScope, this.initialGroupId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(billSessionProvider).isGuest) {
+      return const GuestDebtsScreen();
+    }
+    return DebtsScreen(
+      initialScope: initialScope,
+      initialGroupId: initialGroupId,
+    );
+  }
+}
+
+class _PairDebtRouteGate extends ConsumerWidget {
+  final String counterpartyId;
+  final String? counterpartyName;
+
+  const _PairDebtRouteGate({
+    required this.counterpartyId,
+    this.counterpartyName,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(billSessionProvider).isGuest) {
+      return GuestPairDebtScreen(
+        counterpartyId: counterpartyId,
+        counterpartyName: counterpartyName,
+      );
+    }
+    return _PairDebtPlaceholderScreen(
+      counterpartyId: counterpartyId,
+      counterpartyName: counterpartyName,
     );
   }
 }
