@@ -282,7 +282,7 @@ void main() {
               }));
       await old.close();
       final current = await db.database;
-      expect(await current.getVersion(), 3);
+      expect(await current.getVersion(), ExmaLocalDb.schemaVersion);
       final bill = (await current.query('guest_bills')).single;
       expect(bill['total_amount_vnd'], 30000);
       expect(bill['currency_code'], version == 1 ? 'VND' : 'USD');
