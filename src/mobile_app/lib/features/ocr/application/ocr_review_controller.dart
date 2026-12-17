@@ -12,6 +12,7 @@ typedef RemovedOcrLine = ({
   ParsedReceiptItem original,
   bool currencyVerified,
   List<String> beneficiaryIds,
+  int accessRevision,
   String? scope,
   String? groupId,
 });
@@ -67,6 +68,34 @@ class OcrReviewController extends ChangeNotifier {
   String? _preferredScope;
   String? _preferredGroupId;
   bool _disposed = false;
+  int _accessRevision = 0;
+  int _selectionRevision = 0;
+  int get selectionRevision => _selectionRevision;
+  int _scopeRevision = 0;
+  final _revokedAt = <String, int>{};
+  Set<String>? _allowedIds;
+  String? _namespace;
+
+  /// Reconcile with the current review build before rendering or exporting.
+  /// Revoked choices must not reappear when access is granted again.
+  void reconcileBeneficiaries(String? namespace, Set<String> allowedIds) {
+    final changedAccount = _namespace != null && _namespace != namespace;
+    if (changedAccount) {
+      _selectionRevision++;
+      _scopeRevision = ++_accessRevision;
+    }
+    for (final id in _allowedIds?.difference(allowedIds) ?? const <String>{}) {
+      _revokedAt[id] = ++_accessRevision;
+    }
+    _namespace = namespace;
+    _allowedIds = allowedIds;
+    for (var i = 0; i < _beneficiaryIds.length; i++) {
+      if (changedAccount || !_beneficiaryIds[i].every(allowedIds.contains)) {
+        if (_beneficiaryIds[i].isNotEmpty) _selectionRevision++;
+        _beneficiaryIds[i] = const [];
+      }
+    }
+  }
 
   OcrReviewController(
     this.source, {
@@ -109,10 +138,12 @@ class OcrReviewController extends ChangeNotifier {
     final normalized = _normalizeScope(scope)!;
     final normalizedGroup =
         normalized == 'GROUP' ? _normalizeGroupId(groupId) : null;
-    if (_preferredScope == normalized &&
-        _preferredGroupId == normalizedGroup) {
+    if (_preferredScope == normalized && _preferredGroupId == normalizedGroup) {
       return;
     }
+    _selectionRevision++;
+    _scopeRevision = ++_accessRevision;
+    _allowedIds = null;
     _preferredScope = normalized;
     _preferredGroupId = normalizedGroup;
     for (var i = 0; i < _beneficiaryIds.length; i++) {
@@ -139,7 +170,9 @@ class OcrReviewController extends ChangeNotifier {
     final seen = <String>{};
     for (final rawId in beneficiaryIds) {
       final trimmed = rawId.trim();
-      if (trimmed.isEmpty || !allowedParticipantIds.contains(trimmed)) {
+      if (trimmed.isEmpty ||
+          !allowedParticipantIds.contains(trimmed) ||
+          (_allowedIds != null && !_allowedIds!.contains(trimmed))) {
         // Reject partial subsets so split shares never silently shift.
         return;
       }
@@ -150,6 +183,7 @@ class OcrReviewController extends ChangeNotifier {
     if (sanitized.isEmpty) return;
     final next = List<String>.unmodifiable(sanitized);
     if (listEquals(_beneficiaryIds[index], next)) return;
+    _selectionRevision++;
     _beneficiaryIds[index] = next;
     notifyListeners();
   }
@@ -157,6 +191,7 @@ class OcrReviewController extends ChangeNotifier {
   void clearBeneficiaries(int index) {
     if (_disposed || index < 0 || index >= _beneficiaryIds.length) return;
     if (_beneficiaryIds[index].isEmpty) return;
+    _selectionRevision++;
     _beneficiaryIds[index] = const <String>[];
     notifyListeners();
   }
@@ -302,11 +337,6 @@ class OcrReviewController extends ChangeNotifier {
     if (_disposed) return;
     final old = _items[index];
     _currencyVerified[index] = true;
-    if (_preferredScope != null &&
-        _preferredScope != 'PERSONAL' &&
-        input.beneficiaryIds.isNotEmpty) {
-      _beneficiaryIds[index] = List<String>.unmodifiable(input.beneficiaryIds);
-    }
     _items = List.of(_items)
       ..[index] = ParsedReceiptItem(
           name: input.name.trim(),
@@ -384,6 +414,7 @@ class OcrReviewController extends ChangeNotifier {
       original: original,
       currencyVerified: verified,
       beneficiaryIds: beneficiaries,
+      accessRevision: _accessRevision,
       scope: _preferredScope,
       groupId: _preferredGroupId,
     );
@@ -396,6 +427,9 @@ class OcrReviewController extends ChangeNotifier {
     _currencyVerified.insert(insertAt, removed.currencyVerified);
     final sameScope = _preferredScope != null &&
         _preferredScope != 'PERSONAL' &&
+        removed.accessRevision >= _scopeRevision &&
+        removed.beneficiaryIds
+            .every((id) => (_revokedAt[id] ?? 0) <= removed.accessRevision) &&
         removed.scope == _preferredScope &&
         removed.groupId == _preferredGroupId;
     _beneficiaryIds.insert(

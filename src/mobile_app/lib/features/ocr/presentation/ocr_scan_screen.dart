@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../groups/application/group_providers.dart' show groupsListProvider;
 import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../smart_ai/receipt/vietnamese_receipt_parser.dart';
 import '../application/ocr_providers.dart';
@@ -65,8 +66,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     SessionState session,
     List<BillParticipant> raw,
   ) {
-    final selfId =
-        session.userId ?? (session.isGuest ? 'guest_0001' : null);
+    final selfId = session.userId ?? (session.isGuest ? 'guest_0001' : null);
     if (selfId == null || selfId.trim().isEmpty) return raw;
     if (raw.any((p) => p.id == selfId)) return raw;
     final selfName = (session.displayName ?? '').trim().isNotEmpty
@@ -368,10 +368,23 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           ((session.isAuthenticated &&
                   (session.userId ?? '').trim().isNotEmpty) ||
               session.isGuest);
+      // The editor normally owns these subscriptions. Opening OCR directly
+      // must not initialize network-backed group or vault providers.
+      final container = ProviderScope.containerOf(context, listen: false);
+      // valueOrNull in the bill providers can retain a previous account's
+      // data during dependency reloads and after a failed refresh.
+      final groupSnapshot = container.exists(groupsListProvider)
+          ? ref.watch(groupsListProvider)
+          : null;
+      final groupsCurrent = groupSnapshot == null ||
+          (!groupSnapshot.isLoading && !groupSnapshot.hasError &&
+              groupSnapshot.asData != null);
       final groups = <BillGroup>[
         if (session.isAuthenticated &&
             !session.sessionExpired &&
-            (session.userId ?? '').trim().isNotEmpty)
+            (session.userId ?? '').trim().isNotEmpty &&
+            groupsCurrent &&
+            container.exists(billGroupsProvider))
           for (final group in ref.watch(billGroupsProvider))
             if (group.id.trim().isNotEmpty &&
                 group.members.any((member) => member.id == session.userId))
@@ -388,11 +401,23 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           listenable: review!,
           builder: (context, _) => Consumer(
             builder: (context, innerRef, _) {
+              final billSnapshot = container.exists(unfilteredBillListProvider)
+                  ? innerRef.watch(unfilteredBillListProvider)
+                  : null;
+              final billsCurrent = billSnapshot == null ||
+                  (!billSnapshot.isLoading && !billSnapshot.hasError &&
+                      billSnapshot.asData != null);
+              final useKnownParticipants = session.isGuest ||
+                  (groupsCurrent &&
+                      container.exists(billParticipantsProvider) &&
+                      billsCurrent);
               final directParticipants =
                   activeSession && review!.preferredScope == 'DIRECT'
                       ? _directParticipantsForSession(
                           session,
-                          innerRef.watch(billParticipantsProvider),
+                          useKnownParticipants
+                              ? innerRef.watch(billParticipantsProvider)
+                              : innerRef.watch(addedParticipantsProvider),
                         )
                       : const <BillParticipant>[];
               return OcrReviewScreen(
@@ -400,6 +425,12 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
                 allowScopeSelection: true,
                 availableGroups: groups,
                 availableParticipants: directParticipants,
+                beneficiaryAccessPending: activeSession &&
+                    (review!.preferredScope == 'GROUP'
+                        ? !groupsCurrent
+                        : review!.preferredScope == 'DIRECT' &&
+                            container.exists(billParticipantsProvider) &&
+                            !useKnownParticipants),
                 beneficiaryScopeNamespace:
                     activeSession ? session.scopeNamespace : null,
                 resolveMemoryScope: (scope, groupId) => scope == null
