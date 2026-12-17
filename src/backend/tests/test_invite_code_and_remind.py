@@ -8,23 +8,31 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Event
+from time import monotonic
 from unittest.mock import patch
 
+import pytest
+from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, event, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.errors import AppError
 from app.features.groups import service as group_service
 from app.features.notifications import service as notif_service
 from app.features.notifications.schemas import DebtRemindRequest
+from app.features.settlements.schemas import SettlementIssueRequest
+from app.features.settlements.service import issue_settlement
 from app.models import (
     DebtReminder,
     Group,
     GroupInvitation,
     GroupInviteCode,
     GroupMember,
+    IdempotencyRecord,
     Notification,
+    ObligationLedger,
 )
 from tests.conftest import (
     assert_error_envelope,
@@ -1088,3 +1096,640 @@ def test_debt_remind_rollback_leaves_no_reminder_notification_or_fcm(
         )
         is None
     )
+
+
+# Audit regressions use independent PostgreSQL transactions and observed lock waits.
+def _await_pg_lock(factory, pid: int) -> None:
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        with factory() as probe:
+            if (
+                probe.scalar(
+                    text("SELECT wait_event_type FROM pg_stat_activity WHERE pid=:pid"),
+                    {"pid": pid},
+                )
+                == "Lock"
+            ):
+                return
+        Event().wait(0.01)
+    raise AssertionError("request did not reach the expected PostgreSQL lock")
+
+
+def _audit_code(client, db_session):
+    owner, token = create_verified_user(
+        db_session, email="audit.owner@example.com", display_name="owner"
+    )
+    peer, peer_token = create_verified_user(
+        db_session, email="audit.peer@example.com", display_name="peer"
+    )
+    group = _create_group(client, token)
+    code = assert_ok_envelope(
+        client.post(
+            f"/api/v1/groups/{group['id']}/invite-code", headers=auth_headers(token)
+        )
+    )["code"]
+    return owner, token, peer, peer_token, group, code
+
+
+@pytest.mark.parametrize("expiry_change", ["row", "clock"])
+def test_audit_join_rechecks_expiry_after_waiting_for_group(
+    client, db_session, pg_session_factory, expiry_change
+):
+    _, _, peer, _, group, code = _audit_code(client, db_session)
+    clock = [datetime.now(UTC)]
+    if expiry_change == "clock":
+        db_session.execute(
+            update(GroupInviteCode)
+            .where(GroupInviteCode.code == code)
+            .values(expires_at=clock[0] + timedelta(seconds=1))
+        )
+        db_session.commit()
+    ready = Event()
+    worker_pid = []
+
+    def join():
+        with pg_session_factory() as session:
+            worker_pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            ready.set()
+            try:
+                group_service.join_group_by_code(
+                    session, code=code, current_user_id=peer.id
+                )
+                session.commit()
+                return 200
+            except AppError as exc:
+                session.rollback()
+                return exc.status_code
+
+    with (
+        patch.object(group_service, "utc_now", side_effect=lambda: clock[0]),
+        pg_session_factory() as blocker,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        blocker.scalar(select(Group).where(Group.id == group["id"]).with_for_update())
+        future = pool.submit(join)
+        try:
+            assert ready.wait(5)
+            _await_pg_lock(pg_session_factory, worker_pid[0])
+            if expiry_change == "clock":
+                clock[0] += timedelta(seconds=2)
+            else:
+                blocker.execute(
+                    update(GroupInviteCode)
+                    .where(GroupInviteCode.code == code)
+                    .values(expires_at=clock[0] - timedelta(seconds=1))
+                )
+            blocker.commit()
+        finally:
+            blocker.rollback()
+        assert future.result(timeout=10) == 404
+    db_session.expire_all()
+    assert (
+        db_session.scalar(
+            select(GroupMember.id).where(
+                GroupMember.group_id == group["id"], GroupMember.user_id == peer.id
+            )
+        )
+        is None
+    )
+
+
+def test_audit_join_replay_cannot_read_group_after_membership_revoked(
+    client, db_session
+):
+    _, _, peer, token, group, code = _audit_code(client, db_session)
+    headers = auth_headers(token, idempotency_key="audit-join")
+    assert_ok_envelope(
+        client.post("/api/v1/groups/join-by-code", headers=headers, json={"code": code})
+    )
+    db_session.execute(
+        delete(GroupMember).where(
+            GroupMember.group_id == group["id"], GroupMember.user_id == peer.id
+        )
+    )
+    db_session.commit()
+    response = client.post(
+        "/api/v1/groups/join-by-code", headers=headers, json={"code": code}
+    )
+    assert_error_envelope(response, 403, "FORBIDDEN")
+
+
+def test_audit_join_and_accept_invitation_do_not_deadlock(
+    client, db_session, pg_session_factory
+):
+    _, owner_token, peer, _, group, code = _audit_code(client, db_session)
+    invitation = assert_ok_envelope(
+        client.post(
+            f"/api/v1/groups/{group['id']}/invitations",
+            headers=auth_headers(owner_token),
+            json={"invitee_user_id": peer.id},
+        ),
+        201,
+    )
+    ready = Event()
+    worker_pid = []
+
+    def join():
+        with pg_session_factory() as session:
+            worker_pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            ready.set()
+            data = group_service.join_group_by_code(
+                session, code=code, current_user_id=peer.id
+            )
+            session.commit()
+            return data
+
+    with pg_session_factory() as accepter, ThreadPoolExecutor(max_workers=1) as pool:
+        accepter.scalar(
+            select(GroupInvitation)
+            .where(GroupInvitation.id == invitation["id"])
+            .with_for_update()
+        )
+        future = pool.submit(join)
+        try:
+            assert ready.wait(5)
+            _await_pg_lock(pg_session_factory, worker_pid[0])
+            group_service.accept_invitation(
+                accepter, invitation_id=invitation["id"], current_user_id=peer.id
+            )
+            accepter.commit()
+        finally:
+            accepter.rollback()
+        assert future.result(timeout=10)["already_member"] is True
+    db_session.expire_all()
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(GroupMember)
+            .where(GroupMember.group_id == group["id"], GroupMember.user_id == peer.id)
+        )
+        == 1
+    )
+    assert db_session.get(GroupInvitation, invitation["id"]).status == "ACCEPTED"
+
+
+def _audit_direct_debt(client, db_session):
+    sender, token = create_verified_user(
+        db_session, email="audit.sender@example.com", display_name="sender"
+    )
+    target, _ = create_verified_user(
+        db_session, email="audit.target@example.com", display_name="target"
+    )
+    _create_confirmed_bill(
+        client,
+        token,
+        title="Audit debt",
+        amount_vnd=100000,
+        beneficiary_ids=[sender.id, target.id],
+    )
+    return sender, token, target
+
+
+def test_audit_remind_rechecks_debt_after_advisory_wait(
+    client, db_session, pg_session_factory
+):
+    sender, _, target = _audit_direct_debt(client, db_session)
+    ready = Event()
+    worker_pid = []
+
+    def remind():
+        with pg_session_factory() as session:
+            user = session.get(type(sender), sender.id)
+            worker_pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            ready.set()
+            try:
+                notif_service.create_debt_reminder(
+                    session,
+                    current_user=user,
+                    body=DebtRemindRequest(target_user_id=target.id),
+                )
+                session.commit()
+                return 200
+            except AppError as exc:
+                session.rollback()
+                return exc.status_code
+
+    with pg_session_factory() as blocker, ThreadPoolExecutor(max_workers=1) as pool:
+        blocker.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:ns), hashtext(:target))"),
+            {"ns": f"debt_remind:{sender.id}", "target": target.id},
+        )
+        future = pool.submit(remind)
+        try:
+            assert ready.wait(5)
+            _await_pg_lock(pg_session_factory, worker_pid[0])
+            blocker.execute(
+                update(ObligationLedger)
+                .where(
+                    ObligationLedger.creditor_id == sender.id,
+                    ObligationLedger.debtor_id == target.id,
+                )
+                .values(
+                    remaining_amount_vnd=0, paid_settled_vnd=50000, status="SETTLED"
+                )
+            )
+            blocker.commit()
+        finally:
+            blocker.rollback()
+        assert future.result(timeout=10) == 422
+    assert db_session.scalar(select(func.count()).select_from(DebtReminder)) == 0
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        ["shared"] * 4,
+        ["one", "two", "three", "four"],
+        ["shared", "shared", "other-a", "other-b"],
+    ],
+)
+def test_audit_http_concurrent_keys_push_once_after_committed_rows(
+    client, db_session, pg_session_factory, keys
+):
+    _, token, target = _audit_direct_debt(client, db_session)
+    pushes = []
+    schedules = []
+    add_task = BackgroundTasks.add_task
+
+    def assert_committed(events):
+        with pg_session_factory() as observer:
+            for ev in events:
+                assert observer.get(Notification, ev.notification_id) is not None
+            assert observer.scalar(select(func.count()).select_from(DebtReminder)) == 1
+
+    def schedule(tasks, task_function, *args, **kwargs):
+        assert_committed(args[0])
+        schedules.append(args[0])
+        return add_task(tasks, task_function, *args, **kwargs)
+
+    def push(events):
+        assert_committed(events)
+        pushes.append(events)
+
+    def send(key):
+        return client.post(
+            "/api/v1/debts/remind",
+            headers=auth_headers(token, idempotency_key=key),
+            json={"target_user_id": target.id},
+        )
+
+    with (
+        patch(
+            "app.features.notifications.router.service.dispatch_fcm_background",
+            side_effect=push,
+        ),
+        patch.object(BackgroundTasks, "add_task", schedule),
+        ThreadPoolExecutor(max_workers=4) as pool,
+    ):
+        responses = list(pool.map(send, keys))
+    # Mixed-key requests can be won by a unique key or by the shared key.
+    assert len(pushes) == len(schedules) == 1
+    statuses = sorted(r.status_code for r in responses)
+    if len(set(keys)) == 1:
+        assert statuses == [200] * 4
+    elif len(set(keys)) == 4:
+        assert statuses == [200, 429, 429, 429]
+    else:
+        assert statuses in ([200, 200, 429, 429], [200, 429, 429, 429])
+    successes = [
+        r.json()["data"]["reminder_id"] for r in responses if r.status_code == 200
+    ]
+    assert len(set(successes)) == 1
+    assert db_session.scalar(select(func.count()).select_from(DebtReminder)) == 1
+
+
+def test_audit_commit_failure_rolls_back_and_same_key_retry_succeeds(
+    client, db_session, pg_engine
+):
+    _, token, target = _audit_direct_debt(client, db_session)
+    headers = auth_headers(token, idempotency_key="commit-failure")
+    payload = {"target_user_id": target.id}
+
+    def fail_commit(_session):
+        raise RuntimeError("audit commit failed")
+
+    with patch(
+        "app.features.notifications.router.service.dispatch_fcm_background"
+    ) as push:
+        event.listen(Session, "before_commit", fail_commit)
+        try:
+            with TestClient(client.app, raise_server_exceptions=False) as tc:
+                response = tc.post(
+                    "/api/v1/debts/remind", headers=headers, json=payload
+                )
+            assert response.status_code == 500
+        finally:
+            event.remove(Session, "before_commit", fail_commit)
+        assert db_session.scalar(select(func.count()).select_from(DebtReminder)) == 0
+        assert (
+            db_session.scalar(
+                select(func.count())
+                .select_from(Notification)
+                .where(Notification.event_type == "DEBT_REMINDER")
+            )
+            == 0
+        )
+        assert (
+            db_session.scalar(
+                select(func.count())
+                .select_from(IdempotencyRecord)
+                .where(IdempotencyRecord.idempotency_key == "commit-failure")
+            )
+            == 0
+        )
+        push.assert_not_called()
+        assert_ok_envelope(
+            client.post("/api/v1/debts/remind", headers=headers, json=payload)
+        )
+        assert_ok_envelope(
+            client.post("/api/v1/debts/remind", headers=headers, json=payload)
+        )
+        assert push.call_count == 1
+
+
+def _audit_group_transfer(client, db_session):
+    owner, owner_token, peer, peer_token, group, code = _audit_code(client, db_session)
+    assert_ok_envelope(
+        client.post(
+            "/api/v1/groups/join-by-code",
+            headers=auth_headers(peer_token),
+            json={"code": code},
+        )
+    )
+    _create_confirmed_bill(
+        client,
+        owner_token,
+        title="Group debt",
+        amount_vnd=100000,
+        beneficiary_ids=[owner.id, peer.id],
+        scope="GROUP",
+        group_id=group["id"],
+    )
+    batch = assert_ok_envelope(
+        client.post(
+            "/api/v1/settlements",
+            headers=auth_headers(owner_token),
+            json={"scope": "GROUP", "group_id": group["id"]},
+        ),
+        201,
+    )
+    return owner, owner_token, peer, peer_token, group, batch["transfers"][0]
+
+
+def test_audit_transfer_omitted_group_cannot_bypass_membership_or_replay(
+    client, db_session
+):
+    owner, token, peer, _, group, transfer = _audit_group_transfer(client, db_session)
+    headers = auth_headers(token, idempotency_key="group-reminder")
+    payload = {"target_user_id": peer.id, "transfer_id": transfer["id"]}
+    with patch(
+        "app.features.notifications.router.service.dispatch_fcm_background"
+    ) as push:
+        assert_ok_envelope(
+            client.post("/api/v1/debts/remind", headers=headers, json=payload)
+        )
+        # Model an administrative revocation. Normal group leave rejects unresolved debts.
+        db_session.execute(
+            delete(GroupMember).where(
+                GroupMember.group_id == group["id"], GroupMember.user_id == owner.id
+            )
+        )
+        db_session.commit()
+        assert_error_envelope(
+            client.post("/api/v1/debts/remind", headers=headers, json=payload),
+            403,
+            "FORBIDDEN",
+        )
+        assert_error_envelope(
+            client.post(
+                "/api/v1/debts/remind",
+                headers=auth_headers(token, idempotency_key="new-group-reminder"),
+                json=payload,
+            ),
+            403,
+            "FORBIDDEN",
+        )
+        assert_error_envelope(
+            client.post(
+                "/api/v1/debts/remind",
+                headers=auth_headers(token),
+                json={"target_user_id": peer.id},
+            ),
+            422,
+            "NO_OPEN_DEBT",
+        )
+        assert push.call_count == 1
+
+
+def test_audit_transfer_state_refresh_after_batch_lock(
+    client, db_session, pg_session_factory
+):
+    owner, _token, peer, peer_token, _group, transfer = _audit_group_transfer(
+        client, db_session
+    )
+    report = assert_ok_envelope(
+        client.post(
+            f"/api/v1/transfers/{transfer['id']}/report-paid",
+            headers=auth_headers(peer_token),
+            json={"expected_version": transfer["version"]},
+        )
+    )
+    transfer = report["transfers"][0]
+    ready = Event()
+    worker_pid = []
+
+    def remind():
+        with pg_session_factory() as session:
+            # Deliberately prime the identity map before another transaction confirms.
+            cached_transfer = session.get(notif_service.TransferItem, transfer["id"])
+            assert cached_transfer.status == "PENDING_CONFIRMATION"
+            worker_pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            ready.set()
+            try:
+                notif_service.create_debt_reminder(
+                    session,
+                    current_user=session.get(type(owner), owner.id),
+                    body=DebtRemindRequest(
+                        target_user_id=peer.id, transfer_id=transfer["id"]
+                    ),
+                )
+                session.commit()
+                return 200
+            except AppError as exc:
+                session.rollback()
+                return exc.status_code
+
+    with pg_session_factory() as confirmer, ThreadPoolExecutor(max_workers=1) as pool:
+        confirmer.scalar(
+            select(notif_service.SettlementBatch)
+            .where(notif_service.SettlementBatch.id == report["id"])
+            .with_for_update()
+        )
+        future = pool.submit(remind)
+        try:
+            assert ready.wait(5)
+            _await_pg_lock(pg_session_factory, worker_pid[0])
+            from app.features.settlements.service import confirm_received
+
+            confirm_received(
+                confirmer,
+                transfer_id=transfer["id"],
+                current_user_id=owner.id,
+                expected_version=transfer["version"],
+            )
+            confirmer.commit()
+        finally:
+            confirmer.rollback()
+        assert future.result(timeout=10) == 409
+    assert db_session.scalar(select(func.count()).select_from(DebtReminder)) == 0
+
+
+def test_audit_invite_owner_replay_checks_current_owner(client, db_session):
+    _owner, token, peer, _, group, _ = _audit_code(client, db_session)
+    headers = auth_headers(token, idempotency_key="owner-replay")
+    url = f"/api/v1/groups/{group['id']}/invite-code"
+    assert_ok_envelope(client.post(url, headers=headers))
+    db_session.execute(
+        update(Group).where(Group.id == group["id"]).values(owner_id=peer.id)
+    )
+    db_session.commit()
+    assert_error_envelope(client.post(url, headers=headers), 403, "FORBIDDEN")
+
+
+def test_audit_join_replay_after_code_expiry_is_snapshot_for_current_member(
+    client, db_session
+):
+    _, _, _, token, _, code = _audit_code(client, db_session)
+    headers = auth_headers(token, idempotency_key="expired-code-replay")
+    payload = {"code": code}
+    original = assert_ok_envelope(
+        client.post("/api/v1/groups/join-by-code", headers=headers, json=payload)
+    )
+    db_session.execute(
+        update(GroupInviteCode)
+        .where(GroupInviteCode.code == code)
+        .values(expires_at=datetime.now(UTC) - timedelta(days=1))
+    )
+    db_session.commit()
+    replay = client.post("/api/v1/groups/join-by-code", headers=headers, json=payload)
+    assert assert_ok_envelope(replay) == original
+    assert replay.headers["X-Idempotent-Replayed"] == "true"
+
+
+@pytest.mark.parametrize("scope", ["GROUP", "PAIR"])
+def test_review_reminder_and_settlement_issue_use_compatible_locks(
+    client, db_session, pg_session_factory, scope
+):
+    owner, owner_token, peer, peer_token, group, code = _audit_code(client, db_session)
+    assert_ok_envelope(
+        client.post(
+            "/api/v1/groups/join-by-code",
+            headers=auth_headers(peer_token),
+            json={"code": code},
+        )
+    )
+    # GROUP and PAIR both exercise a GROUP source's FK lock on the group.
+    _create_confirmed_bill(
+        client,
+        owner_token,
+        title="Issue/remind lock order",
+        amount_vnd=100000,
+        beneficiary_ids=[owner.id, peer.id],
+        scope="GROUP",
+        group_id=group["id"],
+    )
+    ready = Event()
+    worker_pid = []
+
+    def remind():
+        with pg_session_factory() as session:
+            worker_pid.append(session.scalar(text("SELECT pg_backend_pid()")))
+            ready.set()
+            data, _ = notif_service.create_debt_reminder(
+                session,
+                current_user=session.get(type(owner), owner.id),
+                body=DebtRemindRequest(
+                    target_user_id=peer.id,
+                    group_id=group["id"] if scope == "GROUP" else None,
+                ),
+            )
+            session.commit()
+            return data
+
+    with pg_session_factory() as issuer, ThreadPoolExecutor(max_workers=1) as pool:
+        ledger = issuer.scalar(
+            select(ObligationLedger)
+            .where(
+                ObligationLedger.creditor_id == owner.id,
+                ObligationLedger.debtor_id == peer.id,
+            )
+            .with_for_update()
+        )
+        assert ledger is not None
+        ledger_id = ledger.id
+        future = pool.submit(remind)
+        try:
+            assert ready.wait(5)
+            _await_pg_lock(pg_session_factory, worker_pid[0])
+            issued = issue_settlement(
+                issuer,
+                current_user_id=owner.id,
+                body=SettlementIssueRequest(
+                    scope=scope,
+                    group_id=group["id"] if scope == "GROUP" else None,
+                    counterparty_id=peer.id if scope == "PAIR" else None,
+                ),
+            )
+            issuer.commit()
+        finally:
+            issuer.rollback()
+        assert future.result(timeout=10)["target_user_id"] == peer.id
+    assert len(issued["transfers"]) == 1
+    assert issued["transfers"][0]["status"] == "UNREPORTED"
+    db_session.expire_all()
+    assert db_session.get(ObligationLedger, ledger_id).status == "RESERVED"
+    assert db_session.scalar(select(func.count()).select_from(DebtReminder)) == 1
+
+
+def test_review_completed_transfer_replay_checks_access_without_repeating_action(
+    client, db_session
+):
+    _owner, token, peer, peer_token, _, transfer = _audit_group_transfer(
+        client, db_session
+    )
+    headers = auth_headers(token, idempotency_key="completed-transfer-replay")
+    payload = {"target_user_id": peer.id, "transfer_id": transfer["id"]}
+    with patch(
+        "app.features.notifications.router.service.dispatch_fcm_background"
+    ) as push:
+        first = assert_ok_envelope(
+            client.post("/api/v1/debts/remind", headers=headers, json=payload)
+        )
+        reported = assert_ok_envelope(
+            client.post(
+                f"/api/v1/transfers/{transfer['id']}/report-paid",
+                headers=auth_headers(peer_token),
+                json={"expected_version": transfer["version"]},
+            )
+        )
+        assert_ok_envelope(
+            client.post(
+                f"/api/v1/transfers/{transfer['id']}/confirm-received",
+                headers=auth_headers(token),
+                json={"expected_version": reported["transfers"][0]["version"]},
+            )
+        )
+        replay = client.post("/api/v1/debts/remind", headers=headers, json=payload)
+        assert assert_ok_envelope(replay) == first
+        assert replay.headers["X-Idempotent-Replayed"] == "true"
+        assert_error_envelope(
+            client.post(
+                "/api/v1/debts/remind",
+                headers=auth_headers(token, idempotency_key="fresh-key"),
+                json=payload,
+            ),
+            409,
+            "INVALID_STATE_TRANSITION",
+        )
+        assert push.call_count == 1
+    assert db_session.scalar(select(func.count()).select_from(DebtReminder)) == 1

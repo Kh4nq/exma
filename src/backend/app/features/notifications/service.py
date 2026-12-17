@@ -648,6 +648,35 @@ def dispatch_fcm_post_commit(
 # ---------------------------------------------------------------------------
 
 
+def _require_reminder_members(
+    db: Session, group_id: str, sender_id: str, target_id: str
+) -> None:
+    # The batch lock serializes transfer mutations; member row locks block revocation.
+    members = set(
+        db.scalars(
+            select(GroupMember.user_id)
+            .where(
+                GroupMember.group_id == group_id,
+                GroupMember.user_id.in_((sender_id, target_id)),
+            )
+            .order_by(GroupMember.user_id)
+            .with_for_update(read=True)
+        ).all()
+    )
+    if sender_id not in members:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không còn quyền truy cập nhóm này.",
+        )
+    if target_id not in members:
+        raise AppError(
+            status_code=422,
+            code="NO_OPEN_DEBT",
+            message="Người được nhắc không thuộc nhóm này.",
+        )
+
+
 def _authorize_and_validate_remind_scope(
     db: Session,
     *,
@@ -655,6 +684,7 @@ def _authorize_and_validate_remind_scope(
     target_user_id: str,
     group_id: str | None,
     transfer_id: str | None,
+    replay: bool = False,
 ) -> int:
     """Validate target existence, scope membership, and open-debt or active-transfer relation."""
     if target_user_id == sender_id:
@@ -664,7 +694,12 @@ def _authorize_and_validate_remind_scope(
             message="Không thể tự gửi nhắc nợ cho chính mình.",
         )
 
-    target_user = db.get(User, target_user_id)
+    target_user = db.scalar(
+        select(User)
+        .where(User.id == target_user_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
     if target_user is None or not target_user.is_verified:
         raise AppError(
             status_code=404,
@@ -673,40 +708,36 @@ def _authorize_and_validate_remind_scope(
         )
 
     if group_id is not None:
-        group = db.get(Group, group_id)
+        group = db.scalar(
+            select(Group)
+            .where(Group.id == group_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
         if group is None:
             raise AppError(
                 status_code=404,
                 code="NOT_FOUND",
                 message="Không tìm thấy nhóm.",
             )
-        sender_member = db.scalar(
-            select(GroupMember.id).where(
-                GroupMember.group_id == group_id,
-                GroupMember.user_id == sender_id,
-            )
-        )
-        if sender_member is None:
-            raise AppError(
-                status_code=403,
-                code="FORBIDDEN",
-                message="Bạn không phải thành viên của nhóm này.",
-            )
-        target_member = db.scalar(
-            select(GroupMember.id).where(
-                GroupMember.group_id == group_id,
-                GroupMember.user_id == target_user_id,
-            )
-        )
-        if target_member is None:
-            raise AppError(
-                status_code=422,
-                code="NO_OPEN_DEBT",
-                message="Người được nhắc không thuộc nhóm này hoặc không có công nợ mở trong nhóm.",
-            )
+        _require_reminder_members(db, group_id, sender_id, target_user_id)
 
     if transfer_id is not None:
-        transfer = db.get(TransferItem, transfer_id)
+        batch_id = db.scalar(
+            select(TransferItem.batch_id).where(TransferItem.id == transfer_id)
+        )
+        batch = db.scalar(
+            select(SettlementBatch)
+            .where(SettlementBatch.id == batch_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+        transfer = db.scalar(
+            select(TransferItem)
+            .where(TransferItem.id == transfer_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
         if transfer is None:
             raise AppError(
                 status_code=404,
@@ -728,7 +759,6 @@ def _authorize_and_validate_remind_scope(
                 code="VALIDATION_ERROR",
                 message="Người được nhắc không khớp với lệnh chuyển tiền đã chọn.",
             )
-        batch = db.get(SettlementBatch, transfer.batch_id)
         if batch is None:
             raise AppError(
                 status_code=404,
@@ -741,6 +771,11 @@ def _authorize_and_validate_remind_scope(
                 code="VALIDATION_ERROR",
                 message="Lệnh chuyển tiền không thuộc nhóm đã chọn.",
             )
+        if group_id is None and batch.group_id is not None:
+            # A transfer ID must not bypass actual group access by omitting group_id.
+            _require_reminder_members(db, batch.group_id, sender_id, target_user_id)
+        if replay:
+            return 0
         if batch.status != "ISSUED" or transfer.status == "CONFIRMED":
             raise AppError(
                 status_code=409,
@@ -758,23 +793,78 @@ def _authorize_and_validate_remind_scope(
             )
         return transfer.amount_vnd
 
-    ob_stmt = select(ObligationLedger).where(
-        ObligationLedger.status.in_(("OPEN", "RESERVED")),
-        ObligationLedger.remaining_amount_vnd > 0,
+    if replay:
+        return 0
+
+    eligible_groups: set[str] = set()
+    if group_id is None:
+        membership: dict[str, set[str]] = {}
+        rows = db.execute(
+            select(GroupMember.group_id, GroupMember.user_id)
+            .where(GroupMember.user_id.in_((sender_id, target_user_id)))
+            .order_by(GroupMember.group_id, GroupMember.user_id)
+            .with_for_update(read=True)
+        ).all()
+        for gid, uid in rows:
+            membership.setdefault(gid, set()).add(uid)
+        eligible_groups = {gid for gid, users in membership.items() if len(users) == 2}
+
+    # Match transfer mutations' batch -> transfer -> ledger lock order.
+    pair_transfers = select(TransferItem.batch_id).where(
         or_(
-            (ObligationLedger.debtor_id == target_user_id)
-            & (ObligationLedger.creditor_id == sender_id),
-            (ObligationLedger.debtor_id == sender_id)
-            & (ObligationLedger.creditor_id == target_user_id),
-        ),
+            (TransferItem.payer_id == sender_id)
+            & (TransferItem.payee_id == target_user_id),
+            (TransferItem.payer_id == target_user_id)
+            & (TransferItem.payee_id == sender_id),
+        )
+    )
+    batches = select(SettlementBatch).where(
+        SettlementBatch.id.in_(pair_transfers),
+        SettlementBatch.status == "ISSUED",
     )
     if group_id is not None:
-        ob_stmt = ob_stmt.join(Bill, Bill.id == ObligationLedger.bill_id).where(
-            Bill.group_id == group_id
+        batches = batches.where(SettlementBatch.group_id == group_id)
+    else:
+        batches = batches.where(
+            or_(
+                SettlementBatch.group_id.is_(None),
+                SettlementBatch.group_id.in_(eligible_groups),
+            )
+        )
+    db.scalars(
+        batches.order_by(SettlementBatch.id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    ).all()
+
+    ob_stmt = (
+        select(ObligationLedger)
+        .join(Bill, Bill.id == ObligationLedger.bill_id)
+        .where(
+            Bill.status == "CONFIRMED",
+            ObligationLedger.status.in_(("OPEN", "RESERVED")),
+            ObligationLedger.remaining_amount_vnd > 0,
+            or_(
+                (ObligationLedger.debtor_id == target_user_id)
+                & (ObligationLedger.creditor_id == sender_id),
+                (ObligationLedger.debtor_id == sender_id)
+                & (ObligationLedger.creditor_id == target_user_id),
+            ),
+        )
+    )
+    if group_id is not None:
+        ob_stmt = ob_stmt.where(Bill.group_id == group_id)
+    else:
+        ob_stmt = ob_stmt.where(
+            or_(Bill.group_id.is_(None), Bill.group_id.in_(eligible_groups))
         )
 
     net_owed_to_sender = 0
-    for ob in db.scalars(ob_stmt).all():
+    for ob in db.scalars(
+        ob_stmt.order_by(ObligationLedger.id)
+        .with_for_update(of=ObligationLedger)
+        .execution_options(populate_existing=True)
+    ).all():
         if ob.creditor_id == sender_id:
             net_owed_to_sender += ob.remaining_amount_vnd
         else:
@@ -802,6 +892,13 @@ def _authorize_and_validate_remind_scope(
     )
     if group_id is not None:
         transfer_stmt = transfer_stmt.where(SettlementBatch.group_id == group_id)
+    else:
+        transfer_stmt = transfer_stmt.where(
+            or_(
+                SettlementBatch.group_id.is_(None),
+                SettlementBatch.group_id.in_(eligible_groups),
+            )
+        )
 
     has_active_transfer = db.scalar(transfer_stmt) is not None
     if net_owed_to_sender <= 0 and not has_active_transfer:
@@ -814,6 +911,19 @@ def _authorize_and_validate_remind_scope(
     return max(0, net_owed_to_sender)
 
 
+def authorize_debt_reminder_replay(
+    db: Session, *, sender_id: str, body: DebtRemindRequest
+) -> None:
+    _authorize_and_validate_remind_scope(
+        db,
+        sender_id=sender_id,
+        target_user_id=body.target_user_id,
+        group_id=body.group_id,
+        transfer_id=body.transfer_id,
+        replay=True,
+    )
+
+
 def create_debt_reminder(
     db: Session,
     *,
@@ -821,14 +931,6 @@ def create_debt_reminder(
     body: DebtRemindRequest,
 ) -> tuple[dict, list[NotificationEvent]]:
     """Enforce 24h cooldown per (sender, target) pair, persist reminder & DEBT_REMINDER notification."""
-    owed_amount_vnd = _authorize_and_validate_remind_scope(
-        db,
-        sender_id=current_user.id,
-        target_user_id=body.target_user_id,
-        group_id=body.group_id,
-        transfer_id=body.transfer_id,
-    )
-
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
         # Serialize concurrent reminder checks per (sender, target) without changing DB schema.
@@ -841,6 +943,14 @@ def create_debt_reminder(
                 "lock_target": body.target_user_id,
             },
         )
+
+    owed_amount_vnd = _authorize_and_validate_remind_scope(
+        db,
+        sender_id=current_user.id,
+        target_user_id=body.target_user_id,
+        group_id=body.group_id,
+        transfer_id=body.transfer_id,
+    )
 
     now = utc_now()
     cutoff = now - timedelta(hours=DEBT_REMIND_COOLDOWN_HOURS)

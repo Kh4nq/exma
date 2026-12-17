@@ -207,6 +207,9 @@ def join_group_by_code(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: service.authorize_join_code_replay(
+            db, code=body.code, user_id=current_user.id
+        ),
     )
     if cached is not None:
         return cached

@@ -319,6 +319,11 @@ def remind_debt(
         request=request,
         idempotency_key=idempotency_key,
         payload=payload,
+        authorize=lambda: service.authorize_debt_reminder_replay(
+            db,
+            sender_id=current_user.id,
+            body=body,
+        ),
     )
     if cached is not None:
         return cached
