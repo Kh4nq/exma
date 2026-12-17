@@ -139,7 +139,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   }) async {
     if (c.currencyCode != 'VND') {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('OCR chỉ hỗ trợ hóa đơn VND. Hãy nhập tay đơn giá ngoại tệ.')),
+        const SnackBar(
+            content: Text(
+                'OCR chỉ hỗ trợ hóa đơn VND. Hãy nhập tay đơn giá ngoại tệ.')),
       );
       return;
     }
@@ -156,23 +158,66 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         c.pendingImagePath == null &&
         c.attachedImagePath == null;
     final picker = ref.read(receiptImagePickerProvider);
-    final result = await context.push<Object?>(
-        '/bills/${widget.draftId}/ocr',
+    final result = await context.push<Object?>('/bills/${widget.draftId}/ocr',
         extra: (memoryScope: scope, allowBatch: allowBatch));
     if (result == null) return;
-    final applied = mounted && scope == c.memoryScope && switch (result) {
-      OcrApplyPayload p => c.applyOcrPayload(p, expectedScope: scope),
-      List<BillItemInput> items => c.appendOcrItems(items),
-      _ => false,
-    };
+    var allowExistingScopeChange = false;
+    var declinedScopeChange = false;
+    if (mounted &&
+        scope == c.memoryScope &&
+        result is OcrApplyPayload &&
+        c.ocrChangesExistingScope(result)) {
+      allowExistingScopeChange = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              key: const Key('ocr-existing-scope-dialog'),
+              title: const Text('Đổi phạm vi của cả nháp?'),
+              content: const Text(
+                'Phạm vi chọn trong OCR sẽ áp dụng cho cả món cũ và món vừa quét. '
+                'Người hưởng không thuộc phạm vi mới sẽ bị loại. Việc này có thể thay đổi tỷ lệ chia và phần tiền của các món đã có. '
+                'Phạm vi Cá nhân sẽ gán tất cả món cho bạn.',
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('ocr-keep-draft'),
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Giữ nguyên nháp'),
+                ),
+                FilledButton(
+                  key: const Key('ocr-change-draft-scope'),
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Đổi phạm vi và thêm món'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      declinedScopeChange = !allowExistingScopeChange;
+    }
+    final applied = mounted &&
+        !declinedScopeChange &&
+        scope == c.memoryScope &&
+        switch (result) {
+          OcrApplyPayload p => c.applyOcrPayload(p,
+              expectedScope: scope,
+              allowExistingScopeChange: allowExistingScopeChange),
+          List<BillItemInput> items => c.appendOcrItems(items),
+          _ => false,
+        };
     if (!applied) {
       if (result is OcrApplyPayload && result.imagePath != null) {
-        ReceiptImageMemoryStore.releasePickedBytes(result.imagePath!);
-        if (picker is CorrectingReceiptImagePicker) {
-          await picker.discardCopy(result.imagePath!);
+        final path = result.imagePath!.trim();
+        final retainedByDraft = !c.disposed &&
+            (path == c.pendingImagePath?.trim() ||
+                path == c.attachedImagePath?.trim());
+        if (!retainedByDraft) {
+          ReceiptImageMemoryStore.releasePickedBytes(path);
+          if (picker is CorrectingReceiptImagePicker) {
+            await picker.discardCopy(path);
+          }
         }
       }
-      if (!mounted) return;
+      if (!mounted || declinedScopeChange) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(

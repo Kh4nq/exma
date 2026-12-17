@@ -400,34 +400,46 @@ class BillEditorController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final previousScope = scope;
     final previousContext = memoryScope;
-    if (previousScope != 'PERSONAL' && value == 'PERSONAL') {
-      _stashedSharedBeneficiaries = List.of(items);
-    }
+    final nextGroup = value == 'GROUP' ? group ?? groups.firstOrNull?.id : null;
+    final prepared = _prepareScopeItems(value, nextGroup);
     scope = value;
-    if (value == 'GROUP') {
-      _preferredGroupId = group ?? _preferredGroupId;
-      groupId = group ?? groups.firstOrNull?.id;
-    } else {
-      groupId = null;
-    }
-    final allowed = allowedParticipants.map((p) => p.id).toSet();
+    groupId = nextGroup;
+    if (value == 'GROUP') _preferredGroupId = group ?? _preferredGroupId;
     if (memoryScope != previousContext) _edits.clear();
-    final splits = _stashedSharedBeneficiaries ?? items;
-    items = [
-      for (final (index, item) in items.indexed)
-        _withIds(
-          item,
-          value == 'PERSONAL'
-              ? [ownerId]
-              : splits[index].beneficiaryIds.where(allowed.contains).toList(),
-          splitSource: splits[index],
-          forceEqual: value == 'PERSONAL',
-        ),
-    ];
-    if (value != 'PERSONAL') _stashedSharedBeneficiaries = null;
+    items = prepared.items;
+    _stashedSharedBeneficiaries = prepared.shared;
     changed();
+  }
+
+  /// Prepare the ordinary scope conversion without publishing partial state.
+  ({List<BillItemInput> items, List<BillItemInput>? shared}) _prepareScopeItems(
+      String value, String? group) {
+    final shared = scope != 'PERSONAL' && value == 'PERSONAL'
+        ? List<BillItemInput>.of(items)
+        : _stashedSharedBeneficiaries;
+    final splits = shared ?? items;
+    final allowed = value == 'GROUP'
+        ? groups
+            .where((g) => g.id == group)
+            .expand((g) => g.members)
+            .map((p) => p.id)
+            .toSet()
+        : {ownerId, for (final p in participants) p.id};
+    return (
+      items: [
+        for (final (index, item) in items.indexed)
+          _withIds(
+            item,
+            value == 'PERSONAL'
+                ? [ownerId]
+                : splits[index].beneficiaryIds.where(allowed.contains).toList(),
+            splitSource: splits[index],
+            forceEqual: value == 'PERSONAL',
+          ),
+      ],
+      shared: value == 'PERSONAL' ? shared : null,
+    );
   }
 
   void assignAllItemsToAllParticipants() {
@@ -469,7 +481,7 @@ class BillEditorController extends ChangeNotifier {
     changed();
   }
 
-  Set<String> _allowedOcrBeneficiaryIds() {
+  Set<String> _allowedOcrBeneficiaryIds(String scope, String? groupId) {
     if (scope == 'PERSONAL' || session.sessionExpired) {
       return const <String>{};
     }
@@ -493,7 +505,7 @@ class BillEditorController extends ChangeNotifier {
         return const <String>{};
       }
       return {
-        for (final p in allowedParticipants)
+        for (final p in [BillParticipant(ownerId, ownerName), ...participants])
           if (p.id.trim().isNotEmpty) p.id.trim(),
       };
     }
@@ -541,37 +553,61 @@ class BillEditorController extends ChangeNotifier {
         null) {
       return false;
     }
-    final List<BillItemInput> appended;
-    if (scope == 'PERSONAL') {
-      // Only new OCR lines lose their automatic owner on return to sharing.
-      _stashedSharedBeneficiaries ??= List.of(items);
-      _stashedSharedBeneficiaries!
-          .addAll(incoming.map((i) => _withIds(i, const [], forceEqual: true)));
-      appended = incoming
-          .map((i) => _withIds(i, [ownerId], forceEqual: true))
-          .toList();
-    } else {
-      final allowed = _allowedOcrBeneficiaryIds();
-      appended = [
-        for (final i in incoming)
-          _withIds(
-            i,
-            i.beneficiaryIds.isNotEmpty &&
-                    i.beneficiaryIds.every(allowed.contains)
-                ? i.beneficiaryIds
-                : const <String>[],
-            forceEqual: true,
-          ),
-      ];
-    }
-    items = [...items, ...appended];
+    final prepared = _prepareOcrAppend(
+      incoming,
+      scope,
+      groupId,
+      items,
+      _stashedSharedBeneficiaries,
+    );
+    items = prepared.items;
+    _stashedSharedBeneficiaries = prepared.shared;
     step = 1;
     changed();
     return true;
   }
 
+  ({List<BillItemInput> items, List<BillItemInput>? shared}) _prepareOcrAppend(
+      List<BillItemInput> incoming,
+      String targetScope,
+      String? targetGroup,
+      List<BillItemInput> existing,
+      List<BillItemInput>? shared) {
+    final allowed = _allowedOcrBeneficiaryIds(targetScope, targetGroup);
+    final appended = [
+      for (final item in incoming)
+        _withIds(
+          item,
+          targetScope == 'PERSONAL'
+              ? [ownerId]
+              : item.beneficiaryIds.isNotEmpty &&
+                      item.beneficiaryIds.every(allowed.contains)
+                  ? item.beneficiaryIds
+                  : const <String>[],
+          forceEqual: true,
+        ),
+    ];
+    return (
+      items: [...existing, ...appended],
+      shared: targetScope == 'PERSONAL'
+          ? [
+              ...(shared ?? existing),
+              for (final item in incoming)
+                _withIds(item, const [], forceEqual: true),
+            ]
+          : null,
+    );
+  }
+
+  bool ocrChangesExistingScope(OcrApplyPayload payload) {
+    final target = _resolvePreferredOcrScope(payload);
+    return items.isNotEmpty &&
+        target != null &&
+        (target.scope != scope || target.groupId != groupId);
+  }
+
   bool applyOcrPayload(OcrApplyPayload payload,
-      {CorrectionScope? expectedScope}) {
+      {CorrectionScope? expectedScope, bool allowExistingScopeChange = false}) {
     if (disposed ||
         locked ||
         currencyCode != 'VND' ||
@@ -588,35 +624,53 @@ class BillEditorController extends ChangeNotifier {
     }
     final target = _resolvePreferredOcrScope(payload);
     if (target == null) return false;
-    if (target.scope != scope || target.groupId != groupId) {
-      setScope(target.scope, group: target.groupId);
-      if (scope != target.scope || groupId != target.groupId) return false;
+    final changingScope = target.scope != scope || target.groupId != groupId;
+    if (items.isNotEmpty && changingScope && !allowExistingScopeChange) {
+      return false;
     }
-    final offset = items.length;
-    if (!appendOcrItems(payload.items)) return false;
-    for (final entry in payload.edits.entries) {
-      if (entry.key >= 0 && entry.key < payload.items.length) {
-        _edits[offset + entry.key] = entry.value;
-      }
-    }
+    // Compute every item, split, correction and header before touching the draft.
+    final scoped = changingScope
+        ? _prepareScopeItems(target.scope, target.groupId)
+        : (items: items, shared: _stashedSharedBeneficiaries);
+    final prepared = _prepareOcrAppend(
+      payload.items,
+      target.scope,
+      target.groupId,
+      scoped.items,
+      scoped.shared,
+    );
+    final nextEdits = <int, LineEdit>{
+      if (!changingScope) ..._edits,
+      for (final entry in payload.edits.entries)
+        if (entry.key >= 0 && entry.key < payload.items.length)
+          items.length + entry.key: entry.value,
+    };
     final guessMerchant = payload.merchantGuess?.trim();
-    if (merchantName.trim().isEmpty &&
-        guessMerchant != null &&
-        guessMerchant.isNotEmpty) {
-      merchantName = guessMerchant;
-    }
+    final nextMerchant = merchantName.trim().isEmpty &&
+            guessMerchant != null &&
+            guessMerchant.isNotEmpty
+        ? guessMerchant
+        : merchantName;
     final guessDate = payload.purchaseDateGuess?.trim();
-    if (guessDate != null &&
+    final useDate = guessDate != null &&
         _isValidIsoDate(guessDate) &&
-        (purchaseDate.trim().isEmpty ||
-            (!purchaseDateEdited && saved == null))) {
+        (purchaseDate.trim().isEmpty || (!purchaseDateEdited && saved == null));
+    final scannedPath = payload.imagePath?.trim();
+    scope = target.scope;
+    groupId = target.groupId;
+    if (changingScope && target.scope == 'GROUP')
+      _preferredGroupId = target.groupId;
+    items = prepared.items;
+    _stashedSharedBeneficiaries = prepared.shared;
+    _edits = nextEdits;
+    merchantName = nextMerchant;
+    if (useDate) {
       purchaseDate = guessDate;
       purchaseDateEdited = true;
     }
-    final scannedPath = payload.imagePath?.trim();
-    if (scannedPath != null && scannedPath.isNotEmpty) {
+    if (scannedPath != null && scannedPath.isNotEmpty)
       pendingImagePath = scannedPath;
-    }
+    step = 1;
     changed();
     return true;
   }
