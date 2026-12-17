@@ -626,6 +626,43 @@ Xin cảm ơn quý khách
       expect(parsed.discrepancyVnd, 0);
     });
 
+    test(
+        'contact anchors do not change which standalone item names survive layout grouping',
+        () {
+      // A short OCR prefix prevents header recognition but the tax ID still
+      // contributes layout context until the final metadata filter.
+      final raw = _positionedRows([
+        [
+          ('Item', 40, 100),
+          ('SL', 400, 420),
+          ('Don gia', 520, 575),
+          ('Thanh tien', 650, 730)
+        ],
+        [('42MST:', 300, 330), ('1234567890', 800, 880)],
+        [
+          ('Coffee', 40, 100),
+          ('1', 400, 410),
+          ('25000', 520, 570),
+          ('25000', 650, 700)
+        ],
+        [
+          ('Tea', 160, 220),
+          ('1', 400, 410),
+          ('15000', 520, 570),
+          ('15000', 650, 700)
+        ],
+        [('Unpriced snack', 185, 280)],
+        [('Tong cong', 40, 120), ('40000', 650, 700)],
+      ], width: 1000);
+      final details = const LayoutReceiptParser().analyze(raw);
+      expect(details.result.items.map((item) => item.name),
+          ['Coffee', 'Tea', 'Unpriced snack']);
+      expect(details.result.items.last.unitPriceVnd, isNull);
+      expect(details.result.items.last.needsReview, isTrue);
+      expect(
+          details.notes.any((note) => note.rawLine.contains('MST:')), isTrue);
+    });
+
     test('LayoutReceiptParser filters auxiliary noise while keeping valid priced items', () {
       final raw = _positionedRows([
         [
