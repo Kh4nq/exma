@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:exma_mobile/app/bills_app.dart';
@@ -19,6 +20,7 @@ import 'package:exma_mobile/features/ocr/application/ocr_providers.dart';
 import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart';
 import 'package:exma_mobile/features/ocr/data/mock_ocr_service.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
+import 'package:exma_mobile/features/ocr/data/receipt_image_memory_store.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_scan_screen.dart';
@@ -2803,6 +2805,8 @@ Xin cảm ơn quý khách
       required AccountReadCacheStore cache,
       List<BillGroup> groups = const [g1, g2],
       List<BillParticipant> participants = const [an, binh, chi],
+      String? draftId,
+      ReceiptImagePicker? picker,
     }) async {
       t.view.physicalSize = const Size(480, 1100);
       t.view.devicePixelRatio = 1;
@@ -2825,7 +2829,8 @@ Xin cảm ơn quý khách
       addTearDown(historySource.dispose);
 
       final repo = SpyRepo();
-      final router = createBillRouter(initialLocation: '/bills/new');
+      final router = createBillRouter(initialLocation: draftId == null
+          ? '/bills/new' : '/bills/$draftId/edit');
       addTearDown(router.dispose);
 
       await t.pumpWidget(
@@ -2843,7 +2848,7 @@ Xin cảm ơn quý khách
                 bundle: FixtureBundle(),
               ),
             ),
-            receiptImagePickerProvider.overrideWithValue(FakePicker()),
+            receiptImagePickerProvider.overrideWithValue(picker ?? FakePicker()),
             ...aiBeneficiaryOverrides(historySource),
           ],
           child: const BillsApp(),
@@ -2854,7 +2859,7 @@ Xin cảm ơn quý khách
       final container =
           ProviderScope.containerOf(t.element(find.byType(BillsApp)));
       return (
-        editor: container.read(billEditorProvider('new')),
+        editor: container.read(billEditorProvider(draftId ?? 'new')),
         repo: repo,
         api: api,
       );
@@ -3139,6 +3144,337 @@ Xin cảm ơn quý khách
       expect(repo.confirms, 0);
     });
 
+    for (final imageCase in ['pending', 'attached', 'separate', 'revoked']) {
+      testWidgets('declining OCR scope preserves draft image for $imageCase',
+          (t) async {
+        final db = ExmaLocalDb(
+            factory: databaseFactoryFfiNoIsolate,
+            customPath: inMemoryDatabasePath);
+        addTearDown(db.close);
+        addTearDown(ReceiptImageMemoryStore.clearForTest);
+        final oldPath = 'old-receipt.png';
+        final newPath = ['separate', 'revoked'].contains(imageCase)
+            ? 'new-receipt.png'
+            : oldPath;
+        final picker = _TrackingOcrPicker(newPath);
+        final (:editor, :repo, :api) = await pumpEditorWithOcr(t,
+            db: db, cache: AccountReadCacheStore(db), picker: picker);
+        ReceiptImageMemoryStore.activateSession(
+            'authenticated:${BillFixtures.an}');
+        final bytes = base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFhQAAAAASUVORK5CYII=');
+        ReceiptImageMemoryStore.registerPickedBytes(oldPath, bytes);
+        editor.setScope('DIRECT');
+        editor.putItem(itemInput('Old',
+            beneficiaryIds: [BillFixtures.an, BillFixtures.binh]));
+        if (imageCase == 'attached') {
+          editor.attachedImagePath = oldPath;
+        } else {
+          editor.pendingImagePath = oldPath;
+        }
+        editor.merchantName = 'Original merchant';
+        editor.purchaseDateEdited = true;
+        editor.step = 1;
+        editor.changed();
+        editor.error = 'Original warning';
+        final before = editor.input.toJson();
+        final imageState = (
+          editor.pendingImagePath,
+          editor.attachedImagePath,
+          editor.imageError
+        );
+        final otherState =
+            (editor.step, editor.error, editor.purchaseDateEdited);
+        var notifications = 0;
+        editor.addListener(() => notifications++);
+        await t.pumpAndSettle();
+        await tap(t, find.byKey(const Key('scan-receipt')));
+        ReceiptImageMemoryStore.registerPickedBytes(newPath, bytes);
+        await tap(t, find.text('Chọn từ thư viện'));
+        await tap(t, find.byKey(const Key('ocr-scope-group')));
+        await tap(t, find.byKey(const Key('ocr-apply')));
+        expect(
+            find.textContaining(
+                'Việc này có thể thay đổi tỷ lệ chia và phần tiền của các món đã có.'),
+            findsOneWidget);
+        if (imageCase == 'revoked') {
+          editor.updateGroups([]);
+          expect(notifications, 1);
+          notifications = 0;
+          await tap(t, find.byKey(const Key('ocr-change-draft-scope')));
+        } else if (imageCase == 'separate') {
+          Navigator.of(
+                  t.element(find.byKey(const Key('ocr-existing-scope-dialog'))))
+              .pop();
+          await t.pumpAndSettle();
+        } else {
+          await tap(t, find.byKey(const Key('ocr-keep-draft')));
+        }
+        expect(editor.input.toJson(), before);
+        expect((
+          editor.pendingImagePath,
+          editor.attachedImagePath,
+          editor.imageError
+        ), imageState);
+        expect(
+            (editor.step, editor.error, editor.purchaseDateEdited), otherState);
+        expect(notifications, 0);
+        expect(ReceiptImageMemoryStore.getBytes(oldPath), orderedEquals(bytes));
+        expect(picker.discarded,
+            ['separate', 'revoked'].contains(imageCase) ? [newPath] : isEmpty);
+        if (newPath != oldPath)
+          expect(ReceiptImageMemoryStore.getBytes(newPath), isNull);
+        expect((repo.creates, repo.updates, repo.confirms), (0, 0, 0));
+        expect(api.calls, isEmpty);
+      });
+    }
+
+    for (final initialScope in ['DIRECT', 'GROUP']) {
+      testWidgets(
+          'populated $initialScope draft requires consent before OCR changes its group',
+          (t) async {
+        final db = ExmaLocalDb(
+            factory: databaseFactoryFfiNoIsolate,
+            customPath: inMemoryDatabasePath);
+        addTearDown(db.close);
+        final cache = AccountReadCacheStore(db);
+        await t.runAsync(() => cache.put(
+              userId: BillFixtures.an,
+              entityType: 'BILL',
+              entityId: 'new_group_history',
+              version: 1,
+              fetchedAt: DateTime.now().toUtc(),
+              payload: editorHistoryBill('new_group_history',
+                  groupId: g2.id,
+                  items: const [
+                    (name: 'Pizza', ids: [BillFixtures.an, BillFixtures.chi])
+                  ]).toJson(),
+            ));
+        final (:editor, :repo, :api) =
+            await pumpEditorWithOcr(t, db: db, cache: cache);
+        editor.setScope(initialScope,
+            group: initialScope == 'GROUP' ? g1.id : null);
+        final old = BillItemInput(
+          name: 'Old split',
+          unit: 'part',
+          unitPriceVnd: 50000,
+          quantity: ExactQuantity.parse('1'),
+          beneficiaryIds: const [BillFixtures.an, BillFixtures.binh],
+          splitMode: 'PERCENT',
+          beneficiaryWeights: const {
+            BillFixtures.an: 30,
+            BillFixtures.binh: 70
+          },
+        );
+        editor.putItem(old);
+        editor
+            .putItem(itemInput('Old valid', beneficiaryIds: [BillFixtures.an]));
+        final before = editor.items.map((i) => i.toJson()).toList();
+        editor.step = 1;
+        editor.changed();
+        await t.pumpAndSettle();
+        await tap(t, find.byKey(const Key('scan-receipt')));
+        await tap(t, find.text('Chọn từ thư viện'));
+        await tap(t, find.byKey(const Key('ocr-scope-group')));
+        await tap(t, find.byKey(const Key('ocr-scope-group-dropdown')));
+        await tap(t, find.text(g2.name).last);
+        await tap(t, find.byKey(const Key('ocr-apply')));
+        expect(
+            find.byKey(const Key('ocr-existing-scope-dialog')), findsOneWidget);
+        expect(editor.items.map((i) => i.toJson()).toList(), before);
+        expect(editor.scope, initialScope);
+        await tap(t, find.byKey(const Key('ocr-keep-draft')));
+        expect(editor.items.map((i) => i.toJson()).toList(), before);
+        expect(editor.scope, initialScope);
+        expect(editor.pendingImagePath, isNull);
+        expect((repo.creates, repo.updates, repo.confirms), (0, 0, 0));
+        expect(api.calls, isEmpty);
+        await tap(t, find.byKey(const Key('scan-receipt')));
+        await tap(t, find.text('Chọn từ thư viện'));
+        await tap(t, find.byKey(const Key('ocr-scope-group')));
+        await tap(t, find.byKey(const Key('ocr-scope-group-dropdown')));
+        await tap(t, find.text(g2.name).last);
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pumpAndSettle();
+        await tap(
+            t, find.byKey(const Key('ocr-line-0-beneficiary-suggestion')));
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pumpAndSettle();
+        await tap(t, find.byKey(const Key('ocr-apply')));
+        await tap(t, find.byKey(const Key('ocr-change-draft-scope')));
+        expect(editor.scope, 'GROUP');
+        expect(editor.groupId, g2.id);
+        expect(editor.items.length, 5);
+        // Compare old rows with the normal scope change after explicit consent.
+        final normal = BillEditorController(
+            SpyRepo(), authSession, [an, binh, chi], [g1, g2]);
+        addTearDown(normal.dispose);
+        normal.setScope(initialScope,
+            group: initialScope == 'GROUP' ? g1.id : null);
+        normal.putItem(old);
+        normal
+            .putItem(itemInput('Old valid', beneficiaryIds: [BillFixtures.an]));
+        normal.setScope('GROUP', group: g2.id);
+        expect(editor.items.take(2).map((i) => i.toJson()).toList(),
+            normal.items.map((i) => i.toJson()).toList());
+        expect(editor.items[0].beneficiaryIds, [BillFixtures.an]);
+        expect(editor.items[0].splitMode, 'EQUAL');
+        expect(editor.items[2].beneficiaryIds,
+            [BillFixtures.an, BillFixtures.chi]);
+        expect(editor.items.skip(3).every((i) => i.beneficiaryIds.isEmpty),
+            isTrue);
+        expect((repo.creates, repo.updates, repo.confirms), (0, 0, 0));
+      });
+    }
+
+    testWidgets('persisted draft keeps old rows when OCR uses the same scope',
+        (t) async {
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final (:editor, :repo, :api) = await pumpEditorWithOcr(
+        t,
+        db: db,
+        cache: AccountReadCacheStore(db),
+        draftId: BillFixtures.h02.id,
+        groups: const [
+          BillGroup(BillFixtures.groupId, 'Home', [an, binh, chi]),
+          g2
+        ],
+      );
+      expect(editor.saved?.id, BillFixtures.h02.id);
+      expect(editor.items.length, 3);
+      final previous = editor.items.map((i) => i.toJson()).toList();
+      editor.step = 1;
+      editor.changed();
+      await t.pumpAndSettle();
+      await tap(t, find.byKey(const Key('scan-receipt')));
+      await tap(t, find.text('Chọn từ thư viện'));
+      await tap(t, find.byKey(const Key('ocr-apply')));
+      expect(find.byKey(const Key('ocr-existing-scope-dialog')), findsNothing);
+      expect(editor.items.length, 6);
+      expect(editor.items.take(3).map((i) => i.toJson()).toList(), previous);
+      expect(
+          editor.items.skip(3).every((i) => i.beneficiaryIds.isEmpty), isTrue);
+      expect((repo.creates, repo.updates, repo.confirms), (0, 0, 0));
+      expect(api.calls, isEmpty);
+    });
+
+    testWidgets(
+        'populated shared draft restores old splits after OCR PERSONAL round trip',
+        (t) async {
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final (:editor, :repo, :api) =
+          await pumpEditorWithOcr(t, db: db, cache: AccountReadCacheStore(db));
+      editor.setScope('GROUP', group: g1.id);
+      editor.putItem(BillItemInput(
+        name: 'Existing',
+        unit: 'part',
+        unitPriceVnd: 50000,
+        quantity: ExactQuantity.parse('1'),
+        beneficiaryIds: const [BillFixtures.an, BillFixtures.binh],
+        splitMode: 'RATIO',
+        beneficiaryWeights: const {BillFixtures.an: 2, BillFixtures.binh: 3},
+      ));
+      final original = editor.items.single.toJson();
+      editor.step = 1;
+      editor.changed();
+      await t.pumpAndSettle();
+      await tap(t, find.byKey(const Key('scan-receipt')));
+      await tap(t, find.text('Chọn từ thư viện'));
+      await tap(t, find.byKey(const Key('ocr-scope-personal')));
+      await tap(t, find.byKey(const Key('ocr-apply')));
+      expect(
+          find.byKey(const Key('ocr-existing-scope-dialog')), findsOneWidget);
+      await tap(t, find.byKey(const Key('ocr-change-draft-scope')));
+      expect(editor.scope, 'PERSONAL');
+      expect(editor.items.length, 4);
+      expect(
+          editor.items.every((i) =>
+              i.beneficiaryIds.length == 1 &&
+              i.beneficiaryIds.single == BillFixtures.an),
+          isTrue);
+      editor.setScope('GROUP', group: g1.id);
+      expect(editor.items.first.toJson(), original);
+      expect(
+          editor.items.skip(1).every((i) => i.beneficiaryIds.isEmpty), isTrue);
+      expect((repo.creates, repo.updates, repo.confirms), (0, 0, 0));
+      expect(api.calls, isEmpty);
+    });
+
+    test(
+        'OCR scope change publishes one complete state and rejects overflow unchanged',
+        () {
+      final e = BillEditorController(
+          SpyRepo(), authSession, [an, binh, chi], [g1, g2]);
+      addTearDown(e.dispose);
+      e.setScope('DIRECT');
+      e.putItem(itemInput('Old',
+          beneficiaryIds: [BillFixtures.an, BillFixtures.binh]));
+      final states = <(String, int)>[];
+      final headers = <(String, String?, int, String, bool)>[];
+      e.addListener(() {
+        states.add((e.scope, e.items.length));
+        headers.add((e.merchantName, e.pendingImagePath, e.step,
+            e.purchaseDate, e.purchaseDateEdited));
+      });
+      final applied = e.applyOcrPayload(
+          OcrApplyPayload(
+            items: [
+              itemInput('New',
+                  beneficiaryIds: [BillFixtures.an, BillFixtures.chi])
+            ],
+            preferredScope: 'GROUP',
+            preferredGroupId: g2.id,
+            merchantGuess: 'New merchant',
+            imagePath: 'new-picture',
+            purchaseDateGuess: '2026-12-01',
+          ),
+          allowExistingScopeChange: true);
+      expect(applied, isTrue);
+      expect(states, [('GROUP', 2)]);
+      expect(headers, [('New merchant', 'new-picture', 1, '2026-12-01', true)]);
+      expect(e.items.first.beneficiaryIds, [BillFixtures.an]);
+      expect(e.items.last.beneficiaryIds, [BillFixtures.an, BillFixtures.chi]);
+      states.clear();
+      headers.clear();
+      final previousItems = e.items.map((i) => i.toJson()).toList();
+      final previousContext = e.memoryScope;
+      expect(
+          e.applyOcrPayload(
+              OcrApplyPayload(
+                items: [itemInput('Overflow', price: 9223372036854775807)],
+                preferredScope: 'PERSONAL',
+                merchantGuess: 'Must not apply',
+                imagePath: 'must-not-attach',
+                purchaseDateGuess: '2026-12-01',
+              ),
+              allowExistingScopeChange: true),
+          isFalse);
+      expect(e.memoryScope, previousContext);
+      expect(e.items.map((i) => i.toJson()).toList(), previousItems);
+      expect(e.merchantName, 'New merchant');
+      expect(e.pendingImagePath, 'new-picture');
+      expect(e.purchaseDate, '2026-12-01');
+      expect(states, isEmpty);
+      expect(headers, isEmpty);
+      // The default controller API also rejects an unconfirmed destructive change.
+      expect(
+          e.applyOcrPayload(OcrApplyPayload(
+            items: [itemInput('Unconfirmed')],
+            preferredScope: 'PERSONAL',
+          )),
+          isFalse);
+      expect(e.items.map((i) => i.toJson()).toList(), previousItems);
+      expect(states, isEmpty);
+    });
+
     test(
         'BillEditorController.applyOcrPayload rejects invalid/unauthorized scopes atomically without mutating draft',
         () {
@@ -3335,6 +3671,18 @@ Xin cảm ơn quý khách
       );
     });
   });
+}
+
+class _TrackingOcrPicker extends CorrectingReceiptImagePicker {
+  _TrackingOcrPicker(this.path) : super(sourcePicker: FakePicker());
+  final String path;
+  final discarded = <String>[];
+  @override
+  Future<String?> pickImage(ImageSource source) async => path;
+  @override
+  Future<void> discardCopy(String path) async {
+    discarded.add(path);
+  }
 }
 
 class _ControlledHistory extends BillRepositoryBeneficiaryHistorySource {
