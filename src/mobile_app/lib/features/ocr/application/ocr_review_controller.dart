@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import '../../bills/domain/bill_repository.dart';
 import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
@@ -11,6 +11,9 @@ typedef RemovedOcrLine = ({
   ParsedReceiptItem item,
   ParsedReceiptItem original,
   bool currencyVerified,
+  List<String> beneficiaryIds,
+  String? scope,
+  String? groupId,
 });
 
 /// Validated OCR output including line items, header guesses, local image path,
@@ -59,6 +62,7 @@ class OcrReviewController extends ChangeNotifier {
   final List<ParsedReceiptItem> _originals;
   final bool ambiguousCurrency;
   final List<bool> _currencyVerified;
+  final List<List<String>> _beneficiaryIds;
   List<ParsedReceiptItem> _items;
   String? _preferredScope;
   String? _preferredGroupId;
@@ -74,6 +78,11 @@ class OcrReviewController extends ChangeNotifier {
         _items = List.of(source.items),
         _currencyVerified =
             List<bool>.filled(source.items.length, false, growable: true),
+        _beneficiaryIds = List<List<String>>.generate(
+          source.items.length,
+          (_) => const <String>[],
+          growable: true,
+        ),
         _preferredScope = _normalizeScope(initialScope),
         _preferredGroupId = _normalizeScope(initialScope) == 'GROUP'
             ? _normalizeGroupId(initialGroupId)
@@ -83,6 +92,11 @@ class OcrReviewController extends ChangeNotifier {
   List<ParsedReceiptItem> get items => List.unmodifiable(_items);
   String? get preferredScope => _preferredScope;
   String? get preferredGroupId => _preferredGroupId;
+
+  List<String> beneficiaryIdsFor(int index) {
+    if (index < 0 || index >= _beneficiaryIds.length) return const <String>[];
+    return List<String>.unmodifiable(_beneficiaryIds[index]);
+  }
 
   @override
   void dispose() {
@@ -101,6 +115,49 @@ class OcrReviewController extends ChangeNotifier {
     }
     _preferredScope = normalized;
     _preferredGroupId = normalizedGroup;
+    for (var i = 0; i < _beneficiaryIds.length; i++) {
+      _beneficiaryIds[i] = const <String>[];
+    }
+    notifyListeners();
+  }
+
+  /// Applies user-confirmed beneficiary IDs ONLY on explicit user tap.
+  /// Monetary fields, review flags, and currency verification remain untouched.
+  void applyBeneficiarySuggestion(
+    int index,
+    List<String> beneficiaryIds, {
+    required Set<String> allowedParticipantIds,
+  }) {
+    if (_disposed ||
+        index < 0 ||
+        index >= _beneficiaryIds.length ||
+        _preferredScope == null ||
+        _preferredScope == 'PERSONAL') {
+      return;
+    }
+    final sanitized = <String>[];
+    final seen = <String>{};
+    for (final rawId in beneficiaryIds) {
+      final trimmed = rawId.trim();
+      if (trimmed.isEmpty || !allowedParticipantIds.contains(trimmed)) {
+        // Reject partial subsets so split shares never silently shift.
+        return;
+      }
+      if (seen.add(trimmed)) {
+        sanitized.add(trimmed);
+      }
+    }
+    if (sanitized.isEmpty) return;
+    final next = List<String>.unmodifiable(sanitized);
+    if (listEquals(_beneficiaryIds[index], next)) return;
+    _beneficiaryIds[index] = next;
+    notifyListeners();
+  }
+
+  void clearBeneficiaries(int index) {
+    if (_disposed || index < 0 || index >= _beneficiaryIds.length) return;
+    if (_beneficiaryIds[index].isEmpty) return;
+    _beneficiaryIds[index] = const <String>[];
     notifyListeners();
   }
 
@@ -131,11 +188,24 @@ class OcrReviewController extends ChangeNotifier {
 
   bool get canQuickTotal => !ambiguousCurrency && quickTotalVnd != null;
 
-  BillItemInput? validatedItem(ParsedReceiptItem i) {
+  BillItemInput? validatedItem(
+    ParsedReceiptItem i, {
+    Set<String>? allowedParticipantIds,
+  }) =>
+      _validatedItemAt(
+        _items.indexOf(i),
+        i,
+        allowedParticipantIds: allowedParticipantIds,
+      );
+
+  BillItemInput? _validatedItemAt(
+    int idx,
+    ParsedReceiptItem i, {
+    Set<String>? allowedParticipantIds,
+  }) {
     try {
       // Require a manual edit or removal of suspect original lines. Edited
       // items retain rawLine for provenance but are new objects.
-      final idx = _items.indexOf(i);
       final unverifiedAmbiguous = ambiguousCurrency &&
           receiptCurrency(i.rawLine) != ReceiptCurrency.unmarked &&
           (idx >= 0 ? !_currencyVerified[idx] : _originals.contains(i));
@@ -148,12 +218,25 @@ class OcrReviewController extends ChangeNotifier {
           totalFor(i) != i.lineTotalVnd) {
         return null;
       }
+      var beneficiaryIds = const <String>[];
+      if (idx >= 0 &&
+          idx < _beneficiaryIds.length &&
+          _preferredScope != null &&
+          _preferredScope != 'PERSONAL' &&
+          _beneficiaryIds[idx].isNotEmpty) {
+        final chosen = _beneficiaryIds[idx];
+        if (allowedParticipantIds == null ||
+            chosen.every(allowedParticipantIds.contains)) {
+          beneficiaryIds = chosen;
+        }
+      }
       return BillItemInput(
           name: i.name!,
           unit: i.unit,
           unitPriceVnd: i.unitPriceVnd!,
           quantity: ExactQuantity.parse(i.quantity!),
-          categoryCode: ItemCategory.fromJson(i.suggestedCategoryCode));
+          categoryCode: ItemCategory.fromJson(i.suggestedCategoryCode),
+          beneficiaryIds: beneficiaryIds);
     } catch (_) {
       return null;
     }
@@ -162,14 +245,24 @@ class OcrReviewController extends ChangeNotifier {
   bool get canApply =>
       _items.isNotEmpty &&
       checkedTotal != null &&
-      _items.every((i) => validatedItem(i) != null);
-  List<BillItemInput> toDraftItems() {
+      Iterable.generate(_items.length)
+          .every((idx) => _validatedItemAt(idx, _items[idx]) != null);
+
+  List<BillItemInput> toDraftItems({Set<String>? allowedParticipantIds}) {
     if (!canApply) throw StateError('Cần kiểm tra các dòng OCR');
-    return _items.map((i) => validatedItem(i)!).toList();
+    return [
+      for (var idx = 0; idx < _items.length; idx++)
+        _validatedItemAt(
+          idx,
+          _items[idx],
+          allowedParticipantIds: allowedParticipantIds,
+        )!,
+    ];
   }
 
-  OcrApplyPayload toApplyPayload() => OcrApplyPayload(
-        items: toDraftItems(),
+  OcrApplyPayload toApplyPayload({Set<String>? allowedParticipantIds}) =>
+      OcrApplyPayload(
+        items: toDraftItems(allowedParticipantIds: allowedParticipantIds),
         edits: {
           for (var i = 0; i < _items.length; i++)
             i: (
@@ -209,6 +302,11 @@ class OcrReviewController extends ChangeNotifier {
     if (_disposed) return;
     final old = _items[index];
     _currencyVerified[index] = true;
+    if (_preferredScope != null &&
+        _preferredScope != 'PERSONAL' &&
+        input.beneficiaryIds.isNotEmpty) {
+      _beneficiaryIds[index] = List<String>.unmodifiable(input.beneficiaryIds);
+    }
     _items = List.of(_items)
       ..[index] = ParsedReceiptItem(
           name: input.name.trim(),
@@ -275,6 +373,7 @@ class OcrReviewController extends ChangeNotifier {
   RemovedOcrLine remove(int index) {
     final original = _originals.removeAt(index);
     final verified = _currencyVerified.removeAt(index);
+    final beneficiaries = _beneficiaryIds.removeAt(index);
     final nextItems = List.of(_items);
     final item = nextItems.removeAt(index);
     _items = nextItems;
@@ -284,6 +383,9 @@ class OcrReviewController extends ChangeNotifier {
       item: item,
       original: original,
       currencyVerified: verified,
+      beneficiaryIds: beneficiaries,
+      scope: _preferredScope,
+      groupId: _preferredGroupId,
     );
   }
 
@@ -292,6 +394,14 @@ class OcrReviewController extends ChangeNotifier {
     final insertAt = removed.index.clamp(0, _items.length);
     _originals.insert(insertAt, removed.original);
     _currencyVerified.insert(insertAt, removed.currencyVerified);
+    final sameScope = _preferredScope != null &&
+        _preferredScope != 'PERSONAL' &&
+        removed.scope == _preferredScope &&
+        removed.groupId == _preferredGroupId;
+    _beneficiaryIds.insert(
+      insertAt,
+      sameScope ? removed.beneficiaryIds : const <String>[],
+    );
     _items = List.of(_items)..insert(insertAt, removed.item);
     notifyListeners();
   }

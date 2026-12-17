@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
@@ -6,8 +7,10 @@ import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../../smart_ai/corrections/correction_hints.dart';
 import '../../smart_ai/corrections/correction_memory.dart';
+import '../../smart_ai/domain/suggestions.dart';
 import '../application/ocr_review_controller.dart';
 import '../domain/ocr_contracts.dart';
+import 'ocr_beneficiary_suggestions.dart';
 import 'ocr_edit_line_screen.dart';
 import 'receipt_image_screen.dart';
 
@@ -29,6 +32,9 @@ class OcrReviewScreen extends StatelessWidget {
   final VoidCallback? onSaveDraft;
   final bool allowScopeSelection;
   final List<BillGroup> availableGroups;
+  final List<BillParticipant> availableParticipants;
+  final String? beneficiaryScopeNamespace;
+  final BeneficiarySuggester? beneficiarySuggester;
   final CorrectionScope? Function(String? scope, String? groupId)?
       resolveMemoryScope;
   final ValueChanged<OcrApplyPayload>? onQuickTotal;
@@ -43,6 +49,9 @@ class OcrReviewScreen extends StatelessWidget {
     this.onSaveDraft,
     this.allowScopeSelection = false,
     this.availableGroups = const [],
+    this.availableParticipants = const [],
+    this.beneficiaryScopeNamespace,
+    this.beneficiarySuggester,
     this.resolveMemoryScope,
     this.onQuickTotal,
   });
@@ -128,14 +137,20 @@ class OcrReviewScreen extends StatelessWidget {
                 materialTapTargetSize: MaterialTapTargetSize.padded,
                 label: const Text('Cá nhân'),
                 selected: currentScope == 'PERSONAL',
-                onSelected: (_) => c.setPreferredScope('PERSONAL'),
+                onSelected: (_) {
+                  _hideSnackBar(context);
+                  c.setPreferredScope('PERSONAL');
+                },
               ),
               ChoiceChip(
                 key: const Key('ocr-scope-direct'),
                 materialTapTargetSize: MaterialTapTargetSize.padded,
                 label: const Text('Trực tiếp'),
                 selected: currentScope == 'DIRECT',
-                onSelected: (_) => c.setPreferredScope('DIRECT'),
+                onSelected: (_) {
+                  _hideSnackBar(context);
+                  c.setPreferredScope('DIRECT');
+                },
               ),
               if (hasGroups)
                 ChoiceChip(
@@ -143,10 +158,13 @@ class OcrReviewScreen extends StatelessWidget {
                   materialTapTargetSize: MaterialTapTargetSize.padded,
                   label: const Text('Nhóm'),
                   selected: groupSelected,
-                  onSelected: (_) => c.setPreferredScope('GROUP',
-                      groupId: groupSelected
-                          ? c.preferredGroupId
-                          : availableGroups.first.id),
+                  onSelected: (_) {
+                    _hideSnackBar(context);
+                    c.setPreferredScope('GROUP',
+                        groupId: groupSelected
+                            ? c.preferredGroupId
+                            : availableGroups.first.id);
+                  },
                 ),
             ],
           ),
@@ -165,6 +183,7 @@ class OcrReviewScreen extends StatelessWidget {
               ],
               onChanged: (groupId) {
                 if (groupId != null) {
+                  _hideSnackBar(context);
                   c.setPreferredScope('GROUP', groupId: groupId);
                 }
               },
@@ -183,14 +202,34 @@ class OcrReviewScreen extends StatelessWidget {
           final discrepancy = c.discrepancyVnd;
           final hasImagePath =
               c.imagePath != null && c.imagePath!.trim().isNotEmpty;
+          final selectedGroup = c.preferredScope == 'GROUP'
+              ? availableGroups
+                  .where((g) => g.id == c.preferredGroupId)
+                  .firstOrNull
+              : null;
           final scopeValid = !allowScopeSelection ||
               c.preferredScope != 'GROUP' ||
-              _hasGroup(c.preferredGroupId);
+              selectedGroup != null;
           final activeMemoryScope = !scopeValid
               ? null
               : resolveMemoryScope == null
                   ? memoryScope
                   : resolveMemoryScope!(c.preferredScope, c.preferredGroupId);
+          final effectiveNamespace =
+              beneficiaryScopeNamespace ?? activeMemoryScope?.namespace;
+          final scopedParticipants = (!scopeValid ||
+                  onSaveDraft != null ||
+                  c.preferredScope == null ||
+                  c.preferredScope == 'PERSONAL')
+              ? const <BillParticipant>[]
+              : c.preferredScope == 'GROUP'
+                  ? (selectedGroup?.members ?? const <BillParticipant>[])
+                  : availableParticipants;
+          final batchEnabled = scopeValid &&
+              onSaveDraft == null &&
+              (c.preferredScope == 'DIRECT' || c.preferredScope == 'GROUP') &&
+              (effectiveNamespace ?? '').trim().isNotEmpty &&
+              scopedParticipants.isNotEmpty;
           final showQuickTotal = scopeValid &&
               onQuickTotal != null &&
               onSaveDraft == null &&
@@ -198,256 +237,377 @@ class OcrReviewScreen extends StatelessWidget {
 
           final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
               Navigator.of(context).canPop();
-          final applyButton = FilledButton(
-            key: const Key('ocr-apply'),
-            onPressed: onSaveDraft != null
-                ? (c.canApply
-                    ? () {
-                        _hideSnackBar(context);
-                        onSaveDraft!();
-                      }
-                    : null)
-                : scopeValid && c.canApply && canPopRoute
-                    ? () {
-                        _hideSnackBar(context);
-                        final payload = c.toApplyPayload();
-                        onApply?.call();
-                        if (GoRouter.maybeOf(context) != null) {
-                          context.pop<OcrApplyPayload>(payload);
-                        } else {
-                          Navigator.of(context).pop<OcrApplyPayload>(payload);
-                        }
-                      }
-                    : null,
-            child: Text(onSaveDraft == null
-                ? 'Xác nhận tiền VND và đưa vào nháp'
-                : 'Xác nhận VND và lưu nháp cá nhân'),
-          );
 
-          return BillPage(
-            title: 'Kiểm tra hóa đơn',
-            actions: [
-              TextButton(
-                  onPressed: () {
-                    _hideSnackBar(context);
-                    onCancel();
-                  },
-                  child: Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
+          return OcrBeneficiaryBatchScope(
+            enabled: batchEnabled,
+            scopeNamespace: effectiveNamespace,
+            scope: c.preferredScope,
+            groupId: c.preferredScope == 'GROUP' ? selectedGroup?.id : null,
+            allowedParticipants: scopedParticipants,
+            itemNames: [
+              for (final item in c.items) (item.name ?? '').trim(),
             ],
-            children: [
-              Text(
-                c.source.merchantGuess ?? 'Hóa đơn vừa quét',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              if (c.source.purchaseDateGuess != null)
-                Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
-              if (c.ambiguousCurrency)
-                const ExmaCalloutCard(
-                  child: Text(
-                    'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
+            categoryCodes: [
+              for (final item in c.items) item.suggestedCategoryCode,
+            ],
+            suggesterOverride: beneficiarySuggester,
+            builder: (context, beneficiarySuggestions, activeAllowedIds) {
+              final nameById = <String, String>{
+                for (final p in scopedParticipants)
+                  if (p.id.trim().isNotEmpty) p.id.trim(): p.name.trim(),
+              };
+              final allowedForPayload = (c.preferredScope == 'PERSONAL' ||
+                      c.preferredScope == null)
+                  ? null
+                  : activeAllowedIds;
+
+              final applyButton = FilledButton(
+                key: const Key('ocr-apply'),
+                onPressed: onSaveDraft != null
+                    ? (c.canApply
+                        ? () {
+                            _hideSnackBar(context);
+                            onSaveDraft!();
+                          }
+                        : null)
+                    : scopeValid && c.canApply && canPopRoute
+                        ? () {
+                            _hideSnackBar(context);
+                            final payload = c.toApplyPayload(
+                              allowedParticipantIds: allowedForPayload,
+                            );
+                            onApply?.call();
+                            if (GoRouter.maybeOf(context) != null) {
+                              context.pop<OcrApplyPayload>(payload);
+                            } else {
+                              Navigator.of(context)
+                                  .pop<OcrApplyPayload>(payload);
+                            }
+                          }
+                        : null,
+                child: Text(onSaveDraft == null
+                    ? 'Xác nhận tiền VND và đưa vào nháp'
+                    : 'Xác nhận VND và lưu nháp cá nhân'),
+              );
+
+              return BillPage(
+                title: 'Kiểm tra hóa đơn',
+                actions: [
+                  TextButton(
+                      onPressed: () {
+                        _hideSnackBar(context);
+                        onCancel();
+                      },
+                      child: Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
+                ],
+                children: [
+                  Text(
+                    c.source.merchantGuess ?? 'Hóa đơn vừa quét',
+                    style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                ),
-              const Text(
-                'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
-              ),
-              if (allowScopeSelection && onSaveDraft == null) ...[
-                const SizedBox(height: 10),
-                _buildScopeSelector(context, c),
-              ],
-              if (onRetake != null || hasImagePath) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (hasImagePath)
-                      OutlinedButton.icon(
-                        key: const Key('ocr-view-original'),
-                        onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                ReceiptImageScreen(path: c.imagePath!),
-                          ),
-                        ),
-                        icon: const Icon(Icons.image_outlined, size: 18),
-                        label: const Text('Xem ảnh hóa đơn gốc'),
+                  if (c.source.purchaseDateGuess != null)
+                    Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
+                  if (c.ambiguousCurrency)
+                    const ExmaCalloutCard(
+                      child: Text(
+                        'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
                       ),
-                    if (onRetake != null)
-                      OutlinedButton.icon(
-                        key: const Key('ocr-retake'),
-                        onPressed: () {
-                          _hideSnackBar(context);
-                          onRetake!();
-                        },
-                        icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                        label: const Text('Thử chụp lại hoặc chọn ảnh khác'),
-                      ),
+                    ),
+                  const Text(
+                    'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
+                  ),
+                  if (allowScopeSelection && onSaveDraft == null) ...[
+                    const SizedBox(height: 10),
+                    _buildScopeSelector(context, c),
                   ],
-                ),
-              ],
-              if (discrepancy != null && discrepancy != 0)
-                ExmaCalloutCard(
-                  accentBar: true,
-                  child: Text(
-                    'Lệch ${formatVnd(discrepancy.abs())} — Tổng in ${formatVnd(c.source.printedTotalVnd!)} · Dòng đọc được ${formatVnd(c.computedTotalVnd)}',
-                    key: const Key('ocr-discrepancy'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: ExmaColors.pastelInk,
+                  if (onRetake != null || hasImagePath) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (hasImagePath)
+                          OutlinedButton.icon(
+                            key: const Key('ocr-view-original'),
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    ReceiptImageScreen(path: c.imagePath!),
+                              ),
+                            ),
+                            icon: const Icon(Icons.image_outlined, size: 18),
+                            label: const Text('Xem ảnh hóa đơn gốc'),
+                          ),
+                        if (onRetake != null)
+                          OutlinedButton.icon(
+                            key: const Key('ocr-retake'),
+                            onPressed: () {
+                              _hideSnackBar(context);
+                              onRetake!();
+                            },
+                            icon: const Icon(Icons.camera_alt_outlined,
+                                size: 18),
+                            label: const Text('Thử chụp lại hoặc chọn ảnh khác'),
+                          ),
+                      ],
                     ),
-                  ),
-                ),
-              if (discrepancy == 0)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    'Tổng dòng đã khớp tổng in',
-                    style: TextStyle(
-                      color: ExmaColors.olive,
-                      fontWeight: FontWeight.w700,
+                  ],
+                  if (discrepancy != null && discrepancy != 0)
+                    ExmaCalloutCard(
+                      accentBar: true,
+                      child: Text(
+                        'Lệch ${formatVnd(discrepancy.abs())} — Tổng in ${formatVnd(c.source.printedTotalVnd!)} · Dòng đọc được ${formatVnd(c.computedTotalVnd)}',
+                        key: const Key('ocr-discrepancy'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: ExmaColors.pastelInk,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              for (var n = 0; n < c.items.length; n++)
-                Card(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => _editLine(context, n, activeMemoryScope),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
+                  if (discrepancy == 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        'Tổng dòng đã khớp tổng in',
+                        style: TextStyle(
+                          color: ExmaColors.olive,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  for (var n = 0; n < c.items.length; n++)
+                    Builder(
+                      builder: (context) {
+                        final rawSelected = c.beneficiaryIdsFor(n);
+                        final selectedIds = activeAllowedIds.isNotEmpty &&
+                                rawSelected.isNotEmpty &&
+                                rawSelected.every(activeAllowedIds.contains)
+                            ? rawSelected
+                            : const <String>[];
+                        final suggestion = beneficiarySuggestions[n];
+                        final showSuggestion = suggestion != null &&
+                            activeAllowedIds.isNotEmpty &&
+                            suggestion.beneficiaryIds.isNotEmpty &&
+                            suggestion.beneficiaryIds
+                                .every(activeAllowedIds.contains) &&
+                            !setEquals(
+                              selectedIds.toSet(),
+                              suggestion.beneficiaryIds.toSet(),
+                            );
+                        return Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () =>
+                                _editLine(context, n, activeMemoryScope),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const ExmaBadgeIcon(
+                                        Icons.receipt_long_outlined,
+                                        size: 38,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          c.items[n].name ?? 'Thiếu tên món',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Sửa dòng OCR ${n + 1}',
+                                        onPressed: () => _editLine(
+                                            context, n, activeMemoryScope),
+                                        icon: const Icon(Icons.edit_outlined),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Xóa dòng OCR ${n + 1}',
+                                        onPressed: () => _deleteLine(context, n),
+                                        icon: const Icon(Icons.delete_outline),
+                                      ),
+                                    ],
+                                  ),
+                                  if (c.items[n].needsReview ||
+                                      c.validatedItem(c.items[n]) == null) ...[
+                                    const SizedBox(height: 6),
+                                    const Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: ExmaPillBadge(
+                                        'Cần kiểm tra',
+                                        backgroundColor: ExmaColors.dangerBg,
+                                        textColor: ExmaColors.dangerInk,
+                                      ),
+                                    ),
+                                    if (c.items[n].reviewReasons.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          'Lý do: ${c.items[n].reviewReasons.map(_reviewReasonLabel).join(', ')}',
+                                          style: const TextStyle(
+                                            color: ExmaColors.dangerInk,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                    if (c.items[n].rawLine.trim().isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 2,
+                                          bottom: 4,
+                                        ),
+                                        child: Text(
+                                          'Dòng gốc: ${c.items[n].rawLine.trim()}',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ),
+                                  ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Số lượng: ${c.items[n].quantity ?? '—'} ${c.items[n].unit} · Đơn giá: ${c.items[n].unitPriceVnd == null ? '—' : formatVnd(c.items[n].unitPriceVnd!)}',
+                                  ),
+                                  Text(
+                                    'Phân loại đề xuất: ${categoryLabel(ItemCategory.fromJson(c.items[n].suggestedCategoryCode))}',
+                                  ),
+                                  if (activeMemoryScope != null &&
+                                      (c.items[n].name ?? '')
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    CorrectionHints(
+                                      keyPrefix: 'ocr-line-$n',
+                                      scope: activeMemoryScope,
+                                      name: c.items[n].name!,
+                                      category: ItemCategory.fromJson(
+                                        c.items[n].suggestedCategoryCode,
+                                      ),
+                                      onName: (suggested) =>
+                                          c.applyMemoryName(n, suggested),
+                                      onCategory: (suggested) =>
+                                          c.applyMemoryCategory(n, suggested),
+                                    ),
+                                  ],
+                                  if (selectedIds.isNotEmpty ||
+                                      showSuggestion) ...[
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      children: [
+                                        if (selectedIds.isNotEmpty)
+                                          InputChip(
+                                            key: Key(
+                                                'ocr-line-$n-selected-beneficiaries'),
+                                            avatar: const Icon(
+                                              Icons.check_circle_outline,
+                                              size: 16,
+                                            ),
+                                            materialTapTargetSize:
+                                                MaterialTapTargetSize.padded,
+                                            label: ConstrainedBox(
+                                              constraints:
+                                                  const BoxConstraints(
+                                                      maxWidth: 240),
+                                              child: Text(
+                                                'Người hưởng: ${formatBeneficiaryNames(selectedIds, nameById)}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            deleteButtonTooltipMessage:
+                                                'Bỏ chọn người hưởng',
+                                            onDeleted: () =>
+                                                c.clearBeneficiaries(n),
+                                          ),
+                                        if (showSuggestion)
+                                          ActionChip(
+                                            key: Key(
+                                                'ocr-line-$n-beneficiary-suggestion'),
+                                            avatar: const Icon(
+                                              Icons.group_outlined,
+                                              size: 16,
+                                            ),
+                                            materialTapTargetSize:
+                                                MaterialTapTargetSize.padded,
+                                            tooltip: suggestion.reasonText,
+                                            label: ConstrainedBox(
+                                              constraints:
+                                                  const BoxConstraints(
+                                                      maxWidth: 240),
+                                              child: Text(
+                                                'Gợi ý: ${formatBeneficiaryNames(suggestion.beneficiaryIds, nameById)}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            onPressed: () =>
+                                                c.applyBeneficiarySuggestion(
+                                              n,
+                                              suggestion.beneficiaryIds,
+                                              allowedParticipantIds:
+                                                  activeAllowedIds,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                  if (c.totalFor(c.items[n]) != null)
+                                    amountRow(
+                                        'Thành tiền', c.totalFor(c.items[n])!),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  if (c.checkedTotal == null)
+                    const Text(
+                        'Tổng vượt giới hạn. Hãy kiểm tra lại số lượng và đơn giá.')
+                  else
+                    ExmaCalloutCard(
+                      child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
+                    ),
+                  if (c.items.isEmpty)
+                    const Text(
+                      'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.',
+                    ),
+                  if (!c.canApply)
+                    const Text(
+                      'Sửa hoặc xóa các dòng Cần kiểm tra trước khi áp dụng.',
+                    ),
+                ],
+                bottom: showQuickTotal
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              const ExmaBadgeIcon(
-                                Icons.receipt_long_outlined,
-                                size: 38,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  c.items[n].name ?? 'Thiếu tên món',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Sửa dòng OCR ${n + 1}',
-                                onPressed: () =>
-                                    _editLine(context, n, activeMemoryScope),
-                                icon: const Icon(Icons.edit_outlined),
-                              ),
-                              IconButton(
-                                tooltip: 'Xóa dòng OCR ${n + 1}',
-                                onPressed: () => _deleteLine(context, n),
-                                icon: const Icon(Icons.delete_outline),
-                              ),
-                            ],
-                          ),
-                          if (c.items[n].needsReview ||
-                              c.validatedItem(c.items[n]) == null) ...[
-                            const SizedBox(height: 6),
-                            const Align(
-                              alignment: Alignment.centerLeft,
-                              child: ExmaPillBadge(
-                                'Cần kiểm tra',
-                                backgroundColor: ExmaColors.dangerBg,
-                                textColor: ExmaColors.dangerInk,
-                              ),
+                          OutlinedButton.icon(
+                            key: const Key('ocr-quick-total'),
+                            onPressed: () {
+                              _hideSnackBar(context);
+                              final payload = c.toQuickTotalPayload();
+                              onApply?.call();
+                              onQuickTotal!(payload);
+                            },
+                            icon: const Icon(Icons.bolt_outlined, size: 18),
+                            label: Text(
+                              'Dùng tổng hóa đơn để chia nhanh (${formatVnd(c.quickTotalVnd!)})',
                             ),
-                            if (c.items[n].reviewReasons.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'Lý do: ${c.items[n].reviewReasons.map(_reviewReasonLabel).join(', ')}',
-                                  style: const TextStyle(
-                                    color: ExmaColors.dangerInk,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            if (c.items[n].rawLine.trim().isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 2,
-                                  bottom: 4,
-                                ),
-                                child: Text(
-                                  'Dòng gốc: ${c.items[n].rawLine.trim()}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ),
-                          ],
-                          const SizedBox(height: 4),
-                          Text(
-                            'Số lượng: ${c.items[n].quantity ?? '—'} ${c.items[n].unit} · Đơn giá: ${c.items[n].unitPriceVnd == null ? '—' : formatVnd(c.items[n].unitPriceVnd!)}',
                           ),
-                          Text(
-                            'Phân loại đề xuất: ${categoryLabel(ItemCategory.fromJson(c.items[n].suggestedCategoryCode))}',
-                          ),
-                          if (activeMemoryScope != null &&
-                              (c.items[n].name ?? '').trim().isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            CorrectionHints(
-                              keyPrefix: 'ocr-line-$n',
-                              scope: activeMemoryScope,
-                              name: c.items[n].name!,
-                              category: ItemCategory.fromJson(
-                                c.items[n].suggestedCategoryCode,
-                              ),
-                              onName: (suggested) =>
-                                  c.applyMemoryName(n, suggested),
-                              onCategory: (suggested) =>
-                                  c.applyMemoryCategory(n, suggested),
-                            ),
-                          ],
-                          if (c.totalFor(c.items[n]) != null)
-                            amountRow('Thành tiền', c.totalFor(c.items[n])!),
+                          const SizedBox(height: 8),
+                          applyButton,
                         ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (c.checkedTotal == null)
-                const Text(
-                    'Tổng vượt giới hạn. Hãy kiểm tra lại số lượng và đơn giá.')
-              else
-                ExmaCalloutCard(
-                  child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
-                ),
-              if (c.items.isEmpty)
-                const Text(
-                  'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.',
-                ),
-              if (!c.canApply)
-                const Text(
-                  'Sửa hoặc xóa các dòng Cần kiểm tra trước khi áp dụng.',
-                ),
-            ],
-            bottom: showQuickTotal
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const Key('ocr-quick-total'),
-                        onPressed: () {
-                          _hideSnackBar(context);
-                          final payload = c.toQuickTotalPayload();
-                          onApply?.call();
-                          onQuickTotal!(payload);
-                        },
-                        icon: const Icon(Icons.bolt_outlined, size: 18),
-                        label: Text(
-                          'Dùng tổng hóa đơn để chia nhanh (${formatVnd(c.quickTotalVnd!)})',
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      applyButton,
-                    ],
-                  )
-                : applyButton,
+                      )
+                    : applyButton,
+              );
+            },
           );
         },
       );

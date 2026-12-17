@@ -61,6 +61,20 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     return (scope: 'PERSONAL', groupId: null);
   }
 
+  List<BillParticipant> _directParticipantsForSession(
+    SessionState session,
+    List<BillParticipant> raw,
+  ) {
+    final selfId =
+        session.userId ?? (session.isGuest ? 'guest_0001' : null);
+    if (selfId == null || selfId.trim().isEmpty) return raw;
+    if (raw.any((p) => p.id == selfId)) return raw;
+    final selfName = (session.displayName ?? '').trim().isNotEmpty
+        ? session.displayName!.trim()
+        : 'Bạn';
+    return [BillParticipant(selfId, selfName), ...raw];
+  }
+
   List<String>? _batchPaths;
 
   bool get _canBatch =>
@@ -350,6 +364,10 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     }
     if (review != null) {
       final session = ref.watch(billSessionProvider);
+      final activeSession = !session.sessionExpired &&
+          ((session.isAuthenticated &&
+                  (session.userId ?? '').trim().isNotEmpty) ||
+              session.isGuest);
       final groups = <BillGroup>[
         if (session.isAuthenticated &&
             !session.sessionExpired &&
@@ -366,16 +384,37 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
             retake();
           }
         },
-        child: OcrReviewScreen(
-          controller: review!,
-          allowScopeSelection: true,
-          availableGroups: groups,
-          resolveMemoryScope: (scope, groupId) => scope == null
-              ? null
-              : correctionScope(ref.read(billSessionProvider), scope, groupId),
-          onCancel: cancel,
-          onRetake: retake,
-          onApply: () => _applied = true,
+        child: ListenableBuilder(
+          listenable: review!,
+          builder: (context, _) => Consumer(
+            builder: (context, innerRef, _) {
+              final directParticipants =
+                  activeSession && review!.preferredScope == 'DIRECT'
+                      ? _directParticipantsForSession(
+                          session,
+                          innerRef.watch(billParticipantsProvider),
+                        )
+                      : const <BillParticipant>[];
+              return OcrReviewScreen(
+                controller: review!,
+                allowScopeSelection: true,
+                availableGroups: groups,
+                availableParticipants: directParticipants,
+                beneficiaryScopeNamespace:
+                    activeSession ? session.scopeNamespace : null,
+                resolveMemoryScope: (scope, groupId) => scope == null
+                    ? null
+                    : correctionScope(
+                        ref.read(billSessionProvider),
+                        scope,
+                        groupId,
+                      ),
+                onCancel: cancel,
+                onRetake: retake,
+                onApply: () => _applied = true,
+              );
+            },
+          ),
         ),
       );
     }
