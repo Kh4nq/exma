@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/network/network_providers.dart' show apiClientProvider;
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/remote_bill_repository.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
+import 'package:exma_mobile/features/groups/application/group_providers.dart' show groupsListProvider;
+import 'package:exma_mobile/features/groups/domain/group_models.dart' show GroupDetailDto;
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
 import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
@@ -179,6 +182,11 @@ void main() {
       addTearDown(groups.dispose);
       OcrApplyPayload? quick;
       await t.pumpWidget(ProviderScope(
+          overrides: [
+            billSessionProvider.overrideWithValue(const SessionState(
+              mode: AppMode.authenticated, userId: 'u1',
+            )),
+          ],
           child: MaterialApp(
         home: Builder(
             builder: (context) => TextButton(
@@ -250,6 +258,9 @@ void main() {
             context: 'GROUP:g1',
           ))),
         ));
+        // Mirror billEditorProvider's existing subscription before opening review.
+        ProviderScope.containerOf(t.element(find.byType(OcrScanScreen)), listen: false)
+            .read(billGroupsProvider);
         await t.tap(find.byKey(const Key('ocr-toggle-paste-text')));
         await t.pumpAndSettle();
         await t.enterText(
@@ -1228,6 +1239,311 @@ Xin cảm ơn quý khách
       return c;
     }
 
+    test('line edits cannot replace the confirmed beneficiaries', () {
+      final c = multiLineReview();
+      c.applyBeneficiarySuggestion(0, ['u1'], allowedParticipantIds: {'u1'});
+      c.update(
+          0,
+          BillItemInput(
+            name: 'Tea',
+            unit: 'cup',
+            quantity: ExactQuantity.parse('1'),
+            unitPriceVnd: 25000,
+            categoryCode: ItemCategory.groceries,
+            beneficiaryIds: const ['u3'],
+          ));
+      expect(c.toApplyPayload().items.first.beneficiaryIds, ['u1']);
+    });
+
+    test('Undo keeps valid choices but never restores a revoked member', () {
+      final c = multiLineReview();
+      const ids = {'u1', 'u2', 'u3'};
+      c.reconcileBeneficiaries('user:u1', ids);
+      c.applyBeneficiarySuggestion(0, ['u1'], allowedParticipantIds: ids);
+      c.applyBeneficiarySuggestion(1, ['u1', 'u2'], allowedParticipantIds: ids);
+      final second = c.remove(1);
+      final first = c.remove(0);
+      c.reconcileBeneficiaries('user:u1', {'u1', 'u3'});
+      c.reconcileBeneficiaries('user:u1', ids);
+      c.restore(first);
+      c.restore(second);
+      expect(c.beneficiaryIdsFor(0), ['u1']);
+      expect(c.beneficiaryIdsFor(1), isEmpty);
+    });
+
+    test('Undo after a scope round trip cannot revive a selection', () {
+      final c = multiLineReview();
+      c.applyBeneficiarySuggestion(0, ['u1'], allowedParticipantIds: {'u1'});
+      final removed = c.remove(0);
+      c.setPreferredScope('DIRECT');
+      c.setPreferredScope('GROUP', groupId: 'g1');
+      c.restore(removed);
+      expect(c.toApplyPayload().items.first.beneficiaryIds, isEmpty);
+    });
+
+    testWidgets('account changes while the scan batch is pending', (t) async {
+      setTallViewport(t);
+      final pending = Completer<Map<int, BeneficiarySuggestion>>();
+      final spy = _SpyBatchSuggester((_) => pending.future);
+      final session = StateProvider((_) => const SessionState(
+            mode: AppMode.authenticated,
+            userId: 'u1',
+          ));
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWith((ref) => ref.watch(session)),
+          beneficiarySuggesterProvider.overrideWithValue(spy),
+        ],
+        child: const MaterialApp(
+            home: OcrScanScreen(
+          memoryScope: (namespace: 'user:u1', context: 'DIRECT'),
+        )),
+      ));
+      await t.tap(find.byKey(const Key('ocr-toggle-paste-text')));
+      await t.pumpAndSettle();
+      await t.enterText(
+          find.byKey(const Key('ocr-paste-text-field')), 'Tea 1 x 25000');
+      await scrollAndTap(t, find.byKey(const Key('ocr-parse-text-submit')));
+      expect(spy.calls.single.scopeNamespace, 'user:u1');
+      final container = ProviderScope.containerOf(
+          t.element(find.byType(OcrScanScreen)),
+          listen: false);
+      container.read(session.notifier).state = const SessionState(
+        mode: AppMode.authenticated,
+        userId: 'u2',
+      );
+      pending.complete(const {
+        0: BeneficiarySuggestion(
+            beneficiaryIds: ['u1'], matchCount: 1, reasonText: 'old'),
+      });
+      await t.pumpAndSettle();
+      expect(find.byType(OcrReviewScreen), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a failed group reload cannot reuse previous membership',
+        (t) async {
+      setTallViewport(t);
+      final pending = Completer<Map<int, BeneficiarySuggestion>>();
+      final spy = _SpyBatchSuggester((_) => pending.future);
+      var revoked = false;
+      var removed = false;
+      Completer<void>? refreshGate;
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWithValue(const SessionState(
+            mode: AppMode.authenticated,
+            userId: 'u1',
+          )),
+          beneficiarySuggesterProvider.overrideWithValue(spy),
+          groupsListProvider.overrideWith((ref) async {
+            await refreshGate?.future;
+            if (revoked) throw StateError('access revoked');
+            return DataEnvelope(data: [
+              if (!removed) GroupDetailDto.fromJson({
+                'id': 'g1',
+                'name': 'Group',
+                'owner_id': 'u1',
+                'members': [
+                  {'user_id': 'u1', 'display_name': 'An'}
+                ],
+              }),
+            ]);
+          }),
+        ],
+        child: const MaterialApp(
+            home: OcrScanScreen(
+          memoryScope: (namespace: 'user:u1', context: 'GROUP:g1'),
+        )),
+      ));
+      final container = ProviderScope.containerOf(
+          t.element(find.byType(OcrScanScreen)),
+          listen: false);
+      container.read(billGroupsProvider);
+      await t.tap(find.byKey(const Key('ocr-toggle-paste-text')));
+      await t.pumpAndSettle();
+      await t.enterText(
+          find.byKey(const Key('ocr-paste-text-field')), 'Tea 1 x 25000');
+      await scrollAndTap(t, find.byKey(const Key('ocr-parse-text-submit')));
+      expect(spy.calls.single.groupId, 'g1');
+      final controller = t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen)).controller;
+      controller.applyBeneficiarySuggestion(0, ['u1'], allowedParticipantIds: {'u1'});
+      revoked = true;
+      refreshGate = Completer<void>();
+      container.invalidate(groupsListProvider);
+      await t.pump();
+      expect(t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen))
+          .beneficiaryAccessPending, isTrue);
+      expect(controller.beneficiaryIdsFor(0), ['u1']);
+      refreshGate.complete();
+      refreshGate = null;
+      await t.pumpAndSettle();
+      expect(container.read(groupsListProvider).hasError, isTrue);
+      pending.complete(const {
+        0: BeneficiarySuggestion(
+            beneficiaryIds: ['u1'], matchCount: 1, reasonText: 'old'),
+      });
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')),
+          findsNothing);
+      expect(
+          t
+              .widget<OcrReviewScreen>(find.byType(OcrReviewScreen))
+              .availableGroups,
+          isEmpty);
+      expect(controller.beneficiaryIdsFor(0), ['u1']);
+      revoked = false;
+      container.invalidate(groupsListProvider);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('ocr-line-0-selected-beneficiaries')), findsOneWidget);
+      expect(controller.toApplyPayload().items.first.beneficiaryIds, ['u1']);
+      removed = true;
+      container.invalidate(groupsListProvider);
+      await t.pumpAndSettle();
+      expect(controller.beneficiaryIdsFor(0), isEmpty);
+      removed = false;
+      container.invalidate(groupsListProvider);
+      await t.pumpAndSettle();
+      expect(controller.beneficiaryIdsFor(0), isEmpty);
+    });
+
+    testWidgets('suggester provider error and recovery keep confirmed choices',
+        (t) async {
+      setTallViewport(t);
+      final failed = StateProvider((_) => false);
+      final spy = _SpyBatchSuggester((_) async => const {
+            0: BeneficiarySuggestion(
+                beneficiaryIds: ['u1', 'u2'],
+                matchCount: 1,
+                reasonText: 'history'),
+          });
+      final c = multiLineReview(initialScope: 'DIRECT', initialGroupId: null);
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWithValue(
+              const SessionState(mode: AppMode.authenticated, userId: 'u1')),
+          beneficiarySuggesterProvider.overrideWith((ref) {
+            if (ref.watch(failed)) throw StateError('temporarily unavailable');
+            return spy;
+          }),
+        ],
+        child: MaterialApp(
+            home: OcrReviewScreen(
+          controller: c,
+          allowScopeSelection: true,
+          availableParticipants: const [
+            BillParticipant('u1', 'An'),
+            BillParticipant('u2', 'Other')
+          ],
+          beneficiaryScopeNamespace: 'user:u1',
+          onCancel: () {},
+        )),
+      ));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')));
+      await t.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+          t.element(find.byType(OcrReviewScreen)),
+          listen: false);
+      container.read(failed.notifier).state = true;
+      await t.pumpAndSettle();
+      expect(c.beneficiaryIdsFor(0), ['u1', 'u2']);
+      container.read(failed.notifier).state = false;
+      await t.pumpAndSettle();
+      expect(c.toApplyPayload().items.first.beneficiaryIds, ['u1', 'u2']);
+      expect(find.byKey(const Key('ocr-line-0-selected-beneficiaries')),
+          findsOneWidget);
+    });
+
+    testWidgets('cold OCR review does not start group or vault HTTP',
+        (t) async {
+      setTallViewport(t);
+      final api = _EmptyApiClient();
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWithValue(const SessionState(
+            mode: AppMode.authenticated,
+            userId: 'u1',
+          )),
+          apiClientProvider.overrideWithValue(api),
+        ],
+        child: MaterialApp(initialRoute: '/ocr', routes: {
+          '/': (_) => const Scaffold(body: Text('Draft')),
+          '/ocr': (_) => const OcrScanScreen(
+            memoryScope: (namespace: 'user:u1', context: 'DIRECT'),
+          ),
+        }),
+      ));
+      await t.tap(find.byKey(const Key('ocr-toggle-paste-text')));
+      await t.pumpAndSettle();
+      await t.enterText(
+          find.byKey(const Key('ocr-paste-text-field')), 'Tea 1 x 25000');
+      await scrollAndTap(t, find.byKey(const Key('ocr-parse-text-submit')));
+      expect(find.byType(OcrReviewScreen), findsOneWidget);
+      expect(api.calls.map((call) => call.path), isEmpty);
+      expect(t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen))
+          .availableParticipants.map((p) => p.id), ['u1']);
+      expect(t.widget<FilledButton>(find.byKey(const Key('ocr-apply'))).onPressed, isNotNull);
+      await t.tap(find.byKey(const Key('ocr-apply')));
+      await t.pumpAndSettle();
+      expect(find.byType(OcrScanScreen), findsNothing);
+      expect(find.text('Draft'), findsOneWidget);
+    });
+
+    testWidgets('eviction during an active cache read rejects the late batch',
+        (t) async {
+      setTallViewport(t);
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _EmptyApiClient();
+      final source = _EvictingHistory(
+        repository: RemoteBillRepository(api, cacheStore: cache, userId: 'u1'),
+        localDb: db,
+        cacheStore: cache,
+      );
+      addTearDown(source.dispose);
+      await t.runAsync(() => cache.put(
+            userId: 'u1',
+            entityType: 'BILL',
+            entityId: 'fresh',
+            version: 1,
+            fetchedAt: DateTime.now().toUtc(),
+            payload: cachedBill('fresh', groupId: 'g1', items: const [
+              (name: 'Tea', ids: ['u1'], category: 'FOOD_DRINK'),
+            ]).toJson(),
+          ));
+      final c = multiLineReview(items: [_item(name: 'Tea')]);
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWithValue(const SessionState(
+            mode: AppMode.authenticated,
+            userId: 'u1',
+          )),
+          ...aiBeneficiaryOverrides(source),
+        ],
+        child: MaterialApp(
+            home: OcrReviewScreen(
+          controller: c,
+          allowScopeSelection: true,
+          availableGroups: const [
+            BillGroup('g1', 'Group', [BillParticipant('u1', 'An')])
+          ],
+          beneficiaryScopeNamespace: 'user:u1',
+          onCancel: () {},
+        )),
+      ));
+      await t.runAsync(
+          () => source.evicted.future.timeout(const Duration(seconds: 3)));
+      await t.pumpAndSettle();
+      expect(source.hadRows, isTrue);
+      expect(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')),
+          findsNothing);
+      expect(api.calls, isEmpty);
+    });
+
     testWidgets('PERSONAL and batch mode never invoke suggestBatch or render beneficiary chips',
         (t) async {
       final spy = _SpyBatchSuggester((_) async => const {});
@@ -1850,6 +2166,13 @@ Xin cảm ơn quý khách
         isEmpty,
       );
 
+      // Losing our own membership also invalidates the scope itself.
+      groups.value = const [
+        BillGroup('g1', 'Group', [BillParticipant('u2', 'Other')]),
+      ];
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('ocr-quick-total')), findsNothing);
+
       // Entire group g1 is revoked -> blocks apply, hides quick total, clears chips.
       groups.value = const [];
       await t.pumpAndSettle();
@@ -1860,8 +2183,9 @@ Xin cảm ơn quý khách
       );
       expect(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')), findsNothing);
 
-      // Clear prior selection, restore g1 -> suggestion appears, then expire session -> fails closed immediately.
-      c.clearBeneficiaries(0);
+      // Restore g1 without manually clearing the selection -> suggestion appears, then expire session -> fails closed immediately.
+      expect(c.beneficiaryIdsFor(0), isEmpty);
+      expect(c.toApplyPayload().items.first.beneficiaryIds, isEmpty);
       groups.value = const [
         BillGroup('g1', 'Nhóm 1', [
           BillParticipant('u1', 'An'),
@@ -2312,12 +2636,8 @@ Xin cảm ơn quý khách
           ).toJson(),
         );
       });
-      final source = BillRepositoryBeneficiaryHistorySource(
-        repository: repo,
-        scopeNamespace: 'user:u1',
-        localDb: db,
-        cacheStore: cache,
-        userId: 'u1',
+      final source = _ControlledHistory(
+        repository: repo, localDb: db, cacheStore: cache,
       );
       addTearDown(source.dispose);
 
@@ -2345,6 +2665,8 @@ Xin cảm ơn quý khách
         ),
       );
 
+      ProviderScope.containerOf(t.element(find.byType(OcrScanScreen)), listen: false)
+          .read(billParticipantsProvider);
       await t.tap(find.byKey(const Key('ocr-toggle-paste-text')));
       await t.pumpAndSettle();
       await t.enterText(
@@ -2360,9 +2682,86 @@ Xin cảm ơn quý khách
         find.byKey(const Key('ocr-line-0-beneficiary-suggestion')),
       );
       expect(find.text('Gợi ý: An, Bình'), findsOneWidget);
+      final controller = t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen)).controller;
+      expect(source.reads, 2);
+      source.invalidateCache();
+      source.gate = Completer<void>();
+      final beforeTap = source.reads;
+      final chip = find.byKey(const Key('ocr-line-0-beneficiary-suggestion'));
+      await t.tap(chip);
+      await t.tap(chip);
+      await t.pump();
+      expect(source.reads, beforeTap + 1);
+      // A new explicit choice wins over both pending chip taps.
+      controller.applyBeneficiarySuggestion(0, ['u1'], allowedParticipantIds: {'u1', 'u2'});
+      controller.clearBeneficiaries(0);
+      source.gate!.complete();
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+      expect(controller.beneficiaryIdsFor(0), isEmpty);
+      expect(chip, findsOneWidget);
+      source.gate = Completer<void>();
+      await t.tap(chip);
+      controller.setPreferredScope('PERSONAL');
+      controller.setPreferredScope('DIRECT');
+      await t.pump();
+      source.gate!.complete();
+      source.gate = null;
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+      expect(controller.beneficiaryIdsFor(0), isEmpty);
+      await t.runAsync(() => cache.clearForUser('u1'));
+      await t.tap(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pumpAndSettle();
+      expect(controller.beneficiaryIdsFor(0), isEmpty);
+      expect(find.byKey(const Key('ocr-line-0-beneficiary-suggestion')), findsNothing);
       expect(api.calls, isEmpty);
     });
   });
+}
+
+class _ControlledHistory extends BillRepositoryBeneficiaryHistorySource {
+  _ControlledHistory(
+      {required super.repository,
+      required super.localDb,
+      required super.cacheStore})
+      : super(scopeNamespace: 'user:u1', userId: 'u1');
+  int reads = 0;
+  Completer<void>? gate;
+  @override
+  Future<List<BeneficiaryHistoryItem>> load(
+      {required String scopeNamespace, required String? groupId}) async {
+    reads++;
+    await gate?.future;
+    return super.load(scopeNamespace: scopeNamespace, groupId: groupId);
+  }
+}
+
+class _EvictingHistory extends BillRepositoryBeneficiaryHistorySource {
+  _EvictingHistory(
+      {required super.repository,
+      required super.localDb,
+      required super.cacheStore})
+      : super(scopeNamespace: 'user:u1', userId: 'u1');
+
+  final evicted = Completer<void>();
+  bool hadRows = false;
+
+  @override
+  Future<List<BeneficiaryHistoryItem>> load({
+    required String scopeNamespace,
+    required String? groupId,
+  }) async {
+    final rows =
+        await super.load(scopeNamespace: scopeNamespace, groupId: groupId);
+    if (!evicted.isCompleted) {
+      hadRows = rows.isNotEmpty;
+      await cacheStore!.deleteBillsForScope(userId: 'u1', groupId: 'g1');
+      evicted.complete();
+    }
+    return rows;
+  }
 }
 
 class _BatchRequestRecord {

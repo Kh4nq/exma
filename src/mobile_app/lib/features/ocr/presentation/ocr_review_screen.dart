@@ -35,6 +35,7 @@ class OcrReviewScreen extends StatelessWidget {
   final List<BillParticipant> availableParticipants;
   final String? beneficiaryScopeNamespace;
   final BeneficiarySuggester? beneficiarySuggester;
+  final bool beneficiaryAccessPending;
   final CorrectionScope? Function(String? scope, String? groupId)?
       resolveMemoryScope;
   final ValueChanged<OcrApplyPayload>? onQuickTotal;
@@ -52,6 +53,7 @@ class OcrReviewScreen extends StatelessWidget {
     this.availableParticipants = const [],
     this.beneficiaryScopeNamespace,
     this.beneficiarySuggester,
+    this.beneficiaryAccessPending = false,
     this.resolveMemoryScope,
     this.onQuickTotal,
   });
@@ -210,13 +212,18 @@ class OcrReviewScreen extends StatelessWidget {
           final scopeValid = !allowScopeSelection ||
               c.preferredScope != 'GROUP' ||
               selectedGroup != null;
-          final activeMemoryScope = !scopeValid
+          final requestedMemoryScope = !scopeValid
               ? null
               : resolveMemoryScope == null
                   ? memoryScope
                   : resolveMemoryScope!(c.preferredScope, c.preferredGroupId);
+          final expectedContext = c.preferredScope == 'GROUP'
+              ? 'GROUP:${c.preferredGroupId}'
+              : c.preferredScope;
+          final matchingMemory = expectedContext == null ||
+              requestedMemoryScope?.context == expectedContext;
           final effectiveNamespace =
-              beneficiaryScopeNamespace ?? activeMemoryScope?.namespace;
+              beneficiaryScopeNamespace ?? requestedMemoryScope?.namespace;
           final scopedParticipants = (!scopeValid ||
                   onSaveDraft != null ||
                   c.preferredScope == null ||
@@ -225,7 +232,10 @@ class OcrReviewScreen extends StatelessWidget {
               : c.preferredScope == 'GROUP'
                   ? (selectedGroup?.members ?? const <BillParticipant>[])
                   : availableParticipants;
-          final batchEnabled = scopeValid &&
+          final accessPending =
+              beneficiaryAccessPending && c.preferredScope != 'PERSONAL';
+          final batchEnabled = !accessPending &&
+              scopeValid &&
               onSaveDraft == null &&
               (c.preferredScope == 'DIRECT' || c.preferredScope == 'GROUP') &&
               (effectiveNamespace ?? '').trim().isNotEmpty &&
@@ -251,15 +261,27 @@ class OcrReviewScreen extends StatelessWidget {
               for (final item in c.items) item.suggestedCategoryCode,
             ],
             suggesterOverride: beneficiarySuggester,
-            builder: (context, beneficiarySuggestions, activeAllowedIds) {
+            builder: (context, beneficiarySuggestions, activeAllowedIds,
+                confirmAccess) {
+              final canUseScope = !accessPending &&
+                  scopeValid &&
+                  (!batchEnabled || activeAllowedIds.isNotEmpty);
+              final activeMemoryScope = canUseScope &&
+                      matchingMemory &&
+                      requestedMemoryScope?.namespace == effectiveNamespace
+                  ? requestedMemoryScope
+                  : null;
+              if (!accessPending) {
+                c.reconcileBeneficiaries(effectiveNamespace, activeAllowedIds);
+              }
               final nameById = <String, String>{
                 for (final p in scopedParticipants)
                   if (p.id.trim().isNotEmpty) p.id.trim(): p.name.trim(),
               };
-              final allowedForPayload = (c.preferredScope == 'PERSONAL' ||
-                      c.preferredScope == null)
-                  ? null
-                  : activeAllowedIds;
+              final allowedForPayload =
+                  (c.preferredScope == 'PERSONAL' || c.preferredScope == null)
+                      ? null
+                      : activeAllowedIds;
 
               final applyButton = FilledButton(
                 key: const Key('ocr-apply'),
@@ -270,7 +292,7 @@ class OcrReviewScreen extends StatelessWidget {
                             onSaveDraft!();
                           }
                         : null)
-                    : scopeValid && c.canApply && canPopRoute
+                    : canUseScope && c.canApply && canPopRoute
                         ? () {
                             _hideSnackBar(context);
                             final payload = c.toApplyPayload(
@@ -298,7 +320,8 @@ class OcrReviewScreen extends StatelessWidget {
                         _hideSnackBar(context);
                         onCancel();
                       },
-                      child: Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
+                      child:
+                          Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
                 ],
                 children: [
                   Text(
@@ -316,6 +339,14 @@ class OcrReviewScreen extends StatelessWidget {
                   const Text(
                     'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
                   ),
+                  if (accessPending)
+                    const Text(
+                        'Chưa xác minh được người hưởng. Hãy thử lại từ nháp hoặc chọn phạm vi Cá nhân.'),
+                  if (!accessPending &&
+                      c.preferredScope == 'DIRECT' &&
+                      availableParticipants.length <= 1)
+                    const Text(
+                        'Bạn có thể gán thêm người hưởng trong nháp sau khi kiểm tra các dòng OCR.'),
                   if (allowScopeSelection && onSaveDraft == null) ...[
                     const SizedBox(height: 10),
                     _buildScopeSelector(context, c),
@@ -345,9 +376,10 @@ class OcrReviewScreen extends StatelessWidget {
                               _hideSnackBar(context);
                               onRetake!();
                             },
-                            icon: const Icon(Icons.camera_alt_outlined,
-                                size: 18),
-                            label: const Text('Thử chụp lại hoặc chọn ảnh khác'),
+                            icon:
+                                const Icon(Icons.camera_alt_outlined, size: 18),
+                            label:
+                                const Text('Thử chụp lại hoặc chọn ảnh khác'),
                           ),
                       ],
                     ),
@@ -427,7 +459,8 @@ class OcrReviewScreen extends StatelessWidget {
                                       ),
                                       IconButton(
                                         tooltip: 'Xóa dòng OCR ${n + 1}',
-                                        onPressed: () => _deleteLine(context, n),
+                                        onPressed: () =>
+                                            _deleteLine(context, n),
                                         icon: const Icon(Icons.delete_outline),
                                       ),
                                     ],
@@ -511,9 +544,8 @@ class OcrReviewScreen extends StatelessWidget {
                                             materialTapTargetSize:
                                                 MaterialTapTargetSize.padded,
                                             label: ConstrainedBox(
-                                              constraints:
-                                                  const BoxConstraints(
-                                                      maxWidth: 240),
+                                              constraints: const BoxConstraints(
+                                                  maxWidth: 240),
                                               child: Text(
                                                 'Người hưởng: ${formatBeneficiaryNames(selectedIds, nameById)}',
                                                 maxLines: 1,
@@ -537,22 +569,37 @@ class OcrReviewScreen extends StatelessWidget {
                                                 MaterialTapTargetSize.padded,
                                             tooltip: suggestion.reasonText,
                                             label: ConstrainedBox(
-                                              constraints:
-                                                  const BoxConstraints(
-                                                      maxWidth: 240),
+                                              constraints: const BoxConstraints(
+                                                  maxWidth: 240),
                                               child: Text(
                                                 'Gợi ý: ${formatBeneficiaryNames(suggestion.beneficiaryIds, nameById)}',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
-                                            onPressed: () =>
-                                                c.applyBeneficiarySuggestion(
-                                              n,
-                                              suggestion.beneficiaryIds,
-                                              allowedParticipantIds:
-                                                  activeAllowedIds,
-                                            ),
+                                            onPressed: () async {
+                                              final item = c.items[n];
+                                              final selectionRevision =
+                                                  c.selectionRevision;
+                                              if (confirmAccess != null &&
+                                                  !await confirmAccess()) {
+                                                return;
+                                              }
+                                              if (!context.mounted ||
+                                                  selectionRevision !=
+                                                      c.selectionRevision ||
+                                                  n >= c.items.length ||
+                                                  !identical(
+                                                      item, c.items[n])) {
+                                                return;
+                                              }
+                                              c.applyBeneficiarySuggestion(
+                                                n,
+                                                suggestion.beneficiaryIds,
+                                                allowedParticipantIds:
+                                                    activeAllowedIds,
+                                              );
+                                            },
                                           ),
                                       ],
                                     ),
@@ -583,7 +630,7 @@ class OcrReviewScreen extends StatelessWidget {
                       'Sửa hoặc xóa các dòng Cần kiểm tra trước khi áp dụng.',
                     ),
                 ],
-                bottom: showQuickTotal
+                bottom: canUseScope && showQuickTotal
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
