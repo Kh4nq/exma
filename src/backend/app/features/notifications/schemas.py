@@ -55,3 +55,39 @@ class NotificationListOut(BaseModel):
     items: list[NotificationOut]
     unread_count: int
     has_more: bool
+
+
+class DebtRemindRequest(BaseModel):
+    target_user_id: str = Field(..., min_length=1, max_length=64)
+    group_id: str | None = Field(default=None, max_length=64)
+    transfer_id: str | None = Field(default=None, max_length=64)
+    message: str | None = Field(default=None, max_length=300)
+
+    @field_validator("target_user_id")
+    @classmethod
+    def strip_target_user_id(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("target_user_id không được để trống.")
+        return s
+
+    @field_validator("group_id", "transfer_id", "message")
+    @classmethod
+    def strip_optional_fields(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        return s if s else None
+
+
+class DebtRemindOut(BaseModel):
+    reminder_id: str
+    notification_id: str
+    sender_id: str
+    target_user_id: str
+    group_id: str | None
+    transfer_id: str | None
+    resource_type: str
+    resource_id: str
+    created_at: str
+    cooldown_until: str

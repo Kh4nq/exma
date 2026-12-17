@@ -3,22 +3,27 @@
 from __future__ import annotations
 
 import json
+import secrets
+from datetime import timedelta
 
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
 from app.core.permissions import can_view_bill
-from app.core.time_utils import to_utc_iso, utc_now
+from app.core.time_utils import ensure_utc, to_utc_iso, utc_now
 from app.features.bills.splitter import split_amount_vnd
 from app.features.groups.schemas import (
     ClaimRequestOut,
     ClaimSubmissionOut,
     CreateGroupRequest,
+    GroupInviteCodeOut,
     GroupMemberOut,
     GroupOut,
     InvitationOut,
+    JoinGroupByCodeOut,
     ProposalReviewOut,
     UpdateGroupRequest,
 )
@@ -29,6 +34,7 @@ from app.models import (
     ClaimSubmission,
     Group,
     GroupInvitation,
+    GroupInviteCode,
     GroupMember,
     ItemAllocation,
     ObligationLedger,
@@ -36,6 +42,12 @@ from app.models import (
     TransferItem,
     User,
 )
+
+# Ambiguous characters 0, 1, I, O are omitted from the 32-char [A-Z2-9] invite alphabet.
+INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+INVITE_CODE_LENGTH = 8
+INVITE_CODE_TTL_DAYS = 7
+MAX_INVITE_CODE_ATTEMPTS = 8
 
 
 def _serialize_invitation(db: Session, inv: GroupInvitation) -> dict:
@@ -716,6 +728,226 @@ def respond_invitation(
     if action.upper() == "ACCEPT":
         return accept_invitation(db, invitation_id=invitation_id, current_user_id=current_user_id)
     return decline_invitation(db, invitation_id=invitation_id, current_user_id=current_user_id)
+
+
+def _generate_invite_code() -> str:
+    return "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
+
+
+def get_or_create_invite_code(
+    db: Session,
+    *,
+    group_id: str,
+    current_user_id: str,
+) -> dict:
+    """Return an active 8-char invite code for the group or generate a new one (OWNER only)."""
+    group = db.scalar(
+        select(Group)
+        .where(Group.id == group_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if group is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm.")
+    if group.owner_id != current_user_id:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Chỉ chủ nhóm mới có quyền tạo mã mời nhóm.",
+        )
+    if group.is_archived:
+        raise AppError(
+            status_code=409,
+            code="GROUP_ARCHIVED",
+            message="Nhóm đã được lưu trữ, không thể tạo mã mời.",
+        )
+
+    now = utc_now()
+    existing = db.scalar(
+        select(GroupInviteCode)
+        .where(
+            GroupInviteCode.group_id == group.id,
+            GroupInviteCode.expires_at > now,
+        )
+        .order_by(GroupInviteCode.expires_at.desc(), GroupInviteCode.id.desc())
+        .limit(1)
+    )
+    if existing is not None:
+        return GroupInviteCodeOut(
+            code=existing.code,
+            expires_at=to_utc_iso(existing.expires_at) or "",
+            group_id=group.id,
+        ).model_dump()
+
+    for _ in range(MAX_INVITE_CODE_ATTEMPTS):
+        candidate = _generate_invite_code()
+        expires_at = now + timedelta(days=INVITE_CODE_TTL_DAYS)
+        try:
+            with db.begin_nested():
+                db.add(
+                    GroupInviteCode(
+                        id=uuid7_str(),
+                        group_id=group.id,
+                        code=candidate,
+                        created_by=current_user_id,
+                        expires_at=expires_at,
+                        created_at=now,
+                    )
+                )
+                db.flush()
+            return GroupInviteCodeOut(
+                code=candidate,
+                expires_at=to_utc_iso(expires_at) or "",
+                group_id=group.id,
+            ).model_dump()
+        except IntegrityError:
+            continue
+
+    raise AppError(
+        status_code=503,
+        code="INVITE_CODE_GENERATION_FAILED",
+        message="Không thể tạo mã mời nhóm lúc này. Vui lòng thử lại.",
+    )
+
+
+def authorize_join_code_replay(db: Session, *, code: str, user_id: str) -> None:
+    group_id = db.scalar(
+        select(GroupInviteCode.group_id).where(
+            GroupInviteCode.code == code.strip().upper()
+        )
+    )
+    if group_id is None:
+        raise AppError(
+            status_code=404, code="NOT_FOUND", message="Không tìm thấy nhóm."
+        )
+    member = db.scalar(
+        select(GroupMember.id)
+        .where(GroupMember.group_id == group_id, GroupMember.user_id == user_id)
+        .with_for_update(read=True)
+    )
+    if member is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Bạn không còn quyền truy cập nhóm này.",
+        )
+
+
+def join_group_by_code(
+    db: Session,
+    *,
+    code: str,
+    current_user_id: str,
+) -> dict:
+    """Join a group immediately using an active 8-char invite code (idempotent for existing members)."""
+    normalized = code.strip().upper()
+    invite = db.scalar(
+        select(GroupInviteCode).where(GroupInviteCode.code == normalized)
+    )
+    if invite is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Mã mời nhóm không hợp lệ hoặc đã hết hạn.",
+        )
+
+    group = db.scalar(
+        select(Group)
+        .where(Group.id == invite.group_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if group is None or group.is_archived:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Mã mời nhóm không hợp lệ hoặc đã hết hạn.",
+        )
+
+    # Recheck after waiting for the group, using the current code row and clock.
+    invite = db.scalar(
+        select(GroupInviteCode)
+        .where(GroupInviteCode.code == normalized)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    now = utc_now()
+    if (
+        invite is None
+        or invite.group_id != group.id
+        or ensure_utc(invite.expires_at) <= now
+    ):
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Mã mời nhóm không hợp lệ hoặc đã hết hạn.",
+        )
+
+    # Invitation acceptance locks invitation -> membership. Match that order.
+    # NO KEY UPDATE on the group permits the FK KEY SHARE of an accepting request.
+    pending_invs = list(
+        db.scalars(
+            select(GroupInvitation)
+            .where(
+                GroupInvitation.group_id == group.id,
+                GroupInvitation.invitee_user_id == current_user_id,
+                GroupInvitation.status == "PENDING",
+            )
+            .order_by(GroupInvitation.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+
+    existing_member = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group.id,
+            GroupMember.user_id == current_user_id,
+        )
+    )
+    if existing_member is not None:
+        already_member = True
+        role = existing_member.role
+    else:
+        try:
+            with db.begin_nested():
+                db.add(
+                    GroupMember(
+                        id=uuid7_str(),
+                        group_id=group.id,
+                        user_id=current_user_id,
+                        role="MEMBER",
+                        joined_at=now,
+                    )
+                )
+                db.flush()
+            already_member = False
+            role = "MEMBER"
+        except IntegrityError:
+            # Concurrent join request for the same user/group landed first.
+            reread = db.scalar(
+                select(GroupMember).where(
+                    GroupMember.group_id == group.id,
+                    GroupMember.user_id == current_user_id,
+                )
+            )
+            already_member = True
+            role = reread.role if reread is not None else "MEMBER"
+
+    for inv in pending_invs:
+        inv.status = "ACCEPTED"
+        inv.responded_at = now
+    if pending_invs:
+        db.flush()
+
+    group_data = _serialize_group(db, group, viewer_id=current_user_id)
+    return JoinGroupByCodeOut(
+        group_id=group.id,
+        group_name=group.name,
+        role=role,
+        already_member=already_member,
+        group=GroupOut(**group_data),
+    ).model_dump()
 
 
 # ---------------------------------------------------------------------------

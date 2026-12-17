@@ -108,6 +108,32 @@ class GroupOut(BaseModel):
     pending_invitations: list[InvitationOut] = Field(default_factory=list)
 
 
+class GroupInviteCodeOut(BaseModel):
+    code: str
+    expires_at: str
+    group_id: str
+
+
+class JoinGroupByCodeRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=32)
+
+    @field_validator("code")
+    @classmethod
+    def normalize_code(cls, v: str) -> str:
+        s = v.strip().upper()
+        if not s:
+            raise ValueError("Mã mời nhóm không được để trống.")
+        return s
+
+
+class JoinGroupByCodeOut(BaseModel):
+    group_id: str
+    group_name: str
+    role: str
+    already_member: bool
+    group: GroupOut
+
+
 # ---------------------------------------------------------------------------
 # Claims
 # ---------------------------------------------------------------------------

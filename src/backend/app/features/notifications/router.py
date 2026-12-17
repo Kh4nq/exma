@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     Header,
@@ -20,6 +21,7 @@ from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.notifications import service
 from app.features.notifications.schemas import (
+    DebtRemindRequest,
     FcmTokenRequest,
     PaymentProfileUpdateRequest,
 )
@@ -30,6 +32,7 @@ user_payment_profile_router = APIRouter(prefix="/users/me/payment-profile", tags
 transfer_payment_router = APIRouter(prefix="/transfers", tags=["Payment Profiles"])
 devices_router = APIRouter(prefix="/devices", tags=["Devices"])
 notifications_router = APIRouter(prefix="/notifications", tags=["Notifications"])
+debt_reminders_router = APIRouter(prefix="/debts", tags=["Debts"])
 
 
 @user_payment_profile_router.get("")
@@ -298,3 +301,48 @@ def mark_all_read(
     data = service.mark_all_read(db, current_user_id=current_user.id)
     db.commit()
     return ok_response(data, request)
+
+
+@debt_reminders_router.post("/remind")
+def remind_debt(
+    body: DebtRemindRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+        authorize=lambda: service.authorize_debt_reminder_replay(
+            db,
+            sender_id=current_user.id,
+            body=body,
+        ),
+    )
+    if cached is not None:
+        return cached
+
+    data, saved_events = service.create_debt_reminder(
+        db,
+        current_user=current_user,
+        body=body,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    db.commit()
+    if saved_events:
+        background_tasks.add_task(service.dispatch_fcm_background, saved_events)
+    return resp

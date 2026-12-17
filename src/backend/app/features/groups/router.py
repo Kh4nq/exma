@@ -16,6 +16,7 @@ from app.features.groups.schemas import (
     ClaimVersionRequest,
     CreateGroupRequest,
     InviteMemberRequest,
+    JoinGroupByCodeRequest,
     RejectClaimRequest,
     RespondInvitationRequest,
     ReviewProposalRequest,
@@ -189,6 +190,84 @@ def list_groups(
 ):
     data = service.list_my_groups(db, current_user_id=current_user.id)
     return ok_response({"items": data}, request)
+
+
+@groups_router.post("/join-by-code")
+def join_group_by_code(
+    body: JoinGroupByCodeRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+        authorize=lambda: service.authorize_join_code_replay(
+            db, code=body.code, user_id=current_user.id
+        ),
+    )
+    if cached is not None:
+        return cached
+
+    data = service.join_group_by_code(
+        db,
+        code=body.code,
+        current_user_id=current_user.id,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    db.commit()
+    return resp
+
+
+@groups_router.post("/{group_id}/invite-code")
+def generate_group_invite_code(
+    group_id: str,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = {"group_id": group_id, "action": "INVITE_CODE"}
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+        authorize=lambda: _authorize_group_owner(db, group_id, current_user.id),
+    )
+    if cached is not None:
+        return cached
+
+    data = service.get_or_create_invite_code(
+        db,
+        group_id=group_id,
+        current_user_id=current_user.id,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    db.commit()
+    return resp
 
 
 @groups_router.get("/{group_id}")
