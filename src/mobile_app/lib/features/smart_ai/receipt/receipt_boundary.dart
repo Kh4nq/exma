@@ -120,8 +120,7 @@ bool _isAuxiliaryReceiptLine(String line) {
               r'^(?:tong (?:so|sl|so luong)|so gd|so giao dich|ma the|id the|diem |diem$|hang hien|gia tri thuong|so tham chieu|phuong thuc|ngan hang|passwifi|website|email|www |ghi chu|gia goc|gia dang ky|gia ban)(?: |:|$)')
           .hasMatch(s) ||
       RegExp(r'^(?:tien (?:tra lai|thoi(?: lai)?|khach tra|khach dua)|con lai)(?: |:|$)')
-          .hasMatch(s) ||
-      _isObviousNoiseLine(line, s);
+          .hasMatch(s);
 }
 
 int? _receiptSummaryRank(String line) {

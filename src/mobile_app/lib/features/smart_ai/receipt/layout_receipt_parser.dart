@@ -188,11 +188,14 @@ class LayoutReceiptParser implements ReceiptParser {
     final items = <ParsedReceiptItem>[];
     final evidence = <ReceiptRowEvidence>[];
     for (final row in rows) {
-      // Keep layout/grouping context unchanged. Only suppress a contact/tax
-      // row that acquired no financial role; retain its source as a note.
+      // Keep metadata anchors through grouping and column assignment. Only
+      // suppress obvious noise without a financial role, retaining its source.
       if (row.numbers.every((n) => n.role == null) &&
-          row.bands.any((b) => _explicitContactMetadata(
-              b.text, normalizeVietnameseText(b.text)))) {
+          row.bands.any((b) {
+            final label = normalizeVietnameseText(b.text);
+            return _explicitContactMetadata(b.text, label) ||
+                _isObviousNoiseLine(b.text, label);
+          })) {
         notes.add((kind: ReceiptNoteKind.unparsed, rawLine: row.rawLine));
         continue;
       }
