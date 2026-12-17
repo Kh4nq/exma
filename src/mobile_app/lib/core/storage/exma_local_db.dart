@@ -11,6 +11,7 @@ import 'local_bill_image_store.dart';
 class ExmaLocalDb {
   static const dbName = 'exma_local.db';
   static const defaultGuestId = 'guest_0001';
+  static const schemaVersion = 4;
 
   final DatabaseFactory? _factory;
   final String? _customPath;
@@ -27,7 +28,7 @@ class ExmaLocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: schemaVersion,
         onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
@@ -52,6 +53,24 @@ class ExmaLocalDb {
       );
     }
     if (oldVersion < 3) await _createCorrections(db);
+    if (oldVersion < 4) await _createGuestLocalSettlements(db);
+  }
+
+  Future<void> _createGuestLocalSettlements(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS guest_local_settlements (
+        bill_id TEXT NOT NULL REFERENCES guest_bills(id) ON DELETE CASCADE,
+        counterparty_id TEXT NOT NULL,
+        settled_amount_vnd INTEGER NOT NULL,
+        settled_at TEXT NOT NULL,
+        note TEXT,
+        PRIMARY KEY (bill_id, counterparty_id)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_guest_local_settlements_peer
+      ON guest_local_settlements(counterparty_id)
+    ''');
   }
 
   Future<void> _createCorrections(Database db) async {
@@ -147,6 +166,7 @@ class ExmaLocalDb {
         PRIMARY KEY (user_id, entity_type, entity_id)
       )
     ''');
+    await _createGuestLocalSettlements(db);
     await db.insert('guest_participants', {
       'id': defaultGuestId,
       'display_name': 'Tôi (Khách)',

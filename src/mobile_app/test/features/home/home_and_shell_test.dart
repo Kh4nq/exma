@@ -271,7 +271,7 @@ void main() {
   });
 
   testWidgets(
-      'GuestHomeScreen (UI-57) renders offline cards and back button returns to /login',
+      'GuestHomeScreen (UI-57) renders fixed labels, search, offline debt card, and login button returns to /login',
       (t) async {
     final localDb = ExmaLocalDb(
       factory: databaseFactoryFfiNoIsolate,
@@ -298,10 +298,29 @@ void main() {
 
     expect(find.text('Trang chủ của bạn'), findsOneWidget);
     expect(find.text('CHI TIÊU THÁNG'), findsOneWidget);
+    expect(find.text('Sổ nợ ngoại tuyến'), findsOneWidget);
+    expect(find.text('Kho hóa đơn'), findsOneWidget);
+    expect(find.text('Nhập / Quét hóa đơn'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.byKey(const Key('guest-home-groups')),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
     expect(find.text('Nhóm · Đăng nhập để dùng nhóm'), findsOneWidget);
-    expect(find.text('Nhập hoặc quét hóa đơn'), findsOneWidget);
     expect(find.text('Chia hóa đơn trực tiếp'), findsOneWidget);
+    expect(find.text('Đăng nhập'), findsOneWidget);
+    expect(find.text('Quay lại'), findsNothing);
+    expect(find.byKey(const Key('guest-home-search')), findsOneWidget);
     expect(find.byKey(const Key('nav-home')), findsNothing);
+    expect(
+      t.getSize(find.byKey(const Key('guest-home-search'))).width,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      t.getSize(find.byKey(const Key('guest-home-search'))).height,
+      greaterThanOrEqualTo(48),
+    );
 
     await t.tap(find.byKey(const Key('guest-home-back')));
     await t.pumpAndSettle();

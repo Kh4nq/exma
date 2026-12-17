@@ -267,7 +267,8 @@ String? resolveLogicalParentRoute(String path, {required bool isGuest}) {
     case 'claims':
       return '/bills';
     case 'debts':
-      return '/bills';
+      if (segments.length >= 2) return '/debts';
+      return isGuest ? '/guest-home' : '/bills';
     case 'settlements':
       return '/debts';
     case 'transfers':
@@ -278,8 +279,9 @@ String? resolveLogicalParentRoute(String path, {required bool isGuest}) {
     case 'payment-profile':
       return '/profile';
     case 'profile':
-    case 'notifications':
       return null;
+    case 'notifications':
+      return '/home';
     case 'search':
       return segments.length >= 2 ? '/search' : homeRoute;
     case 'stats':
@@ -579,7 +581,7 @@ class BillPage extends StatelessWidget {
           currentPath != '/guest-home' &&
           currentPath != '/home' &&
           currentPath != '/profile' &&
-          currentPath != '/notifications') {
+          (currentPath != '/debts' || isGuest)) {
         effectiveFallback = fallbackRoute ??
             resolveLogicalParentRoute(
               currentPath,
