@@ -34,6 +34,7 @@ from app.features.groups.router import (
     invitations_router,
 )
 from app.features.notifications.router import (
+    debt_reminders_router,
     devices_router,
     notifications_router,
     payment_profiles_router,
@@ -268,3 +269,4 @@ app.include_router(user_payment_profile_router, prefix=settings.api_prefix)
 app.include_router(transfer_payment_router, prefix=settings.api_prefix)
 app.include_router(devices_router, prefix=settings.api_prefix)
 app.include_router(notifications_router, prefix=settings.api_prefix)
+app.include_router(debt_reminders_router, prefix=settings.api_prefix)

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -15,26 +17,34 @@ from app.config import settings
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
 from app.core.qr_storage import resolve_safe_qr_path
-from app.core.time_utils import to_utc_iso, utc_now
+from app.core.time_utils import ensure_utc, to_utc_iso, utc_now
 from app.database import SessionLocal
 from app.features.notifications.fcm_adapter import FcmSender, get_fcm_sender
 from app.features.notifications.schemas import (
+    DebtRemindOut,
+    DebtRemindRequest,
     NotificationListOut,
     NotificationOut,
     PaymentProfileOut,
     PaymentProfileUpdateRequest,
 )
 from app.models import (
+    Bill,
+    DebtReminder,
     DeviceToken,
+    Group,
+    GroupMember,
     Notification,
     ObligationLedger,
     PaymentProfile,
+    SettlementBatch,
     TransferItem,
     User,
 )
 
 PRIVATE_QR_DIR = Path(os.getenv("PRIVATE_QR_DIR", "/app/private_qr"))
 MAX_QR_BYTES = 5 * 1024 * 1024  # 5 MB per HD06 §3.4
+DEBT_REMIND_COOLDOWN_HOURS = 24
 
 logger = logging.getLogger(__name__)
 
@@ -631,3 +641,289 @@ def dispatch_fcm_post_commit(
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             logger.warning("FCM dead-token cleanup failed: %s", type(exc).__name__)
+
+
+# ---------------------------------------------------------------------------
+# Debt Reminders (BE-K2)
+# ---------------------------------------------------------------------------
+
+
+def _authorize_and_validate_remind_scope(
+    db: Session,
+    *,
+    sender_id: str,
+    target_user_id: str,
+    group_id: str | None,
+    transfer_id: str | None,
+) -> int:
+    """Validate target existence, scope membership, and open-debt or active-transfer relation."""
+    if target_user_id == sender_id:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Không thể tự gửi nhắc nợ cho chính mình.",
+        )
+
+    target_user = db.get(User, target_user_id)
+    if target_user is None or not target_user.is_verified:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy người dùng.",
+        )
+
+    if group_id is not None:
+        group = db.get(Group, group_id)
+        if group is None:
+            raise AppError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy nhóm.",
+            )
+        sender_member = db.scalar(
+            select(GroupMember.id).where(
+                GroupMember.group_id == group_id,
+                GroupMember.user_id == sender_id,
+            )
+        )
+        if sender_member is None:
+            raise AppError(
+                status_code=403,
+                code="FORBIDDEN",
+                message="Bạn không phải thành viên của nhóm này.",
+            )
+        target_member = db.scalar(
+            select(GroupMember.id).where(
+                GroupMember.group_id == group_id,
+                GroupMember.user_id == target_user_id,
+            )
+        )
+        if target_member is None:
+            raise AppError(
+                status_code=422,
+                code="NO_OPEN_DEBT",
+                message="Người được nhắc không thuộc nhóm này hoặc không có công nợ mở trong nhóm.",
+            )
+
+    if transfer_id is not None:
+        transfer = db.get(TransferItem, transfer_id)
+        if transfer is None:
+            raise AppError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy lệnh chuyển tiền.",
+            )
+        if sender_id not in (transfer.payer_id, transfer.payee_id):
+            raise AppError(
+                status_code=403,
+                code="FORBIDDEN",
+                message="Bạn không có quyền gửi nhắc nhở cho lệnh chuyển tiền này.",
+            )
+        expected_peer = (
+            transfer.payer_id if sender_id == transfer.payee_id else transfer.payee_id
+        )
+        if target_user_id != expected_peer:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Người được nhắc không khớp với lệnh chuyển tiền đã chọn.",
+            )
+        batch = db.get(SettlementBatch, transfer.batch_id)
+        if batch is None:
+            raise AppError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy đợt tất toán.",
+            )
+        if group_id is not None and batch.group_id != group_id:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Lệnh chuyển tiền không thuộc nhóm đã chọn.",
+            )
+        if batch.status != "ISSUED" or transfer.status == "CONFIRMED":
+            raise AppError(
+                status_code=409,
+                code="INVALID_STATE_TRANSITION",
+                message="Lệnh chuyển tiền đã hoàn tất hoặc không còn hoạt động.",
+            )
+        if (
+            transfer.status in ("UNREPORTED", "DISPUTED")
+            and sender_id != transfer.payee_id
+        ):
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Chỉ bên nhận tiền mới có thể nhắc chuyển khoản cho lệnh này.",
+            )
+        return transfer.amount_vnd
+
+    ob_stmt = select(ObligationLedger).where(
+        ObligationLedger.status.in_(("OPEN", "RESERVED")),
+        ObligationLedger.remaining_amount_vnd > 0,
+        or_(
+            (ObligationLedger.debtor_id == target_user_id)
+            & (ObligationLedger.creditor_id == sender_id),
+            (ObligationLedger.debtor_id == sender_id)
+            & (ObligationLedger.creditor_id == target_user_id),
+        ),
+    )
+    if group_id is not None:
+        ob_stmt = ob_stmt.join(Bill, Bill.id == ObligationLedger.bill_id).where(
+            Bill.group_id == group_id
+        )
+
+    net_owed_to_sender = 0
+    for ob in db.scalars(ob_stmt).all():
+        if ob.creditor_id == sender_id:
+            net_owed_to_sender += ob.remaining_amount_vnd
+        else:
+            net_owed_to_sender -= ob.remaining_amount_vnd
+
+    transfer_stmt = (
+        select(TransferItem.id)
+        .join(SettlementBatch, SettlementBatch.id == TransferItem.batch_id)
+        .where(
+            SettlementBatch.status == "ISSUED",
+            or_(
+                (TransferItem.payee_id == sender_id)
+                & (TransferItem.payer_id == target_user_id)
+                & (
+                    TransferItem.status.in_(
+                        ("UNREPORTED", "PENDING_CONFIRMATION", "DISPUTED")
+                    )
+                ),
+                (TransferItem.payer_id == sender_id)
+                & (TransferItem.payee_id == target_user_id)
+                & (TransferItem.status == "PENDING_CONFIRMATION"),
+            ),
+        )
+        .limit(1)
+    )
+    if group_id is not None:
+        transfer_stmt = transfer_stmt.where(SettlementBatch.group_id == group_id)
+
+    has_active_transfer = db.scalar(transfer_stmt) is not None
+    if net_owed_to_sender <= 0 and not has_active_transfer:
+        raise AppError(
+            status_code=422,
+            code="NO_OPEN_DEBT",
+            message="Không có khoản nợ mở hoặc lệnh chuyển chưa xác nhận cần nhắc trong phạm vi này.",
+        )
+
+    return max(0, net_owed_to_sender)
+
+
+def create_debt_reminder(
+    db: Session,
+    *,
+    current_user: User,
+    body: DebtRemindRequest,
+) -> tuple[dict, list[NotificationEvent]]:
+    """Enforce 24h cooldown per (sender, target) pair, persist reminder & DEBT_REMINDER notification."""
+    owed_amount_vnd = _authorize_and_validate_remind_scope(
+        db,
+        sender_id=current_user.id,
+        target_user_id=body.target_user_id,
+        group_id=body.group_id,
+        transfer_id=body.transfer_id,
+    )
+
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        # Serialize concurrent reminder checks per (sender, target) without changing DB schema.
+        db.execute(
+            text(
+                "SELECT pg_advisory_xact_lock(hashtext(:lock_ns), hashtext(:lock_target))"
+            ),
+            {
+                "lock_ns": f"debt_remind:{current_user.id}",
+                "lock_target": body.target_user_id,
+            },
+        )
+
+    now = utc_now()
+    cutoff = now - timedelta(hours=DEBT_REMIND_COOLDOWN_HOURS)
+    recent = db.scalar(
+        select(DebtReminder)
+        .where(
+            DebtReminder.sender_id == current_user.id,
+            DebtReminder.target_user_id == body.target_user_id,
+            DebtReminder.created_at > cutoff,
+        )
+        .order_by(DebtReminder.created_at.desc(), DebtReminder.id.desc())
+        .limit(1)
+    )
+    if recent is not None:
+        next_allowed_at = ensure_utc(recent.created_at) + timedelta(
+            hours=DEBT_REMIND_COOLDOWN_HOURS
+        )
+        retry_after_seconds = max(1, math.ceil((next_allowed_at - now).total_seconds()))
+        raise AppError(
+            status_code=429,
+            code="RATE_LIMITED",
+            message="Bạn đã gửi lời nhắc gần đây. Vui lòng thử lại sau 24 giờ.",
+            details={
+                "retry_after_seconds": retry_after_seconds,
+                "next_allowed_at": to_utc_iso(next_allowed_at),
+            },
+        )
+
+    reminder = DebtReminder(
+        id=uuid7_str(),
+        sender_id=current_user.id,
+        target_user_id=body.target_user_id,
+        created_at=now,
+    )
+    db.add(reminder)
+    db.flush()
+
+    resource_type = "TRANSFER" if body.transfer_id else "DEBTS"
+    resource_id = body.transfer_id or current_user.id
+    if body.message:
+        body_text = f"{current_user.display_name}: {body.message}"
+    elif body.transfer_id:
+        body_text = (
+            f"{current_user.display_name} nhắc bạn kiểm tra lệnh chuyển tiền đang chờ xử lý."
+        )
+    elif owed_amount_vnd > 0:
+        body_text = (
+            f"{current_user.display_name} nhắc bạn thanh toán khoản nợ {owed_amount_vnd:,} đ."
+        )
+    else:
+        body_text = (
+            f"{current_user.display_name} nhắc bạn kiểm tra khoản công nợ đang mở."
+        )
+
+    saved_events = persist_notifications(
+        db,
+        [
+            NotificationEvent(
+                user_id=body.target_user_id,
+                event_type="DEBT_REMINDER",
+                resource_type=resource_type,
+                resource_id=resource_id,
+                event_dedup_key=f"debt_reminder:{reminder.id}",
+                title="Nhắc nhở công nợ",
+                body=body_text,
+            )
+        ],
+    )
+
+    notification_id = (
+        saved_events[0].notification_id or "" if saved_events else ""
+    )
+    out = DebtRemindOut(
+        reminder_id=reminder.id,
+        notification_id=notification_id,
+        sender_id=current_user.id,
+        target_user_id=body.target_user_id,
+        group_id=body.group_id,
+        transfer_id=body.transfer_id,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        created_at=to_utc_iso(now) or "",
+        cooldown_until=to_utc_iso(now + timedelta(hours=DEBT_REMIND_COOLDOWN_HOURS))
+        or "",
+    ).model_dump()
+    return out, saved_events
