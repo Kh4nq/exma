@@ -114,6 +114,55 @@ jobs:
           ruff check .
           pytest -v
 
+  deploy-backend:
+    name: Deploy Backend to Cloud
+    needs: [changes, backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      CLOUD_API_BASE_URL: ${{ secrets.CLOUD_API_BASE_URL }}
+    steps:
+      - name: Trigger Cloud Backend Deploy Hook
+        id: trigger
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_DEPLOY_HOOK_URL:-}" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL is not configured yet; skipping deploy."
+            echo "triggered=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          curl -fsS --max-time 30 -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
+          echo "triggered=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Cloud /health returns 200
+        if: steps.trigger.outputs.triggered == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="${CLOUD_API_BASE_URL:-}"
+          BASE="${BASE%/}"
+          BASE="${BASE%/api/v1}"
+          if [ -z "$BASE" ]; then
+            echo "::error::CLOUD_API_BASE_URL secret must be set to verify deployed /health."
+            exit 1
+          fi
+          HEALTH_URL="${BASE}/health"
+          sleep 15
+          for i in $(seq 1 18); do
+            STATUS="$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 "$HEALTH_URL" || echo "000")"
+            if [ "$STATUS" = "200" ]; then
+              echo "Cloud health check OK ($i/18): $(cat /tmp/health.json)"
+              exit 0
+            fi
+            echo "Waiting for Cloud backend ($i/18), status=$STATUS..."
+            sleep 10
+          done
+          echo "::error::Cloud /health did not return 200 in time (last status=$STATUS): $(cat /tmp/health.json 2>/dev/null || true)"
+          exit 1
+
   ci-success:
     name: CI Success
     needs: [changes, flutter, backend]

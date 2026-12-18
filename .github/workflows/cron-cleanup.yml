@@ -1,0 +1,46 @@
+name: Daily Expired Records Cleanup
+
+on:
+  schedule:
+    # 03:00 Asia/Ho_Chi_Minh daily
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Count expired records without deleting'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    name: Trigger Backend Cron Cleanup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUD_API_BASE_URL: ${{ secrets.CLOUD_API_BASE_URL }}
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - name: Call POST /api/v1/internal/cron/cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          RAW="${CLOUD_API_BASE_URL:-}"
+          if [ -z "$RAW" ]; then
+            RAW="${API_BASE_URL:-}"
+          fi
+          BASE="${RAW%/}"
+          BASE="${BASE%/api/v1}"
+          if [ -z "$BASE" ] || [ -z "${CRON_SECRET:-}" ]; then
+            echo "::notice::CLOUD_API_BASE_URL or CRON_SECRET is not configured yet; skipping cleanup."
+            exit 0
+          fi
+          RESP="$(curl -fsS --max-time 60 -X POST \
+            "${BASE}/api/v1/internal/cron/cleanup?dry_run=${DRY_RUN}" \
+            -H "X-Cron-Secret: ${CRON_SECRET}")"
+          echo "Cleanup summary: $RESP"
