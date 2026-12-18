@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
@@ -62,9 +63,11 @@ void main() {
       );
       await t.pumpAndSettle();
 
-      // 1) /bills -> /groups -> create group -> pushReplacement keeps stack -> back -> /groups -> back -> /bills
+      // 1) /bills -> /home -> /groups -> create group -> pushReplacement keeps stack -> back -> /groups -> back -> /home
       expect(router.state.matchedLocation, '/bills');
-      await _tapVisible(t, find.byKey(const Key('vault-quick-groups')));
+      await _tapVisible(t, find.byKey(const Key('nav-home')));
+      expect(router.state.matchedLocation, '/home');
+      await _tapVisible(t, find.byKey(const Key('home-all-groups')));
       expect(router.state.matchedLocation, '/groups');
 
       await _tapVisible(t, find.byKey(const Key('open-create-group')));
@@ -86,7 +89,7 @@ void main() {
 
       await t.pageBack();
       await t.pumpAndSettle();
-      expect(router.state.matchedLocation, '/bills');
+      expect(router.state.matchedLocation, '/home');
 
       // Newly created group is live in billGroupsProvider (no static override)
       final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
@@ -96,26 +99,22 @@ void main() {
         containsAll(['Nhà chung', 'Nhóm Du Lịch Đà Lạt']),
       );
 
-      // 2) /bills -> /debts -> back -> /bills
-      await _tapVisible(t, find.byKey(const Key('vault-quick-debts')));
+      // 2) /home -> /debts tab -> check balance
+      await _tapVisible(t, find.byKey(const Key('nav-debts')));
       expect(router.state.matchedLocation, '/debts');
       expect(find.text('270.000 đ'), findsWidgets);
-      await t.pageBack();
-      await t.pumpAndSettle();
-      expect(router.state.matchedLocation, '/bills');
 
-      // 3) /bills -> /stats -> back -> /bills
-      await _tapVisible(t, find.byKey(const Key('vault-quick-stats')));
+      // 3) /debts -> /profile tab -> /stats -> back -> /profile
+      await _tapVisible(t, find.byKey(const Key('nav-profile')));
+      expect(router.state.matchedLocation, '/profile');
+      await _tapVisible(t, find.byKey(const Key('profile-monthly-spend-card')));
       expect(router.state.matchedLocation, '/stats');
       expect(find.byKey(const Key('stats-total-spent-card')), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
-      expect(router.state.matchedLocation, '/bills');
-
-      // 4) /bills -> /profile -> filter tile (PAID) -> /bills -> back to /profile without corrupting UNPAID count!
-      await _tapVisible(t, find.byKey(const Key('vault-profile-action')));
       expect(router.state.matchedLocation, '/profile');
 
+      // 4) /profile -> filter tile (PAID) -> /bills tab -> return to /profile without corrupting UNPAID count!
       final unpaidCard = find.byKey(const Key('profile-payment-count-UNPAID'));
       expect(
         find.descendant(of: unpaidCard, matching: find.text('1')),
@@ -126,8 +125,7 @@ void main() {
       expect(router.state.matchedLocation, '/bills');
       expect(container.read(billFilterProvider).paymentStatus, 'PAID');
 
-      await t.pageBack();
-      await t.pumpAndSettle();
+      await _tapVisible(t, find.byKey(const Key('nav-profile')));
       expect(router.state.matchedLocation, '/profile');
 
       // Even though billFilterProvider is still 'PAID', ProfileScreen reads unfiltered bills so UNPAID stays 1!
@@ -197,6 +195,7 @@ void main() {
           overrides: [
             billRepositoryProvider.overrideWithValue(guestRepo),
             billSessionProvider.overrideWithValue(guestSession),
+            tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
             billRouterProvider.overrideWithValue(router),
           ],
           child: const BillsApp(),
@@ -216,10 +215,11 @@ void main() {
       await t.pumpAndSettle();
       expect(router.state.matchedLocation, '/guest-home');
 
-      // 2) /guest-home -> /bills (Guest BillVaultScreen) -> account-only notification bell hidden
+      // 2) /guest-home -> /bills (Guest BillVaultScreen) -> account-only bell/profile hidden
       await _tapVisible(t, find.byKey(const Key('guest-home-bills')));
       expect(router.state.matchedLocation, '/bills');
       expect(find.byKey(const Key('vault-notifications-action')), findsNothing);
+      expect(find.byKey(const Key('vault-profile-action')), findsNothing);
 
       // 3) /bills -> /search -> back -> /bills
       await _tapVisible(t, find.byKey(const Key('vault-search-action')));
@@ -230,19 +230,13 @@ void main() {
       await t.pumpAndSettle();
       expect(router.state.matchedLocation, '/bills');
 
-      // 4) /bills -> /login (pushed, preserving Guest stack) -> back -> /bills -> back -> /guest-home
-      await _tapVisible(t, find.byKey(const Key('vault-profile-action')));
-      expect(router.state.matchedLocation, '/login');
-      expect(find.text('Đăng nhập ExMa'), findsOneWidget);
-      expect(router.canPop(), isTrue);
-
-      await t.pageBack();
-      await t.pumpAndSettle();
-      expect(router.state.matchedLocation, '/bills');
-
+      // 4) /bills -> back -> /guest-home -> Đăng nhập (/login) -> /login
       await t.pageBack();
       await t.pumpAndSettle();
       expect(router.state.matchedLocation, '/guest-home');
+      await _tapVisible(t, find.byKey(const Key('guest-home-back')));
+      expect(router.state.matchedLocation, '/login');
+      expect(find.text('Đăng nhập ExMa'), findsOneWidget);
     },
   );
 
@@ -392,6 +386,7 @@ void main() {
 
       router2.push('/bills/${BillFixtures.h01.id}');
       await t.pumpAndSettle();
+      await _tapVisible(t, find.byKey(const Key('bill-detail-more-menu')));
       await _tapVisible(t, find.byKey(const Key('cancel-bill-button')));
       expect(router2.state.matchedLocation, '/bills/${BillFixtures.h01.id}/cancel');
 
@@ -580,13 +575,25 @@ void main() {
       expect(find.text('Công nợ'), findsOneWidget);
       assertCleanLayout('DebtsScreen');
 
-      // 4) ProfileScreen (/profile) + top-level logout reachability
+      // 4) ProfileScreen (/profile) -> QR button & bottom logout >= 48dp, zero overflow
       router.go('/profile');
       await t.pumpAndSettle();
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
-      final logoutRect = t.getRect(find.byKey(const Key('profile-logout')));
-      expect(logoutRect.top, lessThan(200));
+      expect(
+        t.getSize(find.byKey(const Key('profile-open-payment-info'))).height,
+        greaterThanOrEqualTo(48),
+      );
       assertCleanLayout('ProfileScreen');
+      await t.scrollUntilVisible(
+        find.byKey(const Key('profile-logout')),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(
+        t.getSize(find.byKey(const Key('profile-logout'))).height,
+        greaterThanOrEqualTo(48),
+      );
 
       // 5) ItemSearchScreen (/search) + Filter Sheet
       router.go('/search');

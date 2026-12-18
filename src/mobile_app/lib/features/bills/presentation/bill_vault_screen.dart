@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
-import '../../notifications/application/notification_controller.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -66,7 +65,6 @@ class BillVaultScreen extends ConsumerWidget {
     final session = ref.watch(billSessionProvider);
     final participants = ref.watch(billParticipantsProvider);
     final groups = ref.watch(billGroupsProvider);
-    final unreadCount = ref.watch(unreadNotificationCountProvider);
     final isStaleCache = result.valueOrNull?.isFromStaleCache ?? false;
     final showOffline = session.isOffline || isStaleCache;
 
@@ -86,26 +84,6 @@ class BillVaultScreen extends ConsumerWidget {
           onPressed: () => context.push('/search'),
           icon: const Icon(Icons.search_rounded),
         ),
-        if (!session.isGuest)
-          IconButton(
-            key: const Key('vault-notifications-action'),
-            tooltip: 'Thông báo',
-            onPressed: () => context.push('/notifications'),
-            icon: unreadCount > 0
-                ? Badge.count(
-                    count: unreadCount,
-                    child: const Icon(Icons.notifications_outlined),
-                  )
-                : const Icon(Icons.notifications_outlined),
-          ),
-        IconButton(
-          key: const Key('vault-profile-action'),
-          tooltip: session.isGuest ? 'Đăng nhập' : 'Hồ sơ',
-          onPressed: () => session.isGuest
-              ? context.push('/login')
-              : context.push('/profile'),
-          icon: const Icon(Icons.person_outline_rounded),
-        ),
       ],
       bottom: session.isAuthenticated
           ? null
@@ -121,84 +99,6 @@ class BillVaultScreen extends ConsumerWidget {
           message: isStaleCache
               ? 'Đang ngoại tuyến — dữ liệu lưu có thể đã cũ'
               : 'Đang ngoại tuyến — hiển thị dữ liệu cục bộ',
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: session.isGuest
-                ? [
-                    ActionChip(
-                      key: const Key('vault-quick-stats'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.bar_chart_rounded,
-                        size: 16,
-                        color: ExmaColors.olive,
-                      ),
-                      label: const Text('Thống kê tháng'),
-                      onPressed: () => context.push('/stats'),
-                    ),
-                    ActionChip(
-                      key: const Key('vault-quick-groups'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.groups_outlined,
-                        size: 16,
-                        color: ExmaColors.olive,
-                      ),
-                      label: const Text('Nhóm'),
-                      onPressed: () => context.push('/groups'),
-                    ),
-                    ActionChip(
-                      key: const Key('vault-quick-login'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.login_rounded,
-                        size: 16,
-                        color: ExmaColors.olive,
-                      ),
-                      label: const Text('Đăng nhập'),
-                      onPressed: () => context.push('/login'),
-                    ),
-                  ]
-                : [
-                    ActionChip(
-                      key: const Key('vault-quick-groups'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.groups_outlined,
-                        size: 16,
-                        color: ExmaColors.olive,
-                      ),
-                      label: const Text('Nhóm'),
-                      onPressed: () => context.push('/groups'),
-                    ),
-                    ActionChip(
-                      key: const Key('vault-quick-debts'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.account_balance_wallet_outlined,
-                        size: 16,
-                        color: ExmaColors.olive,
-                      ),
-                      label: const Text('Công nợ'),
-                      onPressed: () => context.push('/debts'),
-                    ),
-                    ActionChip(
-                      key: const Key('vault-quick-stats'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.bar_chart_rounded,
-                        size: 16,
-                        color: ExmaColors.olive,
-                      ),
-                      label: const Text('Thống kê'),
-                      onPressed: () => context.push('/stats'),
-                    ),
-                  ],
-          ),
         ),
         VaultSegmentedToggle(
           isTrashSelected: false,
@@ -228,7 +128,7 @@ class BillVaultScreen extends ConsumerWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: ExmaColors.pastel,
                   foregroundColor: ExmaColors.pastelInk,
-                  minimumSize: const Size(0, 38),
+                  minimumSize: const Size(48, 48),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -460,8 +360,11 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
   void initState() {
     super.initState();
     final f = ref.read(billFilterProvider);
-    from.text = f.fromDate ?? '';
-    to.text = f.toDate ?? '';
+    from.text = (f.fromDate != null && f.fromDate!.isNotEmpty)
+        ? formatDateVi(f.fromDate!)
+        : '';
+    to.text =
+        (f.toDate != null && f.toDate!.isNotEmpty) ? formatDateVi(f.toDate!) : '';
     group = f.groupId;
     person = f.participantId;
     payment = f.paymentStatus;
@@ -477,7 +380,7 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
   Future<void> _pickFilterDate(TextEditingController target) async {
     final minDate = DateTime(2000);
     final maxDate = DateTime(2100, 12, 31);
-    final rawInitial = DateTime.tryParse(target.text.trim()) ?? DateTime.now();
+    final rawInitial = tryParseFlexibleDate(target.text) ?? DateTime.now();
     final initialDate = rawInitial.isBefore(minDate)
         ? minDate
         : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
@@ -488,13 +391,18 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
       lastDate: maxDate,
     );
     if (picked == null || !mounted) return;
-    final yyyy = picked.year.toString().padLeft(4, '0');
-    final mm = picked.month.toString().padLeft(2, '0');
-    final dd = picked.day.toString().padLeft(2, '0');
     setState(() {
-      target.text = '$yyyy-$mm-$dd';
+      target.text = formatDateInputVi(picked);
       error = null;
     });
+  }
+
+  String? _dateHelper(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    final iso = parseFlexibleDateToIso(s);
+    if (iso == null) return 'Định dạng dd/MM/yyyy';
+    return formatDateVi(iso);
   }
 
   @override
@@ -536,11 +444,8 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                   onChanged: (_) => setState(() => error = null),
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Từ ngày',
-                    hintText: '2026-11-01',
-                    helperText: RegExp(r'^\d{4}-\d{2}-\d{2}$')
-                            .hasMatch(from.text.trim())
-                        ? formatDateVi(from.text.trim())
-                        : null,
+                    hintText: '01/11/2026',
+                    helperText: _dateHelper(from.text),
                     suffixIcon: IconButton(
                       key: const Key('pick-filter-from-date'),
                       tooltip: 'Chọn từ ngày',
@@ -559,11 +464,8 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
                   onChanged: (_) => setState(() => error = null),
                   decoration: exmaEmbeddedDecoration(
                     labelText: 'Đến ngày',
-                    hintText: '2026-11-30',
-                    helperText:
-                        RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(to.text.trim())
-                            ? formatDateVi(to.text.trim())
-                            : null,
+                    hintText: '30/11/2026',
+                    helperText: _dateHelper(to.text),
                     suffixIcon: IconButton(
                       key: const Key('pick-filter-to-date'),
                       tooltip: 'Chọn đến ngày',
@@ -680,22 +582,21 @@ class _BillFilterDialogState extends ConsumerState<BillFilterDialog> {
           onPressed: () {
             final fromText = from.text.trim();
             final toText = to.text.trim();
-            bool valid(String s) =>
-                s.isEmpty ||
-                (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s) &&
-                    DateTime.tryParse(s)?.toIso8601String().substring(0, 10) ==
-                        s);
-            if (!valid(fromText) ||
-                !valid(toText) ||
-                (fromText.isNotEmpty &&
-                    toText.isNotEmpty &&
-                    fromText.compareTo(toText) > 0)) {
-              setState(() => error = 'Kiểm tra khoảng ngày');
+            final fromIso =
+                fromText.isEmpty ? null : parseFlexibleDateToIso(fromText);
+            final toIso =
+                toText.isEmpty ? null : parseFlexibleDateToIso(toText);
+            if ((fromText.isNotEmpty && fromIso == null) ||
+                (toText.isNotEmpty && toIso == null) ||
+                (fromIso != null &&
+                    toIso != null &&
+                    fromIso.compareTo(toIso) > 0)) {
+              setState(() => error = 'Kiểm tra khoảng ngày (dd/MM/yyyy)');
               return;
             }
             ref.read(billFilterProvider.notifier).state = BillFilter(
-              fromDate: fromText.isEmpty ? null : fromText,
-              toDate: toText.isEmpty ? null : toText,
+              fromDate: fromIso,
+              toDate: toIso,
               groupId: isGuest ? null : safeGroup,
               participantId: safePerson,
               paymentStatus: isGuest ? null : payment,

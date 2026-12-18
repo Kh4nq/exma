@@ -77,6 +77,19 @@ def update_me_payment_profile_hd06(
     return resp
 
 
+@user_payment_profile_router.get("/qr")
+def get_my_qr(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    raw_bytes, media_type = service.get_my_qr_bytes(db, current_user=current_user)
+    return Response(
+        content=raw_bytes,
+        media_type=media_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
 @user_payment_profile_router.post("/qr")
 def upload_my_qr(
     request: Request,

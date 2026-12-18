@@ -25,6 +25,7 @@ void main() {
     'resolveLogicalParentRoute maps every deep-linked / go() screen to its safe parent',
     () {
       expect(resolveLogicalParentRoute('/bills', isGuest: false), isNull);
+      expect(resolveLogicalParentRoute('/bills', isGuest: true), '/guest-home');
       expect(resolveLogicalParentRoute('/guest-home', isGuest: true), isNull);
       expect(
         resolveLogicalParentRoute('/bills/trash', isGuest: false),
@@ -126,7 +127,12 @@ void main() {
       // Fallback back button is present on deep-linked detail screen
       expect(find.byKey(const Key('bill-page-fallback-back')), findsOneWidget);
       // Guest owner check with null userId still recognizes 'guest_0001'
+      expect(find.byKey(const Key('bill-detail-more-menu')), findsOneWidget);
+      await t.tap(find.byKey(const Key('bill-detail-more-menu')));
+      await t.pumpAndSettle();
       expect(find.byKey(const Key('cancel-bill-button')), findsOneWidget);
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
       // Null merchantName does not leave a dangling bullet
       expect(find.text('07/11/2026 • '), findsNothing);
       expect(find.text('07/11/2026'), findsOneWidget);
@@ -140,7 +146,7 @@ void main() {
   );
 
   testWidgets(
-    'BillVaultScreen exposes quick navigation chips, hides Guest bell, pushes /login, and populates BillFilterDialog dynamically',
+    'BillVaultScreen removes duplicate nav chips/header buttons and populates BillFilterDialog dynamically',
     (t) async {
       final repo = MockBillRepository();
       final authRouter = createBillRouter(initialLocation: '/bills');
@@ -166,11 +172,17 @@ void main() {
       );
       await t.pumpAndSettle();
 
-      // Authenticated reachability strip + notifications action
-      expect(find.byKey(const Key('vault-quick-groups')), findsOneWidget);
-      expect(find.byKey(const Key('vault-quick-debts')), findsOneWidget);
-      expect(find.byKey(const Key('vault-quick-stats')), findsOneWidget);
-      expect(find.byKey(const Key('vault-notifications-action')), findsOneWidget);
+      // P0: duplicate navigation chips & redundant bell/profile actions removed
+      expect(find.byKey(const Key('vault-search-action')), findsOneWidget);
+      expect(find.byKey(const Key('vault-quick-groups')), findsNothing);
+      expect(find.byKey(const Key('vault-quick-debts')), findsNothing);
+      expect(find.byKey(const Key('vault-quick-stats')), findsNothing);
+      expect(find.byKey(const Key('vault-notifications-action')), findsNothing);
+      expect(find.byKey(const Key('vault-profile-action')), findsNothing);
+      expect(
+        t.getSize(find.byKey(const Key('vault-filter-pill'))).height,
+        greaterThanOrEqualTo(48),
+      );
 
       // Without static overrides, BillFilterDialog dynamically watches groups & participants
       await _tap(t, find.byKey(const Key('vault-filter-pill')));
@@ -193,7 +205,7 @@ void main() {
       expect(filtered.length, lessThan(unfiltered.length));
       expect(unfiltered.length, 4);
 
-      // Switch to Guest session -> hides bell, shows Thống kê tháng, and pushes /login keeping stack
+      // Switch to Guest session -> keeps clean AppBar and shows fallback back to /guest-home
       final guestRouter = createBillRouter(initialLocation: '/bills');
       addTearDown(guestRouter.dispose);
       await t.pumpWidget(
@@ -216,11 +228,12 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.byKey(const Key('vault-notifications-action')), findsNothing);
-      expect(find.text('Thống kê tháng'), findsOneWidget);
-      await t.tap(find.byKey(const Key('vault-profile-action')));
+      expect(find.byKey(const Key('vault-profile-action')), findsNothing);
+      expect(find.byKey(const Key('vault-quick-stats')), findsNothing);
+      expect(find.byKey(const Key('bill-page-fallback-back')), findsOneWidget);
+      await t.tap(find.byKey(const Key('bill-page-fallback-back')));
       await t.pumpAndSettle();
-      expect(find.text('Đăng nhập ExMa'), findsOneWidget);
-      expect(guestRouter.canPop(), isTrue);
+      expect(guestRouter.state.matchedLocation, '/guest-home');
     },
   );
 

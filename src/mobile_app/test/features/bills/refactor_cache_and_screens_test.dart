@@ -224,8 +224,9 @@ void main() {
     expect(find.textContaining('Đang ngoại tuyến'), findsOneWidget);
     expect(find.textContaining('An ứng'), findsWidgets);
     expect(find.textContaining('${BillFixtures.an} ứng'), findsNothing);
-    expect(find.byKey(const Key('vault-notifications-action')), findsOneWidget);
-    expect(find.byKey(const Key('vault-profile-action')), findsOneWidget);
+    expect(find.byKey(const Key('vault-search-action')), findsOneWidget);
+    expect(find.byKey(const Key('vault-notifications-action')), findsNothing);
+    expect(find.byKey(const Key('vault-profile-action')), findsNothing);
   });
 
   testWidgets(

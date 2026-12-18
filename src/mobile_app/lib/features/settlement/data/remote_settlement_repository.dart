@@ -444,6 +444,11 @@ class RemotePaymentProfileRepository implements PaymentProfileRepository {
   }
 
   @override
+  Future<List<int>> getMyQrBytes() {
+    return _client.getBytes('/users/me/payment-profile/qr');
+  }
+
+  @override
   Future<List<int>> getTransferRecipientQrBytes(String transferId) {
     return _client.getBytes('/transfers/$transferId/recipient-qr');
   }

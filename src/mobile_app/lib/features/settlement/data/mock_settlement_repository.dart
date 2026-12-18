@@ -577,7 +577,7 @@ class MockSettlementRepository
       throw const ApiError(
         statusCode: 409,
         code: 'SOURCE_ALREADY_RESERVED',
-        message: 'Nguồn nghĩa vụ không còn mở hoặc đã được giữ chỗ.',
+        message: 'Khoản nợ không còn mở hoặc đang nằm trong đợt tất toán khác.',
       );
     }
     if (sourceSnapshots != null && sourceSnapshots.isNotEmpty) {
@@ -1173,6 +1173,19 @@ class MockSettlementRepository
     );
     _profiles[currentUserId] = next;
     return next;
+  }
+
+  @override
+  Future<List<int>> getMyQrBytes() async {
+    final bytes = _qrBytesByUser[currentUserId];
+    if (bytes == null) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Bạn chưa tải lên ảnh QR.',
+      );
+    }
+    return bytes;
   }
 
   @override
