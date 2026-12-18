@@ -539,6 +539,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
 
+    await t.scrollUntilVisible(
+      find.byKey(const Key('profile-logout')),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('profile-logout')));
     await t.pumpAndSettle();
 

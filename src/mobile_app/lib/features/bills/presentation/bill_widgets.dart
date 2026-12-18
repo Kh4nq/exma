@@ -59,6 +59,60 @@ String formatDateVi(String isoDate) {
   return '${parts[2]}/${parts[1]}/${parts[0]}';
 }
 
+/// Formats a [DateTime] into `dd/MM/yyyy` for Vietnamese date input fields.
+String formatDateInputVi(DateTime date) {
+  final dd = date.day.toString().padLeft(2, '0');
+  final mm = date.month.toString().padLeft(2, '0');
+  final yyyy = date.year.toString().padLeft(4, '0');
+  return '$dd/$mm/$yyyy';
+}
+
+/// Parses `dd/MM/yyyy` (also tolerating `d/M/yyyy`, `dd-MM-yyyy`, or ISO
+/// `YYYY-MM-DD`) and returns normalized `YYYY-MM-DD`, or `null` if invalid.
+String? parseFlexibleDateToIso(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return null;
+
+  int? year;
+  int? month;
+  int? day;
+  final isoMatch = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(s);
+  if (isoMatch != null) {
+    year = int.tryParse(isoMatch.group(1)!);
+    month = int.tryParse(isoMatch.group(2)!);
+    day = int.tryParse(isoMatch.group(3)!);
+  } else {
+    final viMatch = RegExp(r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$').firstMatch(s);
+    if (viMatch != null) {
+      day = int.tryParse(viMatch.group(1)!);
+      month = int.tryParse(viMatch.group(2)!);
+      year = int.tryParse(viMatch.group(3)!);
+    }
+  }
+  if (year == null || month == null || day == null) return null;
+  if (year < 2000 ||
+      year > 2100 ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31) {
+    return null;
+  }
+  final dt = DateTime(year, month, day);
+  if (dt.year != year || dt.month != month || dt.day != day) return null;
+  final yyyy = year.toString().padLeft(4, '0');
+  final mm = month.toString().padLeft(2, '0');
+  final dd = day.toString().padLeft(2, '0');
+  return '$yyyy-$mm-$dd';
+}
+
+/// Parses a `dd/MM/yyyy` or ISO `YYYY-MM-DD` date string into a [DateTime].
+DateTime? tryParseFlexibleDate(String raw) {
+  final iso = parseFlexibleDateToIso(raw);
+  if (iso == null) return null;
+  return DateTime.tryParse(iso);
+}
+
 /// Formats an ISO-8601 UTC/local timestamp into `dd/MM/yyyy HH:mm`.
 String formatDateTimeVi(String rawTimestamp) {
   final parsed = DateTime.tryParse(rawTimestamp.trim());
@@ -244,7 +298,7 @@ bool _resolveIsGuest(BuildContext context) {
 /// or deep link (`!Navigator.of(context).canPop()`).
 String? resolveLogicalParentRoute(String path, {required bool isGuest}) {
   final normalized = path.isEmpty ? '/' : path;
-  if (normalized == '/bills' ||
+  if ((normalized == '/bills' && !isGuest) ||
       normalized == '/guest-home' ||
       normalized == '/home') {
     return null;
@@ -256,7 +310,7 @@ String? resolveLogicalParentRoute(String path, {required bool isGuest}) {
 
   switch (segments.first) {
     case 'bills':
-      if (segments.length <= 1) return null;
+      if (segments.length <= 1) return isGuest ? '/guest-home' : null;
       if (segments.length == 2) {
         return homeRoute;
       }
@@ -545,8 +599,8 @@ class BillPage extends StatelessWidget {
         style: IconButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: ExmaColors.pastelInk,
-          fixedSize: const Size(40, 40),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: const Size(48, 48),
+          fixedSize: const Size(48, 48),
           padding: EdgeInsets.zero,
           shape: const CircleBorder(
             side: BorderSide(color: ExmaColors.border),
@@ -617,43 +671,46 @@ class BillPage extends StatelessWidget {
                 }
                 router!.go(effectiveFallback!);
               },
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: ExmaColors.pastel,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: ExmaColors.calloutBorder,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.arrow_back_rounded,
-                        size: 20,
-                        color: ExmaColors.olive,
-                      ),
-                    ),
-                    if (showBackLabel) ...[
-                      const SizedBox(width: 8),
-                      const Flexible(
-                        child: Text(
-                          'Quay lại',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: ExmaColors.olive,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: ExmaColors.pastel,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: ExmaColors.calloutBorder,
                           ),
                         ),
+                        child: const Icon(
+                          Icons.arrow_back_rounded,
+                          size: 20,
+                          color: ExmaColors.olive,
+                        ),
                       ),
+                      if (showBackLabel) ...[
+                        const SizedBox(width: 8),
+                        const Flexible(
+                          child: Text(
+                            'Quay lại',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: ExmaColors.olive,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

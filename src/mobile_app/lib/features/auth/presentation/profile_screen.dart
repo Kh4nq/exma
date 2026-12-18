@@ -13,7 +13,7 @@ import '../application/auth_controller.dart';
 
 /// `/profile` dashboard (`UI-64` & `UI-76`):
 /// - Search (`🔍` -> `/search`) & Settings (`⚙️` -> `/payment-profile` & Logout)
-/// - Preserves `'Hồ sơ cá nhân'` title and direct `Key('profile-logout')` button (`y < 180px`)
+/// - Payment profile & QR button `>= 48dp` inside profile card; logout in `⚙️` and at bottom
 /// - `CHI TIÊU CỦA BẠN` card with 4-month `recent_months` bar chart (-> `/stats`)
 /// - `↗ Cần trả` & `↙ Cần nhận` cards (-> `/debts`)
 /// - `TRẠNG THÁI THANH TOÁN` 3 count tiles (-> `/bills`, isolated from active vault filters).
@@ -229,69 +229,55 @@ class ProfileScreen extends ConsumerWidget {
         Card(
           margin: const EdgeInsets.only(bottom: 6),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ExmaAvatar(session.displayName ?? 'Người dùng', size: 34),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        session.displayName ?? 'Người dùng',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (hasEmail)
-                        Text(
-                          session.email!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: ExmaColors.mutedInk,
+                Row(
+                  children: [
+                    ExmaAvatar(session.displayName ?? 'Người dùng', size: 40),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            session.displayName ?? 'Người dùng',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
+                          if (hasEmail)
+                            Text(
+                              session.email!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: ExmaColors.mutedInk,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                IconButton(
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
                   key: const Key('profile-open-payment-info'),
-                  tooltip: 'Thông tin nhận tiền',
-                  style: IconButton.styleFrom(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
                     backgroundColor: ExmaColors.pastel,
-                    foregroundColor: ExmaColors.olive,
-                    fixedSize: const Size(36, 36),
-                    padding: EdgeInsets.zero,
+                    foregroundColor: ExmaColors.pastelInk,
+                    side: const BorderSide(color: ExmaColors.calloutBorder),
                   ),
                   onPressed: () => context.push('/payment-profile'),
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                ),
-                const SizedBox(width: 6),
-                FilledButton(
-                  key: const Key('profile-logout'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  onPressed: authState.isLoading
-                      ? null
-                      : () => _performLogout(context, ref),
-                  child: const Text('Đăng xuất'),
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 19),
+                  label: const Text('Thông tin nhận tiền & QR'),
                 ),
               ],
             ),
@@ -452,7 +438,7 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => context.push('/debts'),
+                    onTap: () => context.go('/debts'),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -511,7 +497,7 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => context.push('/debts'),
+                    onTap: () => context.go('/debts'),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -582,7 +568,7 @@ class ProfileScreen extends ConsumerWidget {
                         onTap: () {
                           ref.read(billFilterProvider.notifier).state =
                               BillFilter(paymentStatus: statusKey, limit: 100);
-                          context.push('/bills');
+                          context.go('/bills');
                         },
                         child: Padding(
                           padding: const EdgeInsets.all(10),
@@ -626,7 +612,7 @@ class ProfileScreen extends ConsumerWidget {
             onTap: () {
               ref.read(billFilterProvider.notifier).state =
                   const BillFilter(limit: 100);
-              context.push('/bills');
+              context.go('/bills');
             },
             leading: const ExmaBadgeIcon(
               Icons.receipt_long_outlined,
@@ -648,6 +634,22 @@ class ProfileScreen extends ConsumerWidget {
               Icons.chevron_right_rounded,
               color: ExmaColors.olive,
             ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: TextButton.icon(
+            key: const Key('profile-logout'),
+            style: TextButton.styleFrom(
+              foregroundColor: ExmaColors.dangerInk,
+              minimumSize: const Size(160, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            ),
+            onPressed: authState.isLoading
+                ? null
+                : () => _performLogout(context, ref),
+            icon: const Icon(Icons.logout_rounded, size: 19),
+            label: const Text('Đăng xuất'),
           ),
         ),
       ],

@@ -153,7 +153,8 @@ void main() {
     });
     await tap(t, find.text('Chốt hóa đơn'));
     expect(find.text('Chi tiết hóa đơn'), findsOneWidget);
-    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsNothing);
     expect(find.text('Sửa bản nháp'), findsNothing);
     expect(
         editor.confirmed!.obligations.map((o) => o.originalAmountVnd).toList(),
@@ -172,7 +173,7 @@ void main() {
     }
     expect(find.text('33.334 đ'), findsOneWidget);
     expect(find.text('33.333 đ'), findsNWidgets(2));
-    expect(find.textContaining('Đồng dư 1 đ'), findsOneWidget);
+    expect(find.textContaining('Phần lẻ 1 đ'), findsOneWidget);
     await tap(t, find.byKey(const Key('save-item')));
     await tap(t, find.byKey(const Key('next-step')));
     expect(find.text('33.334 đ'), findsWidgets);
@@ -305,7 +306,8 @@ void main() {
     expect(find.text('Bữa tối nhà mình'), findsOneWidget);
     expect(find.text('Nháp đi chợ'), findsNothing);
     await tap(t, find.text('Bữa tối nhà mình'));
-    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsNothing);
   });
   testWidgets('vault empty, loading, error and retry states', (t) async {
     final repo = MockBillRepository(state: MockBillState.empty);
@@ -362,7 +364,7 @@ void main() {
     await t.enterText(
         find.widgetWithText(TextField, 'Đến ngày'), '2026-11-01');
     await tap(t, find.text('Áp dụng'));
-    expect(find.text('Kiểm tra khoảng ngày'), findsOneWidget);
+    expect(find.textContaining('Kiểm tra khoảng ngày'), findsOneWidget);
     expect(c.read(billFilterProvider).fromDate, isNull);
   });
   testWidgets(

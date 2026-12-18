@@ -1110,8 +1110,9 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
-      expect(find.byKey(const Key('stats-back-overview')), findsOneWidget);
-      await _tap(t, find.byKey(const Key('stats-back-overview')));
+      expect(find.byKey(const Key('stats-back-overview')), findsNothing);
+      expect(find.byKey(const Key('search-stats-fallback-back')), findsOneWidget);
+      await _tap(t, find.byKey(const Key('search-stats-fallback-back')));
       expect(guestErrRouter.state.matchedLocation, '/guest-home');
     },
   );

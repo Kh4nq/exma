@@ -149,11 +149,6 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
           final _ =
               await ref.refresh(monthlyStatsProvider(selectedMonth).future);
         },
-        bottom: FilledButton(
-          key: const Key('stats-back-overview'),
-          onPressed: () => popOrGo(context, homeRoute),
-          child: const Text('Về tổng quan'),
-        ),
         children: [
           Text(
             friendlySearchStatsError(
@@ -198,11 +193,6 @@ class _MonthlyStatsScreenState extends ConsumerState<MonthlyStatsScreen> {
             final _ =
                 await ref.refresh(monthlyStatsProvider(selectedMonth).future);
           },
-          bottom: FilledButton(
-            key: const Key('stats-back-overview'),
-            onPressed: () => popOrGo(context, homeRoute),
-            child: const Text('Về tổng quan'),
-          ),
           children: [
             OfflineBanner(
               isOffline: env.isFromStaleCache || session.isOffline,

@@ -202,6 +202,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       _pendingUploadQrPath = null;
       if (!mounted) return;
       ref.invalidate(myPaymentProfileProvider);
+      ref.invalidate(myQrImageBytesProvider);
       setState(() {
         _busy = false;
         _localPreviewBytes = pickedBytes;
@@ -257,6 +258,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       _pendingDeleteQrKey = null;
       if (!mounted) return;
       ref.invalidate(myPaymentProfileProvider);
+      ref.invalidate(myQrImageBytesProvider);
       setState(() {
         _busy = false;
         _localPreviewBytes = null;
@@ -323,11 +325,23 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         final profile = env.data;
         _hydrateFrom(profile);
         final isStale = env.isFromStaleCache;
+        final serverQrAsync = (profile.hasQr && _localPreviewBytes == null)
+            ? ref.watch(myQrImageBytesProvider)
+            : null;
 
         return PopScope(
           canPop: !_busy,
           child: BillPage(
             title: 'Thông tin nhận tiền',
+            onRefresh: _busy
+                ? null
+                : () async {
+                    ref.invalidate(myPaymentProfileProvider);
+                    ref.invalidate(myQrImageBytesProvider);
+                    try {
+                      await ref.read(myPaymentProfileProvider.future);
+                    } catch (_) {}
+                  },
             bottom: FilledButton(
               key: const Key('save-payment-profile'),
               onPressed:
@@ -456,7 +470,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                                 ),
                                 Text(
                                   profile.hasQr
-                                      ? 'Đã tải lên vùng private — chỉ chia sẻ đúng quyền'
+                                      ? 'Đã lưu ảnh QR — chỉ hiển thị cho người cần chuyển tiền cho bạn'
                                       : 'Thêm ảnh QR PNG/JPEG (tối đa 5 MB) từ thư viện',
                                 ),
                               ],
@@ -471,7 +485,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                           child: Image.memory(
                             _localPreviewBytes!,
                             key: const Key('local-qr-preview-image'),
-                            height: 160,
+                            height: 180,
                             cacheWidth: 660,
                             fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) => const Icon(
@@ -481,34 +495,55 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                             ),
                           ),
                         ),
-                      ] else if (profile.hasQr) ...[
+                      ] else if (profile.hasQr && serverQrAsync != null) ...[
                         const SizedBox(height: 12),
-                        Container(
-                          key: const Key('active-qr-status-card'),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: ExmaColors.pastel,
-                            borderRadius: BorderRadius.circular(12),
+                        serverQrAsync.when(
+                          skipLoadingOnRefresh: false,
+                          loading: () => Container(
+                            key: const Key('server-qr-loading'),
+                            height: 140,
+                            decoration: BoxDecoration(
+                              color: ExmaColors.cream,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: ExmaColors.border),
+                            ),
+                            alignment: Alignment.center,
+                            child: const CircularProgressIndicator(),
                           ),
-                          child: const Row(
-                            children: [
-                              Icon(
-                                Icons.verified_outlined,
-                                color: ExmaColors.olive,
-                                size: 20,
+                          error: (_, __) => _ActiveQrFallbackCard(
+                            canRetry: !isStale && !_busy,
+                            onRetry: () =>
+                                ref.invalidate(myQrImageBytesProvider),
+                          ),
+                          data: (bytes) {
+                            if (bytes == null || bytes.isEmpty) {
+                              return const _ActiveQrFallbackCard();
+                            }
+                            return Container(
+                              key: const Key('server-qr-preview-card'),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: ExmaColors.cream,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: ExmaColors.border),
                               ),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Mã QR đang hoạt động trên máy chủ',
-                                  style: TextStyle(
-                                    color: ExmaColors.pastelInk,
-                                    fontWeight: FontWeight.w600,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(
+                                  bytes,
+                                  key: const Key('server-qr-preview-image'),
+                                  height: 200,
+                                  cacheWidth: 660,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.qr_code_2_rounded,
+                                    size: 96,
+                                    color: ExmaColors.olive,
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
                       ],
                       const SizedBox(height: 14),
@@ -540,6 +575,61 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ActiveQrFallbackCard extends StatelessWidget {
+  final bool canRetry;
+  final VoidCallback? onRetry;
+
+  const _ActiveQrFallbackCard({
+    this.canRetry = false,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('active-qr-status-card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: ExmaColors.pastel,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.verified_outlined,
+                color: ExmaColors.olive,
+                size: 20,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Mã QR đã lưu trên máy chủ',
+                  style: TextStyle(
+                    color: ExmaColors.pastelInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (canRetry && onRetry != null) ...[
+            const SizedBox(height: 6),
+            TextButton.icon(
+              key: const Key('retry-load-my-qr'),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Tải lại ảnh QR'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

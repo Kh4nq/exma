@@ -827,7 +827,7 @@ class _BillItemDialogState extends ConsumerState<BillItemDialog> {
                   effectiveMode == 'EQUAL' &&
                   item.lineTotalVnd % ids.length != 0)
                 const Text(
-                  'Đồng dư 1 đ được phân bổ cố định để tổng phần chia khớp tuyệt đối.',
+                  'Phần lẻ 1 đ được cộng cố định để tổng tiền chia khớp tuyệt đối.',
                 ),
               if (widget.editor.scope != 'PERSONAL')
                 OutlinedButton(

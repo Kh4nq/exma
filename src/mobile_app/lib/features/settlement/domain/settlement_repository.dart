@@ -75,5 +75,7 @@ abstract class PaymentProfileRepository {
 
   Future<PaymentProfileDto> deleteMyQrImage({String? idempotencyKey});
 
+  Future<List<int>> getMyQrBytes();
+
   Future<List<int>> getTransferRecipientQrBytes(String transferId);
 }

@@ -267,7 +267,7 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
                 if (preview.voidedObligations.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Không có nghĩa vụ nợ cần vô hiệu hóa.'),
+                    child: Text('Không có khoản nợ nào bị ảnh hưởng.'),
                   )
                 else
                   for (final o in preview.voidedObligations)

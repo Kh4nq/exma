@@ -151,7 +151,7 @@ class SettlementDetailScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Các nghĩa vụ nguồn trong đợt đã được quyết toán về 0 đ.',
+                      'Các khoản nợ trong đợt đã được tất toán về 0 đ.',
                       style: TextStyle(color: ExmaColors.pastelInk),
                     ),
                   ],

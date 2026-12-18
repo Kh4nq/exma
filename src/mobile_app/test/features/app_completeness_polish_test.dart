@@ -14,6 +14,7 @@ import 'package:exma_mobile/features/bills/application/bill_editor_controller.da
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
+import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_repository.dart';
@@ -337,7 +338,8 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.textContaining('Không thể hoàn tất'), findsNothing);
-    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsNothing);
   });
 
   testWidgets(
@@ -369,7 +371,8 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.textContaining('Không thể hoàn tất'), findsNothing);
-    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsNothing);
   });
 
   testWidgets(
@@ -586,8 +589,19 @@ class _QrUploadApiClient implements ApiClient {
       throw UnimplementedError();
 
   @override
-  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
-      throw UnimplementedError();
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) async {
+    if (path == '/users/me/payment-profile/qr') {
+      if (!_hasQr) {
+        throw const ApiError(
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'Bạn chưa tải lên ảnh QR.',
+        );
+      }
+      return lastFileBytes ?? kSampleQrPngBytes;
+    }
+    throw UnimplementedError();
+  }
 }
 
 class _LiveUnreadNotifRepo implements NotificationRepository {
