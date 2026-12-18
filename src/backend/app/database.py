@@ -1,19 +1,63 @@
+import logging
 from collections.abc import Generator
+from urllib.parse import parse_qsl, urlsplit
 
-from sqlalchemy import create_engine
+import psycopg2
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import settings
+from app.config import normalize_database_url, settings
 
-_engine_kwargs: dict = {
-    "pool_pre_ping": True,
-    "pool_size": 10,
-    "max_overflow": 20,
-    "pool_recycle": 1800,
-    "pool_timeout": 15,
-}
-if settings.database_url.startswith("postgresql"):
-    _engine_kwargs["connect_args"] = {
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "Base",
+    "SessionLocal",
+    "build_engine_kwargs",
+    "engine",
+    "get_db",
+    "is_pgbouncer_url",
+    "normalize_database_url",
+]
+
+
+def is_pgbouncer_url(url: str, *, pgbouncer_safe: bool = False) -> bool:
+    """Return True when the PostgreSQL URL uses PgBouncer / Supabase transaction pooler."""
+    if pgbouncer_safe:
+        return True
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if host.endswith(".pooler.supabase.com") or port == 6543:
+        return True
+    if "pooler" in host and port == 6543:
+        return True
+    return any(
+        k.lower() == "pgbouncer" and v.lower() == "true"
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+    )
+
+
+def build_engine_kwargs(url: str, *, pgbouncer_safe: bool = False) -> tuple[dict, bool]:
+    """Build SQLAlchemy engine kwargs, avoiding startup options rejected by PgBouncer."""
+    kwargs: dict = {
+        "pool_pre_ping": True,
+        "pool_size": 10,
+        "max_overflow": 20,
+        "pool_recycle": 1800,
+        "pool_timeout": 15,
+    }
+    if not url.startswith("postgresql"):
+        return kwargs, False
+
+    if is_pgbouncer_url(url, pgbouncer_safe=pgbouncer_safe):
+        kwargs["connect_args"] = {"connect_timeout": 5}
+        return kwargs, True
+
+    kwargs["connect_args"] = {
         "connect_timeout": 5,
         "options": (
             "-c lock_timeout=10000 "
@@ -21,8 +65,31 @@ if settings.database_url.startswith("postgresql"):
             "-c idle_in_transaction_session_timeout=60000"
         ),
     }
+    return kwargs, False
+
+
+_engine_kwargs, _apply_connect_timeouts = build_engine_kwargs(
+    settings.database_url,
+    pgbouncer_safe=settings.database_pgbouncer_safe,
+)
 
 engine = create_engine(settings.database_url, **_engine_kwargs)
+
+if _apply_connect_timeouts:
+
+    @event.listens_for(engine, "connect")
+    def _set_pgbouncer_timeouts(dbapi_connection, _connection_record) -> None:
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("SET lock_timeout = '10000'")
+            cursor.execute("SET statement_timeout = '30000'")
+        except psycopg2.Error as exc:
+            # Transaction poolers that block session-level SET should still accept connections.
+            logger.debug("Skipping PgBouncer session timeout setup: %s", exc)
+        finally:
+            cursor.close()
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

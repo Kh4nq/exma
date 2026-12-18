@@ -1,5 +1,24 @@
-from pydantic import field_validator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(url: str, *, ssl_require: bool = False) -> str:
+    """Normalize Cloud PostgreSQL URL prefixes and optionally append sslmode=require."""
+    normalized = url.strip()
+    if normalized.startswith("postgres://"):
+        normalized = "postgresql://" + normalized[len("postgres://") :]
+
+    if ssl_require and normalized.startswith("postgresql"):
+        parsed = urlsplit(normalized)
+        query_items = parse_qsl(parsed.query, keep_blank_values=True)
+        if not any(k.lower() == "sslmode" for k, _ in query_items):
+            query_items.append(("sslmode", "require"))
+            normalized = urlunsplit(
+                parsed._replace(query=urlencode(query_items))
+            )
+    return normalized
 
 
 class Settings(BaseSettings):
@@ -16,8 +35,24 @@ class Settings(BaseSettings):
     app_env: str = "development"
     api_prefix: str = "/api/v1"
     database_url: str = "postgresql://admin:exmapostgres@localhost:5432/fastapidb"
+    database_ssl_require: bool = False
+    database_pgbouncer_safe: bool = False
     jwt_secret: str = "exma_dev_only_jwt_secret_key_min_32_bytes_2026"
     cors_origins: str = "*"
+
+    # QR storage backend: "local" (Persistent Volume / local disk) or "s3" (R2 / S3 / Supabase S3)
+    qr_storage_backend: str = "local"
+    private_qr_dir: str = "/app/private_qr"
+    qr_s3_bucket: str = ""
+    qr_s3_endpoint: str = ""
+    qr_s3_region: str = "auto"
+    qr_s3_access_key: str = ""
+    qr_s3_secret_key: str = ""
+    qr_s3_key_prefix: str = "private_qr"
+    qr_s3_timeout_seconds: float = 10.0
+
+    # Optional HTTP Cron secret for POST /api/v1/internal/cron/cleanup
+    cron_secret: str = ""
 
     # HTTP Email API settings (preferred over SMTP on Cloud Hosting)
     email_provider: str = ""  # "", "http", "smtp", "console"
@@ -51,6 +86,14 @@ class Settings(BaseSettings):
     # Firebase Cloud Messaging service account path or JSON/base64 env var
     firebase_credentials_path: str = ""
     firebase_credentials_json: str = ""
+
+    @model_validator(mode="after")
+    def _normalize_db_url(self) -> "Settings":
+        self.database_url = normalize_database_url(
+            self.database_url,
+            ssl_require=self.database_ssl_require,
+        )
+        return self
 
 
 settings = Settings()
