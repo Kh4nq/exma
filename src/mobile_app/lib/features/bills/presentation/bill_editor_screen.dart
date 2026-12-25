@@ -50,6 +50,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   bool _seededInitialQuery = false;
   bool _didAutoStartOcr = false;
   bool _discardDialogOpen = false;
+  String? _lastSyncedIsoDate;
 
   @override
   void dispose() {
@@ -68,8 +69,14 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     if (_merchantCtrl.text != c.merchantName) {
       _merchantCtrl.text = c.merchantName;
     }
-    if (_dateCtrl.text != c.purchaseDate) {
-      _dateCtrl.text = c.purchaseDate;
+    if (_lastSyncedIsoDate != c.purchaseDate) {
+      _lastSyncedIsoDate = c.purchaseDate;
+      final formatted = parseFlexibleDateToIso(c.purchaseDate) != null
+          ? formatDateVi(c.purchaseDate)
+          : c.purchaseDate;
+      if (_dateCtrl.text != formatted) {
+        _dateCtrl.text = formatted;
+      }
     }
     if (c.currencyCode == 'VND') {
       if (_rateCtrl.text != '1') {
@@ -86,7 +93,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     final mm = target.month.toString().padLeft(2, '0');
     final dd = target.day.toString().padLeft(2, '0');
     final formatted = '$yyyy-$mm-$dd';
-    _dateCtrl.text = formatted;
+    _lastSyncedIsoDate = formatted;
+    _dateCtrl.text = formatDateInputVi(target);
     c.purchaseDate = formatted;
     c.purchaseDateEdited = true;
     c.changed();
@@ -119,7 +127,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   Future<void> _pickPurchaseDate(BillEditorController c) async {
     final minDate = DateTime(2000);
     final maxDate = DateTime(2100, 12, 31);
-    final rawInitial = DateTime.tryParse(c.purchaseDate.trim()) ?? DateTime.now();
+    final rawInitial = tryParseFlexibleDate(c.purchaseDate) ?? DateTime.now();
     final initialDate = rawInitial.isBefore(minDate)
         ? minDate
         : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
@@ -391,10 +399,11 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
 
     final safeGroupId =
         c.groups.any((g) => g.id == c.groupId) ? c.groupId : null;
-    final dateHelper = RegExp(r'^\d{4}-\d{2}-\d{2}$')
-            .hasMatch(c.purchaseDate.trim())
-        ? 'Hiển thị: ${formatDateVi(c.purchaseDate.trim())}'
-        : null;
+    final dateText = _dateCtrl.text.trim();
+    final dateHelper =
+        dateText.isNotEmpty && parseFlexibleDateToIso(dateText) == null
+            ? 'Định dạng dd/MM/yyyy'
+            : null;
 
     final hasMeaningfulUnsaved = c.saved == null
         ? (c.title.trim().isNotEmpty ||
@@ -590,7 +599,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           controller: _dateCtrl,
                           decoration: exmaEmbeddedDecoration(
                             labelText: 'Ngày mua',
-                            hintText: '2026-11-07',
+                            hintText: '07/11/2026',
                             helperText: dateHelper,
                             suffixIcon: IconButton(
                               key: const Key('pick-bill-date'),
@@ -604,19 +613,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                               ),
                             ),
                           ),
-                          validator: (v) {
-                            final trimmed = v?.trim() ?? '';
-                            return RegExp(r'^\d{4}-\d{2}-\d{2}$')
-                                        .hasMatch(trimmed) &&
-                                    DateTime.tryParse(trimmed)
-                                            ?.toIso8601String()
-                                            .substring(0, 10) ==
-                                        trimmed
-                                ? null
-                                : 'Ngày không hợp lệ';
-                          },
+                          validator: (v) =>
+                              parseFlexibleDateToIso(v ?? '') != null
+                                  ? null
+                                  : 'Ngày không hợp lệ (dd/MM/yyyy)',
                           onChanged: (v) {
-                            c.purchaseDate = v;
+                            final iso = parseFlexibleDateToIso(v);
+                            final next = iso ?? v.trim();
+                            _lastSyncedIsoDate = next;
+                            c.purchaseDate = next;
                             c.purchaseDateEdited = true;
                             c.changed();
                           },
@@ -730,7 +735,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                'Người ứng: ${c.ownerName}\nChủ hóa đơn ứng toàn bộ trong MVP',
+                                'Người ứng tiền: ${c.ownerName}\nMặc định chủ hóa đơn là người thanh toán trước',
                                 style: const TextStyle(
                                   color: ExmaColors.pastelInk,
                                   fontWeight: FontWeight.w500,

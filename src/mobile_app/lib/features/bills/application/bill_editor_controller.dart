@@ -835,7 +835,7 @@ class BillEditorController extends ChangeNotifier {
       if (title.trim().isEmpty) {
         error = 'Cần nhập tiêu đề hóa đơn';
       } else if (!_isValidIsoDate(purchaseDate.trim())) {
-        error = 'Ngày mua phải theo dạng YYYY-MM-DD';
+        error = 'Ngày mua phải theo dạng dd/MM/yyyy';
       } else if (scope == 'GROUP' && (groupId == null || groupId!.isEmpty)) {
         error = 'Cần chọn nhóm cho hóa đơn nhóm';
       } else if (confirm && items.isEmpty) {

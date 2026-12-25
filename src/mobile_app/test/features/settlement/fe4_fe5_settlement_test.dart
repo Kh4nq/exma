@@ -612,11 +612,23 @@ void main() {
       expect(afterSave.data.hasQr, isTrue);
 
       // Delete QR -> hasQr becomes false
+      await t.scrollUntilVisible(
+        find.byKey(const Key('delete-qr-button')),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
       await _tap(t, find.byKey(const Key('delete-qr-button')));
       expect(find.text('Đã xóa ảnh QR nhận tiền.'), findsOneWidget);
       expect((await settleRepo.getMyPaymentProfile()).data.hasQr, isFalse);
 
       // Upload QR -> hasQr becomes true again
+      await t.scrollUntilVisible(
+        find.byKey(const Key('upload-qr-button')),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
       await _tap(t, find.byKey(const Key('upload-qr-button')));
       expect(
         find.textContaining('Đã tải lên ảnh QR nhận tiền'),
@@ -882,7 +894,7 @@ void main() {
       );
 
       // Navigate /bills -> /profile -> /debts -> /settlements/new (GROUP)
-      await _tap(t, find.byKey(const Key('vault-profile-action')));
+      await _tap(t, find.byKey(const Key('nav-profile')));
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
       await _tap(t, find.byKey(const Key('profile-to-receive-card')));
       expect(find.text('Công nợ'), findsOneWidget);
@@ -942,13 +954,12 @@ void main() {
           .toString();
       expect(currentRoute, isNot('/settlements/${oldHistoricalBatch.id}'));
 
-      // Because pushReplacement preserved stack, 'Về tổng hợp công nợ' pops back to /debts -> /profile -> /bills!
+      // 'Về tổng hợp công nợ' lands on the /debts root tab, then bottom nav returns cleanly to /profile.
       await _tap(t, find.byKey(const Key('batch-go-debts')));
       expect(find.text('Công nợ'), findsOneWidget);
       expect(find.byKey(const Key('debts-go-bills-action')), findsOneWidget);
       expect(find.byKey(const Key('debts-go-profile-action')), findsOneWidget);
-      await t.pageBack();
-      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const Key('nav-profile')));
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
     },
   );
@@ -1086,7 +1097,7 @@ void main() {
   );
 
   testWidgets(
-    'UX P0-3, P0-5 & P1-4: PERSONAL scope isolation, ProfileScreen filter isolation & enum status counts, creditor QR nudge, and 360x800 (1.2x) zero-overflow with profile-logout y < 180px',
+    'UX P0-3, P0-5 & P1-4: PERSONAL scope isolation, ProfileScreen filter isolation & enum status counts, creditor QR nudge, and 360x800 (1.2x) zero-overflow with P0 profile-logout at bottom',
     (t) async {
       final billRepo = MockBillRepository();
       final groupRepo = MockGroupRepository();
@@ -1165,16 +1176,27 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.text('Chi (Bạn)'), findsOneWidget);
 
-      // Navigate to /profile on 360x800 @ 1.2x -> check zero overflow, logout y < 180px, and filter isolation!
+      // Navigate to /profile on 360x800 @ 1.2x -> verify payment-profile >= 48dp, bottom logout >= 48dp, and filter isolation!
       await _tap(t, find.byKey(const Key('debts-go-profile-action')));
       expect(t.takeException(), isNull);
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
-      final logoutCenter = t.getCenter(find.byKey(const Key('profile-logout')));
-      expect(logoutCenter.dy, lessThan(180));
+      expect(
+        t.getSize(find.byKey(const Key('profile-open-payment-info'))).height,
+        greaterThanOrEqualTo(48),
+      );
+      await t.scrollUntilVisible(
+        find.byKey(const Key('profile-logout')),
+        150,
+      );
+      await t.pumpAndSettle();
+      expect(
+        t.getSize(find.byKey(const Key('profile-logout'))).height,
+        greaterThanOrEqualTo(48),
+      );
 
       await t.scrollUntilVisible(
         find.byKey(const Key('profile-payment-count-PAID')),
-        150,
+        -150,
       );
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
@@ -1195,12 +1217,17 @@ void main() {
         findsOneWidget,
       );
 
-      // Tap PAID tile -> mutates billFilterProvider and pushes /bills -> pop back -> UNPAID count stays 1!
+      // Tap PAID tile -> mutates billFilterProvider and switches to /bills tab -> return to /profile -> UNPAID count stays 1!
       await _tap(t, find.byKey(const Key('profile-payment-count-PAID')));
       expect(t.takeException(), isNull);
-      await t.pageBack();
-      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const Key('nav-profile')));
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.byKey(const Key('profile-payment-count-UNPAID')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byKey(const Key('profile-payment-count-UNPAID')),

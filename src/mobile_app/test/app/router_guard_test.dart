@@ -180,6 +180,10 @@ void main() {
 
     await t.tap(find.text('Cà phê khách'));
     await t.pumpAndSettle();
+    expect(find.byKey(const Key('bill-detail-more-menu')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('bill-detail-more-menu')));
+    await t.pumpAndSettle();
     expect(find.byKey(const Key('cancel-bill-button')), findsOneWidget);
 
     await t.tap(find.byKey(const Key('cancel-bill-button')));

@@ -250,6 +250,11 @@ ThemeData exmaTheme() {
         textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
       ),
     ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+      ),
+    ),
     chipTheme: ChipThemeData(
       backgroundColor: Colors.white,
       selectedColor: pastel,

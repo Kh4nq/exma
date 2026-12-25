@@ -66,11 +66,6 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
         fallbackRoute: '/search',
         fallbackBackKey: const Key('search-stats-fallback-back'),
         actions: _vaultShortcutAction(context, session),
-        bottom: FilledButton(
-          key: const Key('back-to-search-results'),
-          onPressed: () => popOrGo(context, '/search'),
-          child: const Text('Về kết quả tìm kiếm'),
-        ),
         children: const [
           Text('Hãy chọn một mặt hàng từ màn Tra cứu để đối chiếu lịch sử giá.'),
         ],
@@ -103,11 +98,6 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
         onRefresh: () async {
           final _ = await ref.refresh(priceHistoryProvider(providerKey).future);
         },
-        bottom: FilledButton(
-          key: const Key('back-to-search-results'),
-          onPressed: () => popOrGo(context, '/search'),
-          child: const Text('Về kết quả tìm kiếm'),
-        ),
         children: [
           Text(
             friendlySearchStatsError(
@@ -146,11 +136,6 @@ class _PriceHistoryScreenState extends ConsumerState<PriceHistoryScreen> {
           onRefresh: () async {
             final _ = await ref.refresh(priceHistoryProvider(providerKey).future);
           },
-          bottom: FilledButton(
-            key: const Key('back-to-search-results'),
-            onPressed: () => popOrGo(context, '/search'),
-            child: const Text('Về kết quả tìm kiếm'),
-          ),
           children: [
             OfflineBanner(
               isOffline: env.isFromStaleCache || session.isOffline,
