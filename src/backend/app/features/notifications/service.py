@@ -16,7 +16,12 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
-from app.core.qr_storage import resolve_safe_qr_path
+from app.core.qr_storage import (
+    LocalQrStorageBackend,
+    QrStorageBackend,
+    get_qr_storage_backend,
+    validate_safe_qr_key,
+)
 from app.core.time_utils import ensure_utc, to_utc_iso, utc_now
 from app.database import SessionLocal
 from app.features.notifications.fcm_adapter import FcmSender, get_fcm_sender
@@ -42,7 +47,7 @@ from app.models import (
     User,
 )
 
-PRIVATE_QR_DIR = Path(os.getenv("PRIVATE_QR_DIR", "/app/private_qr"))
+PRIVATE_QR_DIR = Path(os.getenv("PRIVATE_QR_DIR", settings.private_qr_dir))
 MAX_QR_BYTES = 5 * 1024 * 1024  # 5 MB per HD06 §3.4
 DEBT_REMIND_COOLDOWN_HOURS = 24
 
@@ -66,16 +71,17 @@ class NotificationEvent:
 # ---------------------------------------------------------------------------
 
 
+def _get_qr_storage(base_dir: Path | None = None) -> QrStorageBackend:
+    if base_dir is not None:
+        return LocalQrStorageBackend(base_dir)
+    return get_qr_storage_backend(local_base_dir=PRIVATE_QR_DIR)
+
+
 def qr_file_exists(storage_key: str | None, base_dir: Path | None = None) -> bool:
-    """Return True if storage_key resolves safely inside base_dir and exists on disk."""
+    """Return True if storage_key resolves safely and exists in configured storage."""
     if not storage_key:
         return False
-    qr_dir = base_dir or PRIVATE_QR_DIR
-    try:
-        target = resolve_safe_qr_path(storage_key, qr_dir)
-    except AppError:
-        return False
-    return target.is_file()
+    return _get_qr_storage(base_dir).exists(storage_key)
 
 
 def _serialize_profile(user: User, profile: PaymentProfile | None) -> dict:
@@ -202,6 +208,19 @@ def get_user_payment_profile(
     return _serialize_profile(target, profile)
 
 
+def _discard_failed_upload(storage: QrStorageBackend, filename: str) -> None:
+    """Retry once under the profile lock, before a later upload can reuse this key."""
+    for attempt in range(2):
+        try:
+            storage.delete(filename)
+            return
+        except AppError as exc:
+            if attempt == 0 and exc.status_code == 503:
+                continue
+            logger.warning("QR rollback cleanup deferred until next delete: %s", exc.code)
+            return
+
+
 def save_my_qr_image(
     db: Session,
     *,
@@ -222,10 +241,9 @@ def save_my_qr_image(
             message="Kích thước ảnh QR phải lớn hơn 0 và không quá 5 MB.",
         )
 
-    PRIVATE_QR_DIR.mkdir(parents=True, exist_ok=True)
     ext = "png" if content_type == "image/png" else "jpg"
-    filename = f"{current_user.id}.{ext}"
-    file_path = resolve_safe_qr_path(filename, PRIVATE_QR_DIR)
+    filename = validate_safe_qr_key(f"{current_user.id}.{ext}")
+    storage = _get_qr_storage()
 
     profile = db.scalar(
         select(PaymentProfile)
@@ -233,15 +251,15 @@ def save_my_qr_image(
         .with_for_update()
     )
 
+    storage.put_bytes(filename, content, content_type)
+
     if profile and profile.qr_storage_key and profile.qr_storage_key != filename:
         try:
-            old_path = resolve_safe_qr_path(profile.qr_storage_key, PRIVATE_QR_DIR)
-            if old_path.is_file():
-                old_path.unlink(missing_ok=True)
-        except AppError:
-            pass
-
-    file_path.write_bytes(content)
+            storage.delete(profile.qr_storage_key)
+        except AppError as exc:
+            if exc.status_code != 422:
+                _discard_failed_upload(storage, filename)
+                raise
 
     now = utc_now()
     if profile is None:
@@ -268,12 +286,17 @@ def delete_my_qr_image(db: Session, *, current_user: User) -> dict:
         .with_for_update()
     )
     if profile and profile.qr_storage_key:
+        storage = _get_qr_storage()
+        # A failed format change can leave the other key behind after rollback.
+        # Delete it first so a storage outage leaves the live QR available for retry.
+        png, jpg = f"{current_user.id}.png", f"{current_user.id}.jpg"
+        if profile.qr_storage_key in (png, jpg):
+            storage.delete(jpg if profile.qr_storage_key == png else png)
         try:
-            old_path = resolve_safe_qr_path(profile.qr_storage_key, PRIVATE_QR_DIR)
-            if old_path.is_file():
-                old_path.unlink(missing_ok=True)
-        except AppError:
-            pass
+            storage.delete(profile.qr_storage_key)
+        except AppError as exc:
+            if exc.status_code != 422:
+                raise
         profile.qr_storage_key = None
         profile.version += 1
         profile.updated_at = utc_now()
@@ -327,8 +350,8 @@ def get_transfer_recipient_qr_bytes(
             code="NOT_FOUND",
             message="Người nhận chưa tải lên ảnh QR.",
         )
-    file_path = resolve_safe_qr_path(profile.qr_storage_key, PRIVATE_QR_DIR)
-    if not file_path.is_file():
+    raw_bytes = _get_qr_storage().get_bytes(profile.qr_storage_key)
+    if raw_bytes is None:
         raise AppError(
             status_code=404,
             code="NOT_FOUND",
@@ -337,7 +360,7 @@ def get_transfer_recipient_qr_bytes(
     media_type = (
         "image/png" if profile.qr_storage_key.lower().endswith(".png") else "image/jpeg"
     )
-    return file_path.read_bytes(), media_type
+    return raw_bytes, media_type
 
 
 # ---------------------------------------------------------------------------

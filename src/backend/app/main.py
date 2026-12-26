@@ -33,6 +33,7 @@ from app.features.groups.router import (
     groups_router,
     invitations_router,
 )
+from app.features.internal.router import internal_router
 from app.features.notifications.router import (
     debt_reminders_router,
     devices_router,
@@ -236,6 +237,7 @@ def _check_health(request: Request, db: Session):
             "database": "up",
             "env": settings.app_env,
             "version": settings.app_version,
+            "commit_sha": settings.app_commit_sha.strip() or None,
         },
         request,
     )
@@ -270,3 +272,4 @@ app.include_router(transfer_payment_router, prefix=settings.api_prefix)
 app.include_router(devices_router, prefix=settings.api_prefix)
 app.include_router(notifications_router, prefix=settings.api_prefix)
 app.include_router(debt_reminders_router, prefix=settings.api_prefix)
+app.include_router(internal_router, prefix=settings.api_prefix)

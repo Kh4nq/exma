@@ -1,0 +1,185 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Cloud API URL (overrides API_BASE_URL / CLOUD_API_BASE_URL secret)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    name: Build & Publish Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      INPUT_API_BASE_URL: ${{ inputs.api_base_url }}
+      SECRET_API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      SECRET_CLOUD_API_BASE_URL: ${{ secrets.CLOUD_API_BASE_URL }}
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.x'
+          cache: true
+
+      - name: Resolve API_BASE_URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          RAW="${INPUT_API_BASE_URL:-}"
+          if [ -z "$RAW" ]; then
+            RAW="${SECRET_API_BASE_URL:-}"
+          fi
+          if [ -z "$RAW" ]; then
+            RAW="${SECRET_CLOUD_API_BASE_URL:-}"
+          fi
+          RAW="${RAW%/}"
+          if [ -z "$RAW" ]; then
+            echo "::error::API_BASE_URL / CLOUD_API_BASE_URL secret (or workflow input api_base_url) is required."
+            exit 1
+          fi
+          case "$RAW" in
+            https://*|http://*) ;;
+            *)
+              echo "::error::API_BASE_URL must start with https:// or http://."
+              exit 1
+              ;;
+          esac
+          if [[ "$RAW" == */api/v1 ]]; then
+            EXMA_URL="$RAW"
+            BASE_ORIGIN="${RAW%/api/v1}"
+          else
+            BASE_ORIGIN="$RAW"
+            EXMA_URL="${RAW}/api/v1"
+          fi
+          echo "EXMA_API_BASE_URL=$EXMA_URL" >> "$GITHUB_ENV"
+          echo "API_BASE_URL=$BASE_ORIGIN" >> "$GITHUB_ENV"
+
+      - name: Inject Firebase & Release Keystore secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          IS_TAG=false
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            IS_TAG=true
+          fi
+
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > src/mobile_app/android/app/google-services.json
+          else
+            echo "::notice::GOOGLE_SERVICES_JSON_BASE64 is not set; building without google-services.json."
+          fi
+
+          HAS_KEYSTORE=false
+          HAS_PROPS=false
+          [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && HAS_KEYSTORE=true
+          [ -n "${ANDROID_KEY_PROPERTIES_BASE64:-}" ] && HAS_PROPS=true
+
+          if [ "$IS_TAG" = "true" ] && { [ "$HAS_KEYSTORE" != "true" ] || [ "$HAS_PROPS" != "true" ]; }; then
+            echo "::error::Tag release (${GITHUB_REF:-}) requires both ANDROID_KEYSTORE_BASE64 and ANDROID_KEY_PROPERTIES_BASE64 secrets."
+            exit 1
+          fi
+
+          if [ "$HAS_KEYSTORE" != "$HAS_PROPS" ]; then
+            echo "::error::Both ANDROID_KEYSTORE_BASE64 and ANDROID_KEY_PROPERTIES_BASE64 must be set together."
+            exit 1
+          fi
+
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_PROPS" = "true" ]; then
+            KEYSTORE_OUT="src/mobile_app/android/app/upload-keystore.jks"
+            PROPS_OUT="src/mobile_app/android/key.properties"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_OUT"
+            echo "$ANDROID_KEY_PROPERTIES_BASE64" | base64 -d > "$PROPS_OUT"
+            if [ ! -s "$KEYSTORE_OUT" ] || [ ! -s "$PROPS_OUT" ]; then
+              echo "::error::Decoded keystore or key.properties is empty."
+              exit 1
+            fi
+            readarray -t KEY_INFO < <(python3 -c '
+          import pathlib, sys
+          props = {}
+          for raw in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#") or "=" not in line:
+                  continue
+              k, v = line.split("=", 1)
+              props[k.strip()] = v.strip()
+          for req in ("storeFile", "storePassword", "keyAlias", "keyPassword"):
+              val = props.get(req, "")
+              if not val:
+                  print(f"MISSING:{req}", file=sys.stderr)
+                  sys.exit(2)
+              print(val)
+          ' "$PROPS_OUT")
+            STORE_FILE="${KEY_INFO[0]}"
+            STORE_PASS="${KEY_INFO[1]}"
+            KEY_ALIAS="${KEY_INFO[2]}"
+            if [ -f "src/mobile_app/android/app/$STORE_FILE" ]; then
+              RESOLVED_STORE="src/mobile_app/android/app/$STORE_FILE"
+            elif [ -f "src/mobile_app/android/$STORE_FILE" ]; then
+              RESOLVED_STORE="src/mobile_app/android/$STORE_FILE"
+            elif [ -f "$STORE_FILE" ]; then
+              RESOLVED_STORE="$STORE_FILE"
+            else
+              echo "::error::Keystore storeFile '$STORE_FILE' referenced in key.properties was not found."
+              exit 1
+            fi
+            keytool -list -keystore "$RESOLVED_STORE" -storepass "$STORE_PASS" -alias "$KEY_ALIAS" >/dev/null
+            echo "EXMA_REQUIRE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 and ANDROID_KEY_PROPERTIES_BASE64 not set; manual workflow_dispatch APK will use debug signing fallback."
+            echo "EXMA_REQUIRE_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Analyze, test & build release APK
+        working-directory: src/mobile_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter analyze
+          flutter test -j 1
+          flutter build apk --release \
+            --dart-define=EXMA_API_BASE_URL="$EXMA_API_BASE_URL" \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: exma-app-release-apk
+          path: src/mobile_app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/}"
+          APK="src/mobile_app/build/app/outputs/flutter-apk/app-release.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "ExMa $TAG" \
+              --notes "Automated release APK built against Cloud API ($EXMA_API_BASE_URL)."
+          fi
