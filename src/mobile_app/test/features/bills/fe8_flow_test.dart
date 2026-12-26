@@ -274,6 +274,7 @@ Future<void> _startMutation(WidgetTester t, String screen) async {
   if (screen == 'trash-list') {
     await _tap(t, find.byKey(Key('restore-bill-${BillFixtures.h05.id}')));
   } else if (screen == 'detail-trash') {
+    await _tap(t, find.byKey(const Key('bill-detail-more-menu')));
     await _tap(t, find.byKey(const Key('trash-draft-button')));
     await _tap(t, find.byKey(const Key('confirm-trash-draft')));
   } else {
@@ -296,6 +297,7 @@ void main() {
       );
 
       expect(find.text('Nháp đi chợ'), findsOneWidget);
+      await _tap(t, find.byKey(const Key('bill-detail-more-menu')));
       await _tap(t, find.byKey(const Key('trash-draft-button')));
       await _tap(t, find.byKey(const Key('confirm-trash-draft')));
 
@@ -367,6 +369,7 @@ void main() {
     );
 
     // Guest should NOT see account-only cancel on drafts anyway, can trash & restore
+    await _tap(t, find.byKey(const Key('bill-detail-more-menu')));
     await _tap(t, find.byKey(const Key('trash-draft-button')));
     await _tap(t, find.byKey(const Key('confirm-trash-draft')));
     expect(find.text('Thùng rác'), findsOneWidget);
@@ -386,6 +389,7 @@ void main() {
         location: '/bills/${BillFixtures.h01.id}',
       );
 
+      await _tap(t, find.byKey(const Key('bill-detail-more-menu')));
       await _tap(t, find.byKey(const Key('cancel-bill-button')));
       expect(find.text('Tác động khi hủy hóa đơn'), findsOneWidget);
       expect(find.text('90.000 đ'), findsOneWidget);
@@ -409,13 +413,13 @@ void main() {
       expect(find.text('360.000 đ'), findsOneWidget);
       expect(find.text('Lý do: Hóa đơn nhập trùng'), findsOneWidget);
       await t.scrollUntilVisible(
-        find.text('Bình trả An (Đã vô hiệu)'),
+        find.text('Bình trả An (Đã hủy)'),
         200,
         scrollable: find.byType(Scrollable),
       );
       await t.pumpAndSettle();
-      expect(find.text('Bình trả An (Đã vô hiệu)'), findsOneWidget);
-      expect(find.text('Chi trả An (Đã vô hiệu)'), findsOneWidget);
+      expect(find.text('Bình trả An (Đã hủy)'), findsOneWidget);
+      expect(find.text('Chi trả An (Đã hủy)'), findsOneWidget);
     },
   );
 
@@ -540,6 +544,7 @@ void main() {
         repo: trashRepo,
         location: '/bills/${BillFixtures.h05.id}',
       );
+      await _tap(t, find.byKey(const Key('bill-detail-more-menu')));
       await _tap(t, find.byKey(const Key('trash-draft-button')));
       await _tap(t, find.byKey(const Key('confirm-trash-draft')));
       expect(find.text('Chưa rõ kết quả thao tác'), findsOneWidget);
@@ -657,6 +662,7 @@ void main() {
       unawaited(router.push<void>(location));
       await t.pumpAndSettle();
       if (screen == 'detail-trash') {
+        await _tap(t, find.byKey(const Key('bill-detail-more-menu')));
         await _tap(t, find.byKey(const Key('trash-draft-button')));
         await t.tap(find.byKey(const Key('confirm-trash-draft')));
       } else {
@@ -666,12 +672,28 @@ void main() {
       }
       await t.pumpAndSettle();
       expect(repo.keys.length, 1);
-      expect(
-          t
-              .widget<OutlinedButton>(
-                  find.widgetWithText(OutlinedButton, 'Về kho hóa đơn'))
-              .onPressed,
-          isNull);
+      if (screen == 'trash-list') {
+        expect(
+            t
+                .widget<OutlinedButton>(
+                    find.widgetWithText(OutlinedButton, 'Về kho hóa đơn'))
+                .onPressed,
+            isNull);
+      } else if (screen == 'detail-trash') {
+        expect(
+            t
+                .widget<FilledButton>(
+                    find.byKey(const Key('edit-draft-button')))
+                .onPressed,
+            isNull);
+      } else {
+        expect(
+            t
+                .widget<FilledButton>(
+                    find.byKey(const Key('restore-draft-button')))
+                .onPressed,
+            isNull);
+      }
       await Navigator.of(t.element(find
               .text(screen == 'trash-list' ? 'Thùng rác' : 'Chi tiết hóa đơn')
               .first))

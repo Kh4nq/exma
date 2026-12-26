@@ -424,6 +424,23 @@ final myPaymentProfileProvider =
   return ref.watch(paymentProfileRepositoryProvider).getMyPaymentProfile();
 });
 
+final myQrImageBytesProvider = FutureProvider.autoDispose<Uint8List?>((ref) async {
+  final profileEnv = await ref.watch(myPaymentProfileProvider.future);
+  if (!profileEnv.data.hasQr || profileEnv.isFromStaleCache) {
+    return null;
+  }
+  try {
+    final bytes = await ref.watch(paymentProfileRepositoryProvider).getMyQrBytes();
+    if (bytes.isEmpty) return null;
+    return Uint8List.fromList(bytes);
+  } on ApiError catch (e) {
+    if (e.statusCode == 404 || e.code == 'NOT_FOUND') {
+      return null;
+    }
+    rethrow;
+  }
+});
+
 /// Unfiltered vault bills (`limit: 100`) used by `ProfileScreen`, `DebtsScreen`,
 /// and `SettlementCreateScreen` so active `billFilterProvider` filters on `/bills`
 /// never corrupt payment status counts or strip source bill titles/summaries.

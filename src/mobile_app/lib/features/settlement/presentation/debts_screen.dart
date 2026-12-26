@@ -416,7 +416,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       ),
                       leading: const ExmaBadgeIcon(Icons.info_outline_rounded),
                       title: const Text(
-                        'Không còn nghĩa vụ mở nào cần tạo đợt mới.',
+                        'Không còn khoản nợ mở nào cần tạo đợt mới.',
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: const Text(
@@ -432,7 +432,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 20),
                     child: Text(
-                      'Không còn nghĩa vụ mở nào cần tạo đợt mới.',
+                      'Không còn khoản nợ mở nào cần tạo đợt mới.',
                     ),
                   ),
               for (final src in summary.openSources)

@@ -239,7 +239,7 @@ class _ClaimSubmissionBodyState extends ConsumerState<ClaimSubmissionBody> {
       setState(() {
         _busy = false;
         _message =
-            'Đã gửi phần của bạn (Chờ duyệt — chưa phát sinh nghĩa vụ nợ cho tới khi chủ hóa đơn xác nhận).';
+            'Đã gửi phần của bạn (Chờ duyệt — chỉ tính công nợ sau khi chủ hóa đơn xác nhận).';
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {

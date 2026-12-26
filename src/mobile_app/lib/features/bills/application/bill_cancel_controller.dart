@@ -37,7 +37,7 @@ class CancelBlockInfo {
         'BILL_HAS_PENDING_TRANSFER' =>
           'Hóa đơn đang có khoản chuyển ở trạng thái chờ xác nhận hoặc cần đối chiếu. Vui lòng hoàn tất đối chiếu khoản chuyển trước khi hủy.',
         'BILL_LOCKED_IN_SETTLEMENT' =>
-          'Hóa đơn đã từng nằm trong một đợt tất toán đã phát hành nên không thể hủy để tránh sai lệch nghĩa vụ.',
+          'Hóa đơn đã từng nằm trong một đợt tất toán đã phát hành nên không thể hủy để tránh sai lệch công nợ.',
         _ => 'Hóa đơn hiện không đủ điều kiện hủy.',
       };
 }

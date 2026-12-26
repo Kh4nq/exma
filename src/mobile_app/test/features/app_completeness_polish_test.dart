@@ -14,6 +14,7 @@ import 'package:exma_mobile/features/bills/application/bill_editor_controller.da
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
+import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_repository.dart';
@@ -337,7 +338,8 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.textContaining('Không thể hoàn tất'), findsNothing);
-    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsNothing);
   });
 
   testWidgets(
@@ -369,7 +371,8 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.textContaining('Không thể hoàn tất'), findsNothing);
-    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(find.text('Đã khóa chỉnh sửa tài chính'), findsNothing);
   });
 
   testWidgets(
@@ -417,6 +420,27 @@ void main() {
     expect(fakeApi.lastFileBytes, kSampleQrPngBytes);
     expect(fakeApi.lastFileName, 'my_qr.png');
     expect(find.textContaining('Đã tải lên ảnh QR nhận tiền'), findsOneWidget);
+    expect(find.byKey(const Key('local-qr-preview-image')), findsOneWidget);
+
+    // A refresh must fetch the current server image, even with unchanged metadata.
+    await t.enterText(find.byKey(const Key('payment-bank-name')), 'Unsaved bank');
+    await t.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('local-qr-preview-image')), findsNothing);
+    expect(find.byKey(const Key('server-qr-preview-image')), findsOneWidget);
+    expect(find.text('Unsaved bank'), findsOneWidget);
+
+    // A profile update from another device must evict a local preview too.
+    await t.ensureVisible(uploadBtn);
+    await t.tap(uploadBtn);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('local-qr-preview-image')), findsOneWidget);
+    fakeApi.version++;
+    ProviderScope.containerOf(t.element(uploadBtn), listen: false)
+        .invalidate(myPaymentProfileProvider);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('server-qr-preview-image')), findsOneWidget);
+    expect(find.text('Unsaved bank'), findsOneWidget);
   });
 
   testWidgets(
@@ -508,6 +532,7 @@ class _BytesOnlyQrPicker implements BytesQrImagePicker {
 
 class _QrUploadApiClient implements ApiClient {
   bool _hasQr = false;
+  int version = 2;
   String? lastFilePath;
   List<int>? lastFileBytes;
   String? lastFileName;
@@ -527,7 +552,7 @@ class _QrUploadApiClient implements ApiClient {
         'account_holder': 'NGUYEN VAN AN',
         'account_number': '0123456789',
         'has_qr': _hasQr,
-        'version': _hasQr ? 2 : 1,
+        'version': _hasQr ? version : 1,
       },
       requestId: 'req_pp_get',
       serverTime: DateTime.utc(2026, 12, 8),
@@ -586,8 +611,19 @@ class _QrUploadApiClient implements ApiClient {
       throw UnimplementedError();
 
   @override
-  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
-      throw UnimplementedError();
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) async {
+    if (path == '/users/me/payment-profile/qr') {
+      if (!_hasQr) {
+        throw const ApiError(
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'Bạn chưa tải lên ảnh QR.',
+        );
+      }
+      return lastFileBytes ?? kSampleQrPngBytes;
+    }
+    throw UnimplementedError();
+  }
 }
 
 class _LiveUnreadNotifRepo implements NotificationRepository {

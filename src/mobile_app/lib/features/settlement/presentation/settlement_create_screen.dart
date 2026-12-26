@@ -99,7 +99,7 @@ class _SettlementCreateScreenState
     }
     if (_scope == 'PAIR' &&
         (_counterpartyId == null || _counterpartyId!.isEmpty)) {
-      setState(() => _error = 'Vui lòng chọn người đối ứng cần tất toán.');
+      setState(() => _error = 'Vui lòng chọn người cần tất toán.');
       return;
     }
 
@@ -641,7 +641,7 @@ class _SettlementCreateScreenState
             message:
                 'Đang ngoại tuyến hoặc dữ liệu lưu tạm — vui lòng làm mới khi có mạng trước khi tất toán',
           ),
-          const Text('Chọn các hóa đơn đã xác nhận có nghĩa vụ đang mở.'),
+          const Text('Chọn các hóa đơn đã xác nhận còn khoản nợ đang mở.'),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -732,7 +732,7 @@ class _SettlementCreateScreenState
                         ? _counterpartyId
                         : counterparties.first.userId,
                 isExpanded: true,
-                decoration: exmaEmbeddedDecoration(labelText: 'Người đối ứng'),
+                decoration: exmaEmbeddedDecoration(labelText: 'Thanh toán với'),
                 items: [
                   for (final cp in counterparties)
                     DropdownMenuItem(

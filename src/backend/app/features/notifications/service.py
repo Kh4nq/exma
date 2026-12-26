@@ -331,6 +331,31 @@ def get_transfer_payment_info(
     }
 
 
+def _read_profile_qr_bytes(
+    profile: PaymentProfile | None,
+    *,
+    missing_message: str,
+) -> tuple[bytes, str]:
+    """Read raw QR image bytes and MIME type safely from a PaymentProfile."""
+    if profile is None or not profile.qr_storage_key:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message=missing_message,
+        )
+    raw_bytes = _get_qr_storage().get_bytes(profile.qr_storage_key)
+    if raw_bytes is None:
+        raise AppError(
+            status_code=404,
+            code="NOT_FOUND",
+            message="Không tìm thấy tệp ảnh QR.",
+        )
+    media_type = (
+        "image/png" if profile.qr_storage_key.lower().endswith(".png") else "image/jpeg"
+    )
+    return raw_bytes, media_type
+
+
 def get_transfer_recipient_qr_bytes(
     db: Session, *, transfer_id: str, current_user_id: str
 ) -> tuple[bytes, str]:
@@ -344,23 +369,21 @@ def get_transfer_recipient_qr_bytes(
     profile = db.scalar(
         select(PaymentProfile).where(PaymentProfile.user_id == transfer.payee_id)
     )
-    if profile is None or not profile.qr_storage_key:
-        raise AppError(
-            status_code=404,
-            code="NOT_FOUND",
-            message="Người nhận chưa tải lên ảnh QR.",
-        )
-    raw_bytes = _get_qr_storage().get_bytes(profile.qr_storage_key)
-    if raw_bytes is None:
-        raise AppError(
-            status_code=404,
-            code="NOT_FOUND",
-            message="Không tìm thấy tệp ảnh QR.",
-        )
-    media_type = (
-        "image/png" if profile.qr_storage_key.lower().endswith(".png") else "image/jpeg"
+    return _read_profile_qr_bytes(
+        profile,
+        missing_message="Người nhận chưa tải lên ảnh QR.",
     )
-    return raw_bytes, media_type
+
+
+def get_my_qr_bytes(db: Session, *, current_user: User) -> tuple[bytes, str]:
+    """Return raw QR image bytes and content type for the authenticated user."""
+    profile = db.scalar(
+        select(PaymentProfile).where(PaymentProfile.user_id == current_user.id)
+    )
+    return _read_profile_qr_bytes(
+        profile,
+        missing_message="Bạn chưa tải lên ảnh QR.",
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -536,8 +536,18 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
   @override
   void initState() {
     super.initState();
-    _fromCtrl = TextEditingController(text: widget.initial.fromDate ?? '');
-    _toCtrl = TextEditingController(text: widget.initial.toDate ?? '');
+    _fromCtrl = TextEditingController(
+      text: (widget.initial.fromDate != null &&
+              widget.initial.fromDate!.isNotEmpty)
+          ? formatDateVi(widget.initial.fromDate!)
+          : '',
+    );
+    _toCtrl = TextEditingController(
+      text:
+          (widget.initial.toDate != null && widget.initial.toDate!.isNotEmpty)
+              ? formatDateVi(widget.initial.toDate!)
+              : '',
+    );
     _merchantCtrl = TextEditingController(text: widget.initial.merchant ?? '');
     _minPriceCtrl = TextEditingController(
       text: widget.initial.minUnitPriceVnd?.toString() ?? '',
@@ -558,51 +568,29 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
     super.dispose();
   }
 
-  String _isoDate(DateTime d) {
-    final yyyy = d.year.toString().padLeft(4, '0');
-    final mm = d.month.toString().padLeft(2, '0');
-    final dd = d.day.toString().padLeft(2, '0');
-    return '$yyyy-$mm-$dd';
-  }
-
   void _setQuickRange(DateTime from, DateTime to) {
     setState(() {
-      _fromCtrl.text = _isoDate(from);
-      _toCtrl.text = _isoDate(to);
+      _fromCtrl.text = formatDateInputVi(from);
+      _toCtrl.text = formatDateInputVi(to);
       _error = null;
     });
   }
 
   Future<void> _pickDate(TextEditingController target) async {
-    final minDate = DateTime(2000);
-    final maxDate = DateTime(2100, 12, 31);
-    final rawInitial = DateTime.tryParse(target.text.trim()) ?? DateTime.now();
-    final initialDate = rawInitial.isBefore(minDate)
-        ? minDate
-        : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: minDate,
-      lastDate: maxDate,
-    );
+    final picked = await pickBillDate(context, target.text);
     if (picked == null || !mounted) return;
     setState(() {
-      target.text = _isoDate(picked);
+      target.text = formatDateInputVi(picked);
       _error = null;
     });
   }
 
-  bool _validDate(String s) =>
-      s.isEmpty ||
-      (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s) &&
-          DateTime.tryParse(s)?.toIso8601String().substring(0, 10) == s);
-
   String? _dateHelperText(String raw) {
     final s = raw.trim();
     if (s.isEmpty) return null;
-    if (!_validDate(s)) return 'Định dạng YYYY-MM-DD';
-    return 'Ngày chọn: ${formatDateVi(s)}';
+    final iso = parseFlexibleDateToIso(s);
+    if (iso == null) return 'Định dạng dd/MM/yyyy';
+    return 'Ngày chọn: ${formatDateVi(iso)}';
   }
 
   String? _priceHelperText(String raw) {
@@ -614,11 +602,13 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
   }
 
   void _apply() {
-    final from = _fromCtrl.text.trim();
-    final to = _toCtrl.text.trim();
-    if (!_validDate(from) ||
-        !_validDate(to) ||
-        (from.isNotEmpty && to.isNotEmpty && from.compareTo(to) > 0)) {
+    final fromText = _fromCtrl.text.trim();
+    final toText = _toCtrl.text.trim();
+    final fromIso = fromText.isEmpty ? null : parseFlexibleDateToIso(fromText);
+    final toIso = toText.isEmpty ? null : parseFlexibleDateToIso(toText);
+    if ((fromText.isNotEmpty && fromIso == null) ||
+        (toText.isNotEmpty && toIso == null) ||
+        (fromIso != null && toIso != null && fromIso.compareTo(toIso) > 0)) {
       setState(() => _error = 'Khoảng ngày mua không hợp lệ.');
       return;
     }
@@ -638,8 +628,8 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
       context,
       ItemSearchQuery(
         q: widget.initial.q,
-        fromDate: from.isEmpty ? null : from,
-        toDate: to.isEmpty ? null : to,
+        fromDate: fromIso,
+        toDate: toIso,
         merchant: _merchantCtrl.text.trim().isEmpty
             ? null
             : _merchantCtrl.text.trim(),
@@ -722,7 +712,7 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                 decoration: exmaEmbeddedDecoration(
                   isDense: true,
                   labelText: 'Từ ngày',
-                  hintText: 'YYYY-MM-DD',
+                  hintText: '01/11/2026',
                   helperText: _dateHelperText(_fromCtrl.text),
                   suffixIcon: IconButton(
                     key: const Key('pick-search-filter-from-date'),
@@ -741,7 +731,7 @@ class _ItemSearchFilterSheetState extends State<_ItemSearchFilterSheet> {
                 decoration: exmaEmbeddedDecoration(
                   isDense: true,
                   labelText: 'Đến ngày',
-                  hintText: 'YYYY-MM-DD',
+                  hintText: '30/11/2026',
                   helperText: _dateHelperText(_toCtrl.text),
                   suffixIcon: IconButton(
                     key: const Key('pick-search-filter-to-date'),
