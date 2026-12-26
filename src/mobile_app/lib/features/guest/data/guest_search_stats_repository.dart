@@ -1,3 +1,4 @@
+import '../../../core/domain/bill_splitter.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/storage/exma_local_db.dart';
@@ -245,15 +246,48 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     final (periodStart, periodEnd) = _monthPeriod(yearMonth);
     final db = await _localDb.database;
 
-    final spentRows = await db.rawQuery('''
-      SELECT COALESCE(SUM(a.share_amount_vnd), 0) AS total_spent
-      FROM guest_item_allocations a
-      JOIN guest_bill_items i ON i.id = a.bill_item_id
-      JOIN guest_bills b ON b.id = i.bill_id
-      WHERE b.status = 'CONFIRMED'
-        AND substr(b.purchase_date, 1, 7) = ?
-        AND a.beneficiary_id = ?
-    ''', [yearMonth, _guestOwnerId]);
+    // Keep item prices gross. Apply the same two-stage rounding as monthly
+    // stats on the server, including the three preceding months.
+    final months = _trailing4Months(yearMonth);
+    final adjustedRows = await db.rawQuery('''
+      SELECT b.id, substr(b.purchase_date,1,7) AS month, b.discount_vnd, b.extra_fee_vnd,
+             a.beneficiary_id, i.category_code, SUM(a.share_amount_vnd) AS amount
+      FROM guest_bills b JOIN guest_bill_items i ON i.bill_id=b.id
+      JOIN guest_item_allocations a ON a.bill_item_id=i.id
+      WHERE b.status='CONFIRMED' AND b.discount_vnd != b.extra_fee_vnd
+        AND substr(b.purchase_date,1,7) BETWEEN ? AND ?
+      GROUP BY b.id, a.beneficiary_id, i.category_code
+    ''', [months.first, yearMonth]);
+    final byBill = <String, List<Map<String, Object?>>>{};
+    for (final row in adjustedRows) {
+      (byBill[row['id'] as String] ??= []).add(row);
+    }
+    final monthDelta = <String, int>{},
+        billDelta = <String, int>{},
+        catDelta = <String, int>{};
+    for (final entry in byBill.entries) {
+      final first = entry.value.first;
+      final month = first['month'] as String;
+      final users = <String, int>{}, categories = <String, int>{};
+      for (final row in entry.value) {
+        final id = row['beneficiary_id'] as String;
+        final amount = row['amount'] as int;
+        users[id] = (users[id] ?? 0) + amount;
+        if (id == _guestOwnerId)
+          categories[row['category_code'] as String] = amount;
+      }
+      final changes = categoryDeltas(users, categories, _guestOwnerId,
+          discountVnd: first['discount_vnd'] as int,
+          extraFeeVnd: first['extra_fee_vnd'] as int);
+      final delta = changes.values.fold<int>(0, (a, b) => a + b);
+      monthDelta[month] = (monthDelta[month] ?? 0) + delta;
+      billDelta[entry.key] = delta;
+      if (month == yearMonth) {
+        for (final e in changes.entries) {
+          catDelta[e.key] = (catDelta[e.key] ?? 0) + e.value;
+        }
+      }
+    }
 
     final advRows = await db.rawQuery('''
       SELECT COALESCE(SUM(total_amount_vnd), 0) AS total_advanced
@@ -263,7 +297,6 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
         AND payer_id = ?
     ''', [yearMonth, _guestOwnerId]);
 
-    final totalSpent = (spentRows.first['total_spent'] as int?) ?? 0;
     final totalAdvanced = (advRows.first['total_advanced'] as int?) ?? 0;
 
     final catRows = await db.rawQuery('''
@@ -280,8 +313,18 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
       ORDER BY spent_vnd DESC, i.category_code ASC
     ''', [yearMonth, _guestOwnerId]);
 
-    final byCategory = [
+    final netRows = [
       for (final row in catRows)
+        {
+          ...row,
+          'spent_vnd':
+              (row['spent_vnd'] as int) + (catDelta[row['category_code']] ?? 0)
+        }
+    ];
+    final totalSpent =
+        netRows.fold<int>(0, (s, row) => s + (row['spent_vnd'] as int));
+    final byCategory = [
+      for (final row in netRows)
         if (((row['spent_vnd'] as int?) ?? 0) > 0)
           CategorySpendDto(
             categoryCode: row['category_code'] as String,
@@ -297,7 +340,7 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
                 : 0,
             itemCount: (row['item_count'] as int?) ?? 0,
           ),
-    ];
+    ]..sort((a, b) => b.spentVnd.compareTo(a.spentVnd));
 
     final billRows = await db.rawQuery('''
       SELECT b.id AS bill_id, b.title, b.purchase_date, b.total_amount_vnd,
@@ -315,9 +358,11 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
 
     final sourceBills = <SourceBillStatsDto>[];
     for (final r in billRows) {
-      final consumed = (r['user_consumed_vnd'] as int?) ?? 0;
-      final adv =
-          (r['payer_id'] as String?) == _guestOwnerId ? (r['total_amount_vnd'] as int) : 0;
+      final consumed =
+          (r['user_consumed_vnd'] as int) + (billDelta[r['bill_id']] ?? 0);
+      final adv = (r['payer_id'] as String?) == _guestOwnerId
+          ? (r['total_amount_vnd'] as int)
+          : 0;
       if (consumed == 0 && adv == 0) continue;
       final csv = (r['cat_csv'] as String?) ?? '';
       sourceBills.add(
@@ -335,7 +380,7 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
     }
 
     final recentMonths = <RecentMonthSpendDto>[];
-    for (final m in _trailing4Months(yearMonth)) {
+    for (final m in months) {
       final mSpent = await db.rawQuery('''
         SELECT COUNT(DISTINCT b.id) AS bill_cnt,
                COALESCE(SUM(CASE WHEN a.beneficiary_id = ? THEN a.share_amount_vnd ELSE 0 END), 0) AS spent_vnd
@@ -348,7 +393,10 @@ class GuestSearchStatsRepository implements SearchRepository, StatsRepository {
       final cnt = (mSpent.first['bill_cnt'] as int?) ?? 0;
       final s = (mSpent.first['spent_vnd'] as int?) ?? 0;
       recentMonths.add(
-        RecentMonthSpendDto(month: m, totalSpentVnd: s, hasData: cnt > 0),
+        RecentMonthSpendDto(
+            month: m,
+            totalSpentVnd: s + (monthDelta[m] ?? 0),
+            hasData: cnt > 0),
       );
     }
 

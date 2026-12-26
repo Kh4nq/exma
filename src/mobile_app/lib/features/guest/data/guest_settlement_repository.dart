@@ -56,6 +56,11 @@ GuestDebtsOverview _computeGuestOverview({
       }
     }
 
+    if (bill.discountVnd != 0 || bill.extraFeeVnd != 0) {
+      for (final s in bill.participantSummaries) {
+        shareByUser[s.userId] = s.consumedVnd;
+      }
+    }
     for (final entry in shareByUser.entries) {
       final beneficiaryId = entry.key;
       final shareAmount = entry.value;

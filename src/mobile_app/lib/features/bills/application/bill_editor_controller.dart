@@ -15,8 +15,15 @@ import '../domain/bill_repository.dart';
 import '../presentation/bill_widgets.dart';
 import 'bill_providers.dart';
 
+final quickEditorProvider =
+    ChangeNotifierProvider.autoDispose<BillEditorController>(
+        (ref) => _createEditor(ref, null));
+
 final billEditorProvider = ChangeNotifierProvider.autoDispose
-    .family<BillEditorController, String>((ref, id) {
+    .family<BillEditorController, String>(
+        (ref, id) => _createEditor(ref, id == 'new' ? null : id));
+
+BillEditorController _createEditor(Ref ref, String? id) {
   final c = BillEditorController(
     ref.read(billRepositoryProvider),
     ref.watch(billSessionProvider),
@@ -30,7 +37,7 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
   // Preserve unsaved manual input if only the history source is refreshed.
   // The session watch above still disposes the editor on an account change.
   ref.listen<BillRepository>(billRepositoryProvider, (_, next) {
-    if (!c.disposed && id == 'new' && c.saved == null && !c.locked) {
+    if (!c.disposed && id == null && c.saved == null && !c.locked) {
       c._repository = next;
     } else {
       ref.invalidateSelf();
@@ -44,9 +51,9 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
     billGroupsProvider,
     (_, next) => c.updateGroups(next),
   );
-  if (id != 'new') c.load(id);
+  if (id != null) c.load(id);
   return c;
-});
+}
 
 bool _isValidIsoDate(String value) =>
     RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value) &&
@@ -220,10 +227,14 @@ class BillEditorController extends ChangeNotifier {
               .firstOrNull ??
           id;
 
-  int get total => items.fold(0, (s, i) => s + i.lineTotalVnd);
+  String? payerId;
+  String get effectivePayerId => payerId ?? ownerId;
+  int discountVnd = 0, extraFeeVnd = 0;
+  int get total => subtotal - discountVnd + extraFeeVnd;
+  int get subtotal => items.fold(0, (s, i) => s + i.lineTotalVnd);
 
   Map<String, int> get consumed {
-    final totals = <String, int>{ownerId: 0};
+    final totals = <String, int>{};
     for (final item in items) {
       if (item.beneficiaryIds.isEmpty) continue;
       final mode = scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
@@ -239,10 +250,19 @@ class BillEditorController extends ChangeNotifier {
         totals.update(e.key, (v) => v + e.value, ifAbsent: () => e.value);
       }
     }
-    return totals;
+    final result = totals.isNotEmpty &&
+            items.every((i) => i.beneficiaryIds.isNotEmpty) &&
+            checkedTotalVnd([subtotal, -discountVnd, extraFeeVnd]) != null
+        ? allocateBillAdjustments(totals,
+            discountVnd: discountVnd, extraFeeVnd: extraFeeVnd)
+        : totals;
+    return result..putIfAbsent(effectivePayerId, () => 0);
   }
 
   CreateBillInput get input => CreateBillInput(
+      payerId: payerId,
+      discountVnd: discountVnd,
+      extraFeeVnd: extraFeeVnd,
       title: title.trim(),
       merchantName: merchantName.trim().isEmpty ? null : merchantName.trim(),
       purchaseDate: purchaseDate,
@@ -299,6 +319,9 @@ class BillEditorController extends ChangeNotifier {
 
   bool get hasUnsavedChanges =>
       saved == null ||
+      saved!.payerId != effectivePayerId ||
+      saved!.discountVnd != discountVnd ||
+      saved!.extraFeeVnd != extraFeeVnd ||
       title.trim() != saved!.title.trim() ||
       merchantName.trim() != (saved!.merchantName?.trim() ?? '') ||
       purchaseDate != saved!.purchaseDate ||
@@ -405,6 +428,8 @@ class BillEditorController extends ChangeNotifier {
     if (previousScope != 'PERSONAL' && value == 'PERSONAL') {
       _stashedSharedBeneficiaries = List.of(items);
     }
+    if (scope != value || (value == "GROUP" && groupId != group))
+      payerId = null;
     scope = value;
     if (value == 'GROUP') {
       _preferredGroupId = group ?? _preferredGroupId;
@@ -631,6 +656,9 @@ class BillEditorController extends ChangeNotifier {
         // An unavailable suggestion store must never block the bill editor.
       }
       if (disposed) return;
+      payerId = b.payerId;
+      discountVnd = b.discountVnd;
+      extraFeeVnd = b.extraFeeVnd;
       title = b.title;
       merchantName = b.merchantName ?? '';
       purchaseDate = b.purchaseDate;
@@ -734,6 +762,9 @@ class BillEditorController extends ChangeNotifier {
             saved!.id,
             UpdateBillInput(
                 expectedVersion: _saveVersion!,
+                payerId: i.payerId,
+                discountVnd: i.discountVnd,
+                extraFeeVnd: i.extraFeeVnd,
                 title: i.title,
                 merchantName: i.merchantName,
                 purchaseDate: i.purchaseDate,
@@ -779,9 +810,14 @@ class BillEditorController extends ChangeNotifier {
         b.status != BillStatus.draft ||
         b.items.isEmpty ||
         b.totalAmountVnd != total ||
-        b.items.fold<int>(0, (s, i) => s + i.lineTotalVnd) != total) {
+        b.payerId != effectivePayerId ||
+        b.discountVnd != discountVnd ||
+        b.extraFeeVnd != extraFeeVnd ||
+        b.subtotalVnd != subtotal ||
+        b.items.fold<int>(0, (s, i) => s + i.lineTotalVnd) != subtotal) {
       throw StateError('Tổng hóa đơn chưa khớp');
     }
+    final raw = <String,int>{};
     for (final item in b.items) {
       if (item.quantity.lineTotalVnd(item.unitPriceVnd) != item.lineTotalVnd ||
           item.allocations.isEmpty ||
@@ -789,6 +825,16 @@ class BillEditorController extends ChangeNotifier {
               item.lineTotalVnd) {
         throw StateError('Phần chia chưa khớp');
       }
+      for (final share in item.allocations) {
+        final id = share.beneficiaryId;
+        raw[id] = (raw[id] ?? 0) + share.shareAmountVnd;
+      }
+    }
+    final savedShares = allocateBillAdjustments(raw,
+        discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd)
+      ..putIfAbsent(b.payerId, () => 0);
+    if (!mapEquals(savedShares, consumed)) {
+      throw StateError('Phần chia trong bản nháp khác với bản xem trước. Hãy kiểm tra lại trước khi chốt.');
     }
   }
 
@@ -877,7 +923,9 @@ class BillEditorController extends ChangeNotifier {
       uncertain = e;
     } catch (e, st) {
       debugPrint('BillEditorController.submit failed: $e\n$st');
-      if (e is ApiError && e.code == 'IDEMPOTENCY_IN_PROGRESS') {
+      if (e is ApiError &&
+          _isRetryableUncertainError(e) &&
+          (confirmKey != null || saveKey != null)) {
         uncertain = NetworkUncertainException(
             idempotencyKey: confirmKey ?? saveKey!,
             endpoint: confirmKey != null
@@ -890,7 +938,7 @@ class BillEditorController extends ChangeNotifier {
         if (e is ApiError && e.code == 'VERSION_CONFLICT') {
           hasVersionConflict = true;
         }
-        error = _message(e);
+        error = e is StateError ? e.message : _message(e);
       }
     } finally {
       busy = false;

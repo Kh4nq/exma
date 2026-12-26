@@ -158,6 +158,7 @@ class BillDetail {
   final String id;
   final String ownerId;
   final String payerId;
+  final int subtotalVnd, discountVnd, extraFeeVnd;
   final BillScopeType scope;
   final String? groupId;
   final String? groupName;
@@ -185,6 +186,9 @@ class BillDetail {
     required this.id,
     required this.ownerId,
     required this.payerId,
+    int? subtotalVnd,
+    this.discountVnd = 0,
+    this.extraFeeVnd = 0,
     required this.scope,
     this.groupId,
     this.groupName,
@@ -208,11 +212,14 @@ class BillDetail {
     required this.items,
     required this.participantSummaries,
     required this.obligations,
-  });
+  }) : subtotalVnd = subtotalVnd ?? totalAmountVnd + discountVnd - extraFeeVnd;
   factory BillDetail.fromJson(Map<String, dynamic> j) => BillDetail(
         id: j['id'] as String,
         ownerId: j['owner_id'] as String,
         payerId: j['payer_id'] as String,
+        subtotalVnd: j['subtotal_vnd'] as int?,
+        discountVnd: j['discount_vnd'] as int? ?? 0,
+        extraFeeVnd: j['extra_fee_vnd'] as int? ?? 0,
         scope: BillScopeType.fromJson(j['scope'] as String),
         groupId: j['group_id'] as String?,
         groupName: j['group_name'] as String?,
@@ -248,6 +255,9 @@ class BillDetail {
         'id': id,
         'owner_id': ownerId,
         'payer_id': payerId,
+        'subtotal_vnd': subtotalVnd,
+        'discount_vnd': discountVnd,
+        'extra_fee_vnd': extraFeeVnd,
         'scope': scope.toJson(),
         'group_id': groupId,
         'group_name': groupName,

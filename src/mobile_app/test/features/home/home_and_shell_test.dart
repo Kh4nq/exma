@@ -157,15 +157,15 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Chia cùng nhau'), findsOneWidget);
 
-    // Quick-add Bolt item opens /bills/quick outside MainShell; pushing full editor replaces placeholder cleanly.
+    // Quick-add Bolt item opens /bills/quick outside MainShell; full editor replaces quick entry cleanly.
     await t.tap(find.byKey(const Key('nav-add-bill')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('nav-add-bill-quick')));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('quick-split-placeholder')), findsOneWidget);
+    expect(find.byKey(const Key('quick-entry')), findsOneWidget);
     expect(find.byKey(const Key('nav-home')), findsNothing);
 
-    await t.tap(find.text('Mở nhập hóa đơn chi tiết'));
+    await t.tap(find.byKey(const Key('quick-full-editor')));
     await t.pumpAndSettle();
     expect(find.text('Thêm hóa đơn'), findsOneWidget);
 

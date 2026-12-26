@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:exma_mobile/core/storage/exma_local_db.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:exma_mobile/core/network/api_client.dart';
@@ -217,6 +219,42 @@ void main() {
     request('PUT', '/bills/$billId',
         body: {...create.toJson(), 'expected_version': 7}, idempotencyKey: key);
     decoded(result);
+  });
+  test(
+      'BE14 forwards explicit adjustments and caches the returned draft offline',
+      () async {
+    sqfliteFfiInit();
+    final db = ExmaLocalDb(
+        factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
+    addTearDown(db.close);
+    final repo = RemoteBillRepository(client,
+        cacheStore: AccountReadCacheStore(db),
+        userId: h01['owner_id'] as String);
+    const payer = '01930000-0000-7000-8000-000000000002';
+    const fields = {
+      'payer_id': payer,
+      'discount_vnd': 2000,
+      'extra_fee_vnd': 500
+    };
+    client.response = response(
+        {...h01, ...fields, 'status': 'DRAFT', 'total_amount_vnd': 358500});
+    final input = CreateBillInput.fromJson({...create.toJson(), ...fields});
+    final draft = await repo.createDraft(input, idempotencyKey: key);
+    request('POST', '/bills',
+        body: {...create.toJson(), ...fields}, idempotencyKey: key);
+    client.calls.clear();
+    await repo.updateDraft(
+        draft.id, UpdateBillInput.fromJson({...update.toJson(), ...fields}),
+        idempotencyKey: 'edit');
+    request('PUT', '/bills/${draft.id}',
+        body: {...update.toJson(), ...fields}, idempotencyKey: 'edit');
+    client.error = const SocketException('offline');
+    final cached = await repo.getBillDetail(draft.id);
+    expect(cached.isFromStaleCache, isTrue);
+    expect(cached.data.payerId, payer);
+    expect(cached.data.subtotalVnd, 360000);
+    expect(cached.data.discountVnd, 2000);
+    expect(cached.data.extraFeeVnd, 500);
   });
   test('confirmBill POST sends expected_version and caller key', () async {
     decoded(await repository.confirmBill(billId,

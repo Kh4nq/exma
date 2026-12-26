@@ -96,7 +96,14 @@ class BillItemInput {
 
 class CreateBillInput {
   final String title, purchaseDate;
-  final String? merchantName, groupId;
+  final String? merchantName, groupId, payerId;
+  final int discountVnd, extraFeeVnd;
+  int get subtotalVnd =>
+      checkedTotalVnd(items.map((i) => i.lineTotalVnd)) ??
+      (throw RangeError('Tổng hóa đơn vượt giới hạn'));
+  int get totalAmountVnd =>
+      checkedTotalVnd([subtotalVnd, -discountVnd, extraFeeVnd]) ??
+      (throw RangeError('Tổng tiền sau điều chỉnh không hợp lệ'));
   final String scope;
   final String currencyCode;
   final int exchangeRateToVnd;
@@ -107,6 +114,9 @@ class CreateBillInput {
     required this.purchaseDate,
     required this.scope,
     this.groupId,
+    this.payerId,
+    this.discountVnd = 0,
+    this.extraFeeVnd = 0,
     this.currencyCode = 'VND',
     this.exchangeRateToVnd = 1,
     required this.items,
@@ -119,8 +129,25 @@ class CreateBillInput {
     Set<String>? groupMemberIds,
   }) {
     BillScopeType.fromJson(scope);
-    if (checkedTotalVnd(items.map((item) => item.lineTotalVnd)) == null) {
-      throw RangeError('Tổng hóa đơn vượt giới hạn');
+    const maxAdjustment = 1000000000000;
+    if (discountVnd < 0 ||
+        extraFeeVnd < 0 ||
+        discountVnd > maxAdjustment ||
+        extraFeeVnd > maxAdjustment ||
+        checkedTotalVnd([subtotalVnd, -discountVnd, extraFeeVnd]) == null) {
+      throw RangeError('Tổng tiền sau điều chỉnh không hợp lệ');
+    }
+    final payer = payerId ?? ownerId;
+    if ((scope == 'PERSONAL' && payer != ownerId) ||
+        (scope == 'GROUP' &&
+            groupMemberIds != null &&
+            !groupMemberIds.contains(payer)) ||
+        (scope == 'DIRECT' &&
+            payer != ownerId &&
+            (forConfirmation ||
+                items.any((i) => i.beneficiaryIds.isNotEmpty)) &&
+            !items.any((i) => i.beneficiaryIds.contains(payer)))) {
+      throw ArgumentError('INVALID_BENEFICIARY_SCOPE');
     }
     if (title.trim().isEmpty) throw ArgumentError('Empty title');
     if (currencyCode.trim().isEmpty || exchangeRateToVnd < 1) {
@@ -154,6 +181,9 @@ class CreateBillInput {
         'purchase_date': purchaseDate,
         'scope': scope,
         'group_id': groupId,
+        if (payerId != null) 'payer_id': payerId,
+        'discount_vnd': discountVnd,
+        'extra_fee_vnd': extraFeeVnd,
         if (currencyCode != 'VND' || exchangeRateToVnd != 1) ...{
           'currency_code': currencyCode.trim().toUpperCase(),
           'exchange_rate_to_vnd':
@@ -167,6 +197,9 @@ class CreateBillInput {
         purchaseDate: j['purchase_date'] as String,
         scope: j['scope'] as String,
         groupId: j['group_id'] as String?,
+        payerId: j['payer_id'] as String?,
+        discountVnd: j['discount_vnd'] as int? ?? 0,
+        extraFeeVnd: j['extra_fee_vnd'] as int? ?? 0,
         currencyCode: (j['currency_code'] as String? ?? 'VND').toUpperCase(),
         exchangeRateToVnd: j['exchange_rate_to_vnd'] as int? ?? 1,
         items: (j['items'] as List)
@@ -184,6 +217,9 @@ class UpdateBillInput extends CreateBillInput {
     required super.purchaseDate,
     required super.scope,
     super.groupId,
+    super.payerId,
+    super.discountVnd,
+    super.extraFeeVnd,
     super.currencyCode = 'VND',
     super.exchangeRateToVnd = 1,
     required super.items,
@@ -200,6 +236,9 @@ class UpdateBillInput extends CreateBillInput {
         purchaseDate: j['purchase_date'] as String,
         scope: j['scope'] as String,
         groupId: j['group_id'] as String?,
+        payerId: j['payer_id'] as String?,
+        discountVnd: j['discount_vnd'] as int? ?? 0,
+        extraFeeVnd: j['extra_fee_vnd'] as int? ?? 0,
         currencyCode: (j['currency_code'] as String? ?? 'VND').toUpperCase(),
         exchangeRateToVnd: j['exchange_rate_to_vnd'] as int? ?? 1,
         items: (j['items'] as List)

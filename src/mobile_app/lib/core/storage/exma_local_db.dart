@@ -11,7 +11,7 @@ import 'local_bill_image_store.dart';
 class ExmaLocalDb {
   static const dbName = 'exma_local.db';
   static const defaultGuestId = 'guest_0001';
-  static const schemaVersion = 4;
+  static const schemaVersion = 5;
 
   final DatabaseFactory? _factory;
   final String? _customPath;
@@ -54,6 +54,12 @@ class ExmaLocalDb {
     }
     if (oldVersion < 3) await _createCorrections(db);
     if (oldVersion < 4) await _createGuestLocalSettlements(db);
+    if (oldVersion < 5) {
+      await db.execute(
+          'ALTER TABLE guest_bills ADD COLUMN discount_vnd INTEGER NOT NULL DEFAULT 0');
+      await db.execute(
+          'ALTER TABLE guest_bills ADD COLUMN extra_fee_vnd INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   Future<void> _createGuestLocalSettlements(Database db) async {
@@ -106,6 +112,8 @@ class ExmaLocalDb {
         id TEXT PRIMARY KEY,
         owner_id TEXT NOT NULL,
         payer_id TEXT NOT NULL,
+        discount_vnd INTEGER NOT NULL DEFAULT 0,
+        extra_fee_vnd INTEGER NOT NULL DEFAULT 0,
         scope TEXT NOT NULL,
         title TEXT NOT NULL,
         merchant_name TEXT,

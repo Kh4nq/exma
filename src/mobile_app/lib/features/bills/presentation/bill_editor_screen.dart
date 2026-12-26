@@ -9,8 +9,7 @@ import '../../ocr/data/receipt_image_memory_store.dart';
 import '../../ocr/application/ocr_providers.dart';
 import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
-import '../../search_stats/application/search_stats_providers.dart';
-import '../../settlement/application/settlement_providers.dart';
+import '../application/bill_refresh.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
@@ -188,26 +187,6 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     _syncControllers(c);
   }
 
-  void _invalidateAfterBillMutation({
-    required bool confirmed,
-    String? billId,
-  }) {
-    ref.invalidate(billListProvider);
-    ref.invalidate(unfilteredBillListProvider);
-    ref.invalidate(searchStatsVaultBillsProvider);
-    ref.invalidate(monthlyStatsProvider);
-    ref.invalidate(itemSearchResultsProvider);
-    ref.invalidate(priceHistoryProvider);
-    if (billId != null && billId.isNotEmpty) {
-      ref.invalidate(billDetailProvider(billId));
-    }
-    if (confirmed) {
-      ref.invalidate(myPersonalDebtsProvider);
-      ref.invalidate(debtsSummaryProvider);
-      ref.invalidate(settlementAllBillsProvider);
-    }
-  }
-
   void _navigateToConfirmedBill(String billId) {
     final matches =
         GoRouter.of(context).routerDelegate.currentConfiguration.matches;
@@ -228,13 +207,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     await c.submit(confirm: confirm);
     if (!mounted) return;
     if (c.confirmed != null) {
-      _invalidateAfterBillMutation(
+      invalidateBillViews(
+        ref,
         confirmed: true,
         billId: c.confirmed!.id,
       );
       _navigateToConfirmedBill(c.confirmed!.id);
     } else if (c.saved != null) {
-      _invalidateAfterBillMutation(
+      invalidateBillViews(
+        ref,
         confirmed: false,
         billId: c.saved!.id,
       );
@@ -360,13 +341,15 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         await c.checkStatus();
                         if (!context.mounted) return;
                         if (c.confirmed != null) {
-                          _invalidateAfterBillMutation(
+                          invalidateBillViews(
+                            ref,
                             confirmed: true,
                             billId: c.confirmed!.id,
                           );
                           _navigateToConfirmedBill(c.confirmed!.id);
                         } else if (c.uncertain == null && c.saved != null) {
-                          _invalidateAfterBillMutation(
+                          invalidateBillViews(
+                            ref,
                             confirmed: false,
                             billId: c.saved!.id,
                           );
@@ -724,7 +707,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                'Người ứng tiền: ${c.ownerName}\nMặc định chủ hóa đơn là người thanh toán trước',
+                                'Người ứng tiền: ${c.nameOf(c.effectivePayerId)}\nMặc định chủ hóa đơn là người thanh toán trước',
                                 style: const TextStyle(
                                   color: ExmaColors.pastelInk,
                                   fontWeight: FontWeight.w500,
@@ -1021,7 +1004,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Người ứng: ${c.ownerName} • ${scopeLabel(c.scope)}',
+                            'Người ứng: ${c.nameOf(c.effectivePayerId)} • ${scopeLabel(c.scope)}',
                           ),
                           if (c.currencyCode != 'VND') ...[
                             const SizedBox(height: 4),
@@ -1035,6 +1018,11 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             ),
                           ],
                           const Divider(height: 18),
+                          if (c.discountVnd != 0 || c.extraFeeVnd != 0) ...[
+                            amountRow('Tạm tính', c.subtotal),
+                            amountRow('Giảm giá', -c.discountVnd),
+                            amountRow('VAT/phí', c.extraFeeVnd),
+                          ],
                           amountRow('Tổng hóa đơn', c.total),
                         ],
                       ),
@@ -1053,7 +1041,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           const Divider(),
                           amountRow(
                             'Phần tự dùng • không tạo tự nợ',
-                            c.consumed[c.ownerId] ?? 0,
+                            c.consumed[c.effectivePayerId] ?? 0,
                           ),
                         ],
                       ),
@@ -1063,7 +1051,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Khoản cần trả cho ${c.ownerName}',
+                            'Khoản cần trả cho ${c.nameOf(c.effectivePayerId)}',
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
                             ),
@@ -1071,15 +1059,16 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           const SizedBox(height: 4),
                           if (c.consumed.entries
                               .where(
-                                (e) => e.key != c.ownerId && e.value > 0,
+                                (e) =>
+                                    e.key != c.effectivePayerId && e.value > 0,
                               )
                               .isEmpty)
                             const Text('Không phát sinh nợ'),
                           for (final e in c.consumed.entries.where(
-                            (e) => e.key != c.ownerId && e.value > 0,
+                            (e) => e.key != c.effectivePayerId && e.value > 0,
                           ))
                             amountRow(
-                              '${c.nameOf(e.key)} trả ${c.ownerName}',
+                              '${c.nameOf(e.key)} trả ${c.nameOf(c.effectivePayerId)}',
                               e.value,
                             ),
                         ],

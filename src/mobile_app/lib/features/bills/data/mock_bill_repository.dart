@@ -215,7 +215,7 @@ class MockBillRepository implements BillRepository {
       });
     }
 
-    final consumed = <String, int>{};
+    var consumed = <String, int>{};
     for (final itemMap in updatedItems) {
       final allocations = itemMap['allocations'] as List;
       for (final rawAlloc in allocations) {
@@ -225,6 +225,9 @@ class MockBillRepository implements BillRepository {
         consumed.update(uid, (v) => v + share, ifAbsent: () => share);
       }
     }
+    if (consumed.isNotEmpty)
+      consumed = allocateBillAdjustments(consumed,
+          discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd);
     consumed.putIfAbsent(b.payerId, () => 0);
 
     final json = b.toJson()
@@ -594,13 +597,11 @@ class MockBillRepository implements BillRepository {
           input.currencyCode == 'VND' ? 1 : input.exchangeRateToVnd,
       'id': id,
       'owner_id': ownerId,
-      'payer_id': ownerId,
+      'payer_id': input.payerId ?? ownerId,
       'group_name': resolvedGroupName,
       'items': items,
-      'total_amount_vnd': input.items.fold<int>(
-        0,
-        (sum, i) => sum + i.lineTotalVnd,
-      ),
+      'total_amount_vnd': input.totalAmountVnd,
+      'subtotal_vnd': input.subtotalVnd,
       'version': old == null ? 1 : old.version + 1,
       'content_version':
           old == null ? 1 : old.contentVersion + (contentChanged ? 1 : 0),
@@ -706,7 +707,7 @@ class MockBillRepository implements BillRepository {
           }
           if (to == BillStatus.confirmed) {
             j['confirmed_at'] = clock().toUtc().toIso8601String();
-            final consumed = <String, int>{};
+            var consumed = <String, int>{};
             for (final i in b.items) {
               for (final a in i.allocations) {
                 consumed.update(
@@ -716,27 +717,30 @@ class MockBillRepository implements BillRepository {
                 );
               }
             }
-            consumed.putIfAbsent(ownerId, () => 0);
+            if (consumed.isNotEmpty)
+              consumed = allocateBillAdjustments(consumed,
+                  discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd);
+            consumed.putIfAbsent(b.payerId, () => 0);
             j['participant_summaries'] = [
               for (final e in consumed.entries)
                 {
                   'user_id': e.key,
                   'display_name': _name(e.key),
                   'consumed_vnd': e.value,
-                  'paid_advance_vnd': e.key == ownerId ? b.totalAmountVnd : 0,
+                  'paid_advance_vnd': e.key == b.payerId ? b.totalAmountVnd : 0,
                   'net_obligation_vnd':
-                      (e.key == ownerId ? b.totalAmountVnd : 0) - e.value,
+                      (e.key == b.payerId ? b.totalAmountVnd : 0) - e.value,
                 },
             ];
             j['obligations'] = [
               for (final e in consumed.entries.where(
-                (e) => e.key != ownerId && e.value > 0,
+                (e) => e.key != b.payerId && e.value > 0,
               ))
                 {
                   'id': 'guest_obligation_${_sequence++}',
                   'bill_id': id,
                   'debtor_id': e.key,
-                  'creditor_id': ownerId,
+                  'creditor_id': b.payerId,
                   'original_amount_vnd': e.value,
                   'paid_settled_vnd': 0,
                   'netted_settled_vnd': 0,

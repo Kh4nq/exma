@@ -1,3 +1,4 @@
+import '../../../core/domain/bill_splitter.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
 import '../../bills/data/bill_fixtures.dart';
 import '../../bills/domain/bill_repository.dart';
@@ -227,6 +228,22 @@ class MockSearchStatsRepository implements SearchRepository, StatsRepository {
     }
     final (bills, isStale) = await _loadConfirmedBills();
 
+    final adjustments = <String, Map<String, int>>{};
+    for (final b in bills) {
+      if (b.discountVnd == b.extraFeeVnd) continue;
+      final users = <String, int>{}, categories = <String, int>{};
+      for (final item in b.items) {
+        final code = item.categoryCode.jsonValue;
+        for (final a in item.allocations) {
+          final id = a.beneficiaryId;
+          users[id] = (users[id] ?? 0) + a.shareAmountVnd;
+          if (id == ownerId)
+            categories[code] = (categories[code] ?? 0) + a.shareAmountVnd;
+        }
+      }
+      adjustments[b.id] = categoryDeltas(users, categories, ownerId,
+          discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd);
+    }
     var totalSpent = 0;
     var totalAdvanced = 0;
     final catMap = <String, (int spent, int count)>{};
@@ -250,6 +267,12 @@ class MockSearchStatsRepository implements SearchRepository, StatsRepository {
             catMap[code] = (prev.$1 + a.shareAmountVnd, prev.$2 + 1);
           }
         }
+      }
+      for (final e
+          in adjustments[b.id]?.entries ?? const <MapEntry<String, int>>[]) {
+        final prev = catMap[e.key]!;
+        catMap[e.key] = (prev.$1 + e.value, prev.$2);
+        userConsumed += e.value;
       }
       final userAdv = b.payerId == ownerId ? b.totalAmountVnd : 0;
       totalSpent += userConsumed;
@@ -295,6 +318,7 @@ class MockSearchStatsRepository implements SearchRepository, StatsRepository {
       for (final b in bills) {
         if (!b.purchaseDate.startsWith('$ym-')) continue;
         hasAny = true;
+        mSpent += adjustments[b.id]?.values.fold<int>(0, (a, b) => a + b) ?? 0;
         for (final i in b.items) {
           for (final a in i.allocations) {
             if (a.beneficiaryId == ownerId) mSpent += a.shareAmountVnd;
