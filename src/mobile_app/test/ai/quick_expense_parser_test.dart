@@ -9,10 +9,11 @@ import 'package:exma_mobile/shared/enums.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../tool/ai/quick_expense_benchmark.dart'
+    show defaultGroups, defaultPeople, noisyInput;
+
 void main() {
   const parser = VietnameseQuickExpenseParser();
-  const defaultPeople = ['An', 'Bình', 'Chi', 'Mai', 'Huy', 'Trường'];
-  const defaultGroups = ['Nhà chung', 'Team đi làm', 'Du lịch Đà Lạt'];
 
   group('1. Core AI12 examples & contract guarantees', () {
     test('01. "Bình mượn 200k" -> PAYER_LENDS_ALL, current user lends Binh',
@@ -562,13 +563,10 @@ void main() {
       expect(withDate.totalAmountVnd, 120000);
     });
 
-    test('46. Very long noisy input finishes safely under 5 ms', () {
-      final noisy = 'Ăn lẩu 450k chia Bình Chi ${'ghi chú thêm ' * 60}';
-      final sw = Stopwatch()..start();
-      final res = parser.parse(noisy, knownPeople: defaultPeople);
-      sw.stop();
+    test('46. Very long noisy input retains the amount and flags truncation', () {
+      final res = parser.parse(noisyInput, knownPeople: defaultPeople);
       expect(res.totalAmountVnd, 450000);
-      expect(sw.elapsedMicroseconds / 1000.0, lessThan(5.0));
+      expect(res.ambiguityReasons, contains(QuickExpenseAmbiguity.inputTruncated));
     });
   });
 
@@ -781,91 +779,22 @@ void main() {
     });
   });
 
-  group('8. Latency benchmark (DoD < 5 ms)', () {
-    test('49. Cold & warm parse latency across 20 diverse inputs is < 5 ms',
-        () {
-      final manyPeople = [
-        for (var i = 1; i <= 20; i++) 'Thành viên $i',
-        ...defaultPeople,
-      ];
-      final manyGroups = [
-        for (var i = 1; i <= 10; i++) 'Nhóm số $i',
-        ...defaultGroups,
-      ];
-      const samples = [
-        'Bình mượn 200k',
-        'An trả lẩu 450k chia Bình Chi',
-        'Phở 120k chia đôi Mai',
-        'Cafe 90k nhóm Nhà chung',
-        'Lẩu 480k chia Bình Chi',
-        'binh muon 200k',
-        'an tra lau 450k chia binh chi',
-        'pho 120k chia doi mai',
-        'cafe 90k nhom nha chung',
-        'Tiền nhà 1.5tr chia Bình Chi',
-        'Cà phê 35k x2',
-        '2 ly trà sữa 35k/ly',
-        'Phở 60k + Trà đá 10k chia Bình',
-        'Lẩu 400k Bình 150k Chi 250k',
-        'Ăn trưa 300k chia 70% 30% Bình Chi',
-        'Vé máy bay 1.500.000đ',
-        'Grab 15/12 18:30 65k',
-        'Bình 200k',
-        'Đi ăn lẩu với Bình',
-        'Khoản chi dài với nhiều từ mô tả đi siêu thị mua đồ dùng sinh hoạt 250k chia đôi Mai',
-      ];
-
-      // Measure cold first parse on a fresh parser instance.
-      const coldParser = VietnameseQuickExpenseParser();
-      final coldSw = Stopwatch()..start();
-      coldParser.parse(
-        samples.first,
-        knownPeople: manyPeople,
-        knownGroups: manyGroups,
-      );
-      coldSw.stop();
-      final coldMs = coldSw.elapsedMicroseconds / 1000.0;
-
-      // Warm up JIT.
-      for (var w = 0; w < 5; w++) {
-        for (final s in samples) {
-          parser.parse(s, knownPeople: manyPeople, knownGroups: manyGroups);
-        }
-      }
-
-      const iterations = 50;
-      final latenciesUs = <int>[];
-      for (var iter = 0; iter < iterations; iter++) {
-        for (final s in samples) {
-          final sw = Stopwatch()..start();
-          parser.parse(s, knownPeople: manyPeople, knownGroups: manyGroups);
-          sw.stop();
-          latenciesUs.add(sw.elapsedMicroseconds);
-        }
-      }
-
-      latenciesUs.sort();
-      final count = latenciesUs.length;
-      final meanMs =
-          latenciesUs.reduce((a, b) => a + b) / count / 1000.0;
-      final p50Ms = latenciesUs[(count * 0.50).floor()] / 1000.0;
-      final p95Ms = latenciesUs[(count * 0.95).floor()] / 1000.0;
-      final p99Ms = latenciesUs[(count * 0.99).floor()] / 1000.0;
-      final maxMs = latenciesUs.last / 1000.0;
-
-      // ignore: avoid_print
-      print(
-        'AI12_BENCHMARK n=$count cold_ms=${coldMs.toStringAsFixed(3)} '
-        'mean_ms=${meanMs.toStringAsFixed(3)} '
-        'p50_ms=${p50Ms.toStringAsFixed(3)} '
-        'p95_ms=${p95Ms.toStringAsFixed(3)} '
-        'p99_ms=${p99Ms.toStringAsFixed(3)} '
-        'max_ms=${maxMs.toStringAsFixed(3)}',
-      );
-
-      expect(coldMs, lessThan(5.0));
-      expect(p95Ms, lessThan(5.0));
-      expect(maxMs, lessThan(5.0));
-    });
-  });
+  test('49. Cold, warm and long input parses stay below 5 ms in AOT', () async {
+    final dir = await Directory.systemTemp.createTemp('exma_ai12_');
+    addTearDown(() => dir.delete(recursive: true));
+    final suffix = Platform.isWindows ? '.exe' : '';
+    final flutter = Platform.environment['FLUTTER_ROOT'];
+    final dart = flutter == null
+        ? 'dart'
+        : '$flutter/bin/cache/dart-sdk/bin/dart$suffix';
+    final exe = '${dir.path}/benchmark$suffix';
+    final build = await Process.run(dart, [
+      'compile', 'exe', 'tool/ai/quick_expense_benchmark.dart', '-o', exe,
+    ]);
+    expect(build.exitCode, 0, reason: '${build.stdout}\n${build.stderr}');
+    final run = await Process.run(exe, []);
+    // ignore: avoid_print
+    print(run.stdout);
+    expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
