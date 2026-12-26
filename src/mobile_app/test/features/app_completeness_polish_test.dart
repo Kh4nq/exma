@@ -420,6 +420,27 @@ void main() {
     expect(fakeApi.lastFileBytes, kSampleQrPngBytes);
     expect(fakeApi.lastFileName, 'my_qr.png');
     expect(find.textContaining('Đã tải lên ảnh QR nhận tiền'), findsOneWidget);
+    expect(find.byKey(const Key('local-qr-preview-image')), findsOneWidget);
+
+    // A refresh must fetch the current server image, even with unchanged metadata.
+    await t.enterText(find.byKey(const Key('payment-bank-name')), 'Unsaved bank');
+    await t.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('local-qr-preview-image')), findsNothing);
+    expect(find.byKey(const Key('server-qr-preview-image')), findsOneWidget);
+    expect(find.text('Unsaved bank'), findsOneWidget);
+
+    // A profile update from another device must evict a local preview too.
+    await t.ensureVisible(uploadBtn);
+    await t.tap(uploadBtn);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('local-qr-preview-image')), findsOneWidget);
+    fakeApi.version++;
+    ProviderScope.containerOf(t.element(uploadBtn), listen: false)
+        .invalidate(myPaymentProfileProvider);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('server-qr-preview-image')), findsOneWidget);
+    expect(find.text('Unsaved bank'), findsOneWidget);
   });
 
   testWidgets(
@@ -511,6 +532,7 @@ class _BytesOnlyQrPicker implements BytesQrImagePicker {
 
 class _QrUploadApiClient implements ApiClient {
   bool _hasQr = false;
+  int version = 2;
   String? lastFilePath;
   List<int>? lastFileBytes;
   String? lastFileName;
@@ -530,7 +552,7 @@ class _QrUploadApiClient implements ApiClient {
         'account_holder': 'NGUYEN VAN AN',
         'account_number': '0123456789',
         'has_qr': _hasQr,
-        'version': _hasQr ? 2 : 1,
+        'version': _hasQr ? version : 1,
       },
       requestId: 'req_pp_get',
       serverTime: DateTime.utc(2026, 12, 8),

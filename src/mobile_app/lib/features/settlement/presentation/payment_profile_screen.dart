@@ -31,7 +31,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
   String _lastHydratedHolder = '';
   String _lastHydratedNumber = '';
   bool _forceHydrateAll = false;
-  Uint8List? _localPreviewBytes;
+  ({String userId, int version, Uint8List bytes})? _localPreview;
   bool _busy = false;
   String? _feedback;
   bool _isError = false;
@@ -54,6 +54,11 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
   }
 
   void _hydrateFrom(PaymentProfileDto dto) {
+    if (_localPreview?.userId != dto.userId ||
+        _localPreview?.version != dto.version ||
+        !dto.hasQr) {
+      _localPreview = null;
+    }
     if (!_forceHydrateAll &&
         _hydratedUserId == dto.userId &&
         _hydratedVersion == dto.version) {
@@ -73,9 +78,6 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     }
     if (isInitialOrNewUser || _numberCtrl.text == _lastHydratedNumber) {
       _numberCtrl.text = serverNumber;
-    }
-    if (_hydratedUserId != dto.userId || !dto.hasQr) {
-      _localPreviewBytes = null;
     }
 
     _hydratedUserId = dto.userId;
@@ -192,7 +194,8 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
     });
 
     try {
-      await ref.read(paymentProfileRepositoryProvider).uploadMyQrImage(
+      final uploaded =
+          await ref.read(paymentProfileRepositoryProvider).uploadMyQrImage(
             filePath: path,
             fileBytes: pickedBytes,
             fileName: pickedFileName,
@@ -205,7 +208,13 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       ref.invalidate(myQrImageBytesProvider);
       setState(() {
         _busy = false;
-        _localPreviewBytes = pickedBytes;
+        _localPreview = pickedBytes == null
+            ? null
+            : (
+                userId: uploaded.userId,
+                version: uploaded.version,
+                bytes: pickedBytes,
+              );
         _feedback =
             'Đã tải lên ảnh QR nhận tiền. Ảnh chỉ chia sẻ cho người trả liên quan.';
         _isError = false;
@@ -225,7 +234,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _localPreviewBytes = null;
+        _localPreview = null;
         _feedback = e.message;
         _isError = true;
       });
@@ -235,7 +244,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _localPreviewBytes = null;
+        _localPreview = null;
         _feedback = 'Không thể tải ảnh QR lên máy chủ.';
         _isError = true;
       });
@@ -261,7 +270,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       ref.invalidate(myQrImageBytesProvider);
       setState(() {
         _busy = false;
-        _localPreviewBytes = null;
+        _localPreview = null;
         _feedback = 'Đã xóa ảnh QR nhận tiền.';
         _isError = false;
       });
@@ -325,7 +334,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         final profile = env.data;
         _hydrateFrom(profile);
         final isStale = env.isFromStaleCache;
-        final serverQrAsync = (profile.hasQr && _localPreviewBytes == null)
+        final serverQrAsync = (profile.hasQr && _localPreview == null)
             ? ref.watch(myQrImageBytesProvider)
             : null;
 
@@ -339,7 +348,13 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                     ref.invalidate(myPaymentProfileProvider);
                     ref.invalidate(myQrImageBytesProvider);
                     try {
-                      await ref.read(myPaymentProfileProvider.future);
+                      final refreshed =
+                          await ref.read(myPaymentProfileProvider.future);
+                      if (mounted &&
+                          !refreshed.isFromStaleCache &&
+                          _localPreview != null) {
+                        setState(() => _localPreview = null);
+                      }
                     } catch (_) {}
                   },
             bottom: FilledButton(
@@ -478,12 +493,12 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                           ),
                         ],
                       ),
-                      if (_localPreviewBytes != null) ...[
+                      if (_localPreview != null) ...[
                         const SizedBox(height: 12),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: Image.memory(
-                            _localPreviewBytes!,
+                            _localPreview!.bytes,
                             key: const Key('local-qr-preview-image'),
                             height: 180,
                             cacheWidth: 660,

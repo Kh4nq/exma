@@ -90,8 +90,7 @@ String? parseFlexibleDateToIso(String raw) {
     }
   }
   if (year == null || month == null || day == null) return null;
-  if (year < 2000 ||
-      year > 2100 ||
+  if (year < 1 ||
       month < 1 ||
       month > 12 ||
       day < 1 ||
@@ -111,6 +110,16 @@ DateTime? tryParseFlexibleDate(String raw) {
   final iso = parseFlexibleDateToIso(raw);
   if (iso == null) return null;
   return DateTime.tryParse(iso);
+}
+
+/// Match the four-digit year range supported by the API's calendar dates.
+Future<DateTime?> pickBillDate(BuildContext context, String value) {
+  return showDatePicker(
+    context: context,
+    initialDate: tryParseFlexibleDate(value) ?? DateTime.now(),
+    firstDate: DateTime(1),
+    lastDate: DateTime(9999, 12, 31),
+  );
 }
 
 /// Formats an ISO-8601 UTC/local timestamp into `dd/MM/yyyy HH:mm`.

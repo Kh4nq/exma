@@ -125,18 +125,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   }
 
   Future<void> _pickPurchaseDate(BillEditorController c) async {
-    final minDate = DateTime(2000);
-    final maxDate = DateTime(2100, 12, 31);
-    final rawInitial = tryParseFlexibleDate(c.purchaseDate) ?? DateTime.now();
-    final initialDate = rawInitial.isBefore(minDate)
-        ? minDate
-        : (rawInitial.isAfter(maxDate) ? maxDate : rawInitial);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: minDate,
-      lastDate: maxDate,
-    );
+    final picked = await pickBillDate(context, c.purchaseDate);
     if (picked == null || !mounted) return;
     _setQuickDate(c, picked);
   }

@@ -6,10 +6,12 @@ import logging
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.qr_storage import S3QrStorageBackend
 from app.core.redaction import RedactingFormatter, SensitiveLogRedactionFilter
 from app.features.notifications import service as notif_service
 from app.models import Notification, ObligationLedger
@@ -263,6 +265,45 @@ def test_qr_upload_preserves_qr_on_profile_update_and_blocks_unauthorized(
             == 404
         )
         assert prof["user_id"] == an.id
+
+        # Both routes must still work after moving the image off the local volume.
+        (tmp_path / saved_key).unlink()
+        remote_png = png_bytes + b"remote"
+        calls = []
+
+        def s3_get(request: httpx.Request) -> httpx.Response:
+            assert request.method == "GET"
+            assert request.url.path == f"/qr/private_qr/{saved_key}"
+            calls.append(request.url.path)
+            return httpx.Response(status, content=remote_png)
+
+        storage = S3QrStorageBackend(
+            bucket="qr",
+            endpoint="https://storage.example.test",
+            access_key="test",
+            secret_key="test",
+            transport=httpx.MockTransport(s3_get),
+        )
+        with patch.object(notif_service, "_get_qr_storage", return_value=storage):
+            recipient_path = f"/api/v1/transfers/{tr_id}/recipient-qr"
+            status = 200
+            assert client.get(recipient_path, headers=auth_headers(stranger_tok)).status_code == 404
+            assert not calls
+            for status in (200, 404, 503):
+                for path, token in (
+                    ("/api/v1/users/me/payment-profile/qr", an_tok),
+                    (recipient_path, binh_tok),
+                ):
+                    response = client.get(path, headers=auth_headers(token))
+                    if status == 200:
+                        assert response.status_code == 200
+                        assert response.content == remote_png
+                        assert response.headers["content-type"] == "image/png"
+                        assert response.headers["cache-control"] == "private, no-store"
+                    else:
+                        code = "NOT_FOUND" if status == 404 else "QR_STORAGE_UNAVAILABLE"
+                        assert_error_envelope(response, status, code)
+            assert len(calls) == 6
 
 
 def test_log_redaction_filter_masks_secrets_and_qr_paths() -> None:

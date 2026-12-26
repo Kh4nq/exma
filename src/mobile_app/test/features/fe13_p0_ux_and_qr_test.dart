@@ -168,6 +168,11 @@ void main() {
     expect(parseFlexibleDateToIso('7/1/2026'), '2026-01-07');
     expect(parseFlexibleDateToIso('07-11-2026'), '2026-11-07');
     expect(parseFlexibleDateToIso('2026-11-07'), '2026-11-07');
+    expect(parseFlexibleDateToIso('31/12/1999'), '1999-12-31');
+    expect(parseFlexibleDateToIso('2101-01-01'), '2101-01-01');
+    expect(parseFlexibleDateToIso('29/02/2024'), '2024-02-29');
+    expect(parseFlexibleDateToIso('29/02/2025'), isNull);
+    expect(parseFlexibleDateToIso('0000-01-01'), isNull);
     // Rejects impossible calendar dates like 31/02/2026
     expect(parseFlexibleDateToIso('31/02/2026'), isNull);
     expect(parseFlexibleDateToIso('not-a-date'), isNull);
