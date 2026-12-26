@@ -265,9 +265,18 @@ class S3QrStorageBackend:
             resp = self._request("DELETE", storage_key)
         except httpx.HTTPError as exc:
             logger.warning("S3 QR DELETE failed key=%s err=%s", storage_key, exc)
-            return
+            raise AppError(
+                status_code=503,
+                code="QR_STORAGE_UNAVAILABLE",
+                message="Không thể xóa ảnh QR lúc này. Vui lòng thử lại.",
+            ) from exc
         if resp.status_code not in (200, 204, 404):
             logger.warning("S3 QR DELETE status=%s key=%s", resp.status_code, storage_key)
+            raise AppError(
+                status_code=503,
+                code="QR_STORAGE_UNAVAILABLE",
+                message="Không thể xóa ảnh QR lúc này. Vui lòng thử lại.",
+            )
 
     def exists(self, storage_key: str) -> bool:
         try:

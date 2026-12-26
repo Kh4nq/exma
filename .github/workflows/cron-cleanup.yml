@@ -40,7 +40,7 @@ jobs:
             echo "::notice::CLOUD_API_BASE_URL or CRON_SECRET is not configured yet; skipping cleanup."
             exit 0
           fi
-          RESP="$(curl -fsS --max-time 60 -X POST \
+          RESP="$(curl -fsS --max-time 90 --retry 2 --retry-delay 15 --retry-connrefused -X POST \
             "${BASE}/api/v1/internal/cron/cleanup?dry_run=${DRY_RUN}" \
             -H "X-Cron-Secret: ${CRON_SECRET}")"
           echo "Cleanup summary: $RESP"

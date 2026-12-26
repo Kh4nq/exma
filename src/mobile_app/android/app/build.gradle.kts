@@ -1,6 +1,7 @@
 import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -50,6 +51,20 @@ android {
         releaseStorePassword.isNotEmpty() &&
         releaseKeyAlias.isNotEmpty() &&
         releaseKeyPassword.isNotEmpty()
+    val requireReleaseSigning =
+        System.getenv("EXMA_REQUIRE_RELEASE_SIGNING")?.equals("true", ignoreCase = true) == true ||
+            providers.gradleProperty("exmaRequireReleaseSigning").orNull?.equals("true", ignoreCase = true) == true
+
+    if (keystorePropertiesFile.isFile && !hasReleaseKeystore) {
+        throw GradleException(
+            "Invalid android/key.properties: storeFile, storePassword, keyAlias, and keyPassword must be non-empty and point to an existing keystore file."
+        )
+    }
+    if (requireReleaseSigning && !hasReleaseKeystore) {
+        throw GradleException(
+            "Release signing is required (EXMA_REQUIRE_RELEASE_SIGNING=true / -PexmaRequireReleaseSigning=true), but a valid android/key.properties and keystore file were not found."
+        )
+    }
 
     signingConfigs {
         if (hasReleaseKeystore) {

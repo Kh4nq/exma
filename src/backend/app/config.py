@@ -1,22 +1,38 @@
+import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def has_pgbouncer_query_param(url: str) -> bool:
+    """Return True when the URL carries a truthy pgbouncer query parameter."""
+    parsed = urlsplit(url.strip())
+    return any(
+        k.lower() == "pgbouncer" and v.strip().lower() in ("true", "1", "yes")
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+    )
+
+
 def normalize_database_url(url: str, *, ssl_require: bool = False) -> str:
-    """Normalize Cloud PostgreSQL URL prefixes and optionally append sslmode=require."""
+    """Normalize Cloud PostgreSQL URL prefixes, strip unsupported pgbouncer param, and optionally add sslmode=require."""
     normalized = url.strip()
     if normalized.startswith("postgres://"):
         normalized = "postgresql://" + normalized[len("postgres://") :]
 
-    if ssl_require and normalized.startswith("postgresql"):
+    if normalized.startswith("postgresql"):
         parsed = urlsplit(normalized)
         query_items = parse_qsl(parsed.query, keep_blank_values=True)
-        if not any(k.lower() == "sslmode" for k, _ in query_items):
-            query_items.append(("sslmode", "require"))
+        filtered_items = [
+            (k, v) for k, v in query_items if k.lower() != "pgbouncer"
+        ]
+        changed = len(filtered_items) != len(query_items)
+        if ssl_require and not any(k.lower() == "sslmode" for k, _ in filtered_items):
+            filtered_items.append(("sslmode", "require"))
+            changed = True
+        if changed:
             normalized = urlunsplit(
-                parsed._replace(query=urlencode(query_items))
+                parsed._replace(query=urlencode(filtered_items))
             )
     return normalized
 
@@ -32,6 +48,7 @@ class Settings(BaseSettings):
 
     app_name: str = "ExMa Backend API"
     app_version: str = "0.1.0"
+    app_commit_sha: str = ""
     app_env: str = "development"
     api_prefix: str = "/api/v1"
     database_url: str = "postgresql://admin:exmapostgres@localhost:5432/fastapidb"
@@ -89,10 +106,23 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _normalize_db_url(self) -> "Settings":
+        if has_pgbouncer_query_param(self.database_url):
+            self.database_pgbouncer_safe = True
         self.database_url = normalize_database_url(
             self.database_url,
             ssl_require=self.database_ssl_require,
         )
+        if not self.app_commit_sha.strip():
+            for env_name in (
+                "APP_COMMIT_SHA",
+                "RENDER_GIT_COMMIT",
+                "RAILWAY_GIT_COMMIT_SHA",
+                "GIT_COMMIT_SHA",
+            ):
+                val = os.getenv(env_name, "").strip()
+                if val:
+                    self.app_commit_sha = val
+                    break
         return self
 
 

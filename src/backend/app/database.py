@@ -1,18 +1,19 @@
 import logging
 from collections.abc import Generator
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
 import psycopg2
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import normalize_database_url, settings
+from app.config import has_pgbouncer_query_param, normalize_database_url, settings
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "Base",
     "SessionLocal",
+    "_set_pgbouncer_timeouts",
     "build_engine_kwargs",
     "engine",
     "get_db",
@@ -35,10 +36,7 @@ def is_pgbouncer_url(url: str, *, pgbouncer_safe: bool = False) -> bool:
         return True
     if "pooler" in host and port == 6543:
         return True
-    return any(
-        k.lower() == "pgbouncer" and v.lower() == "true"
-        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
-    )
+    return has_pgbouncer_query_param(url)
 
 
 def build_engine_kwargs(url: str, *, pgbouncer_safe: bool = False) -> tuple[dict, bool]:
@@ -68,6 +66,28 @@ def build_engine_kwargs(url: str, *, pgbouncer_safe: bool = False) -> tuple[dict
     return kwargs, False
 
 
+def _set_pgbouncer_timeouts(dbapi_connection, _connection_record) -> None:
+    cursor = dbapi_connection.cursor()
+    autocommit = bool(getattr(dbapi_connection, "autocommit", False))
+    try:
+        cursor.execute("SET lock_timeout = '10000'")
+        cursor.execute("SET statement_timeout = '30000'")
+        if not autocommit:
+            dbapi_connection.commit()
+    except psycopg2.Error as exc:
+        # Transaction poolers that block session-level SET should still accept connections.
+        logger.debug("Skipping PgBouncer session timeout setup: %s", exc)
+        if not autocommit:
+            try:
+                dbapi_connection.rollback()
+            except psycopg2.Error as rb_exc:
+                logger.debug(
+                    "Ignoring rollback error after PgBouncer SET failure: %s", rb_exc
+                )
+    finally:
+        cursor.close()
+
+
 _engine_kwargs, _apply_connect_timeouts = build_engine_kwargs(
     settings.database_url,
     pgbouncer_safe=settings.database_pgbouncer_safe,
@@ -76,18 +96,7 @@ _engine_kwargs, _apply_connect_timeouts = build_engine_kwargs(
 engine = create_engine(settings.database_url, **_engine_kwargs)
 
 if _apply_connect_timeouts:
-
-    @event.listens_for(engine, "connect")
-    def _set_pgbouncer_timeouts(dbapi_connection, _connection_record) -> None:
-        cursor = dbapi_connection.cursor()
-        try:
-            cursor.execute("SET lock_timeout = '10000'")
-            cursor.execute("SET statement_timeout = '30000'")
-        except psycopg2.Error as exc:
-            # Transaction poolers that block session-level SET should still accept connections.
-            logger.debug("Skipping PgBouncer session timeout setup: %s", exc)
-        finally:
-            cursor.close()
+    event.listen(engine, "connect", _set_pgbouncer_timeouts)
 
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

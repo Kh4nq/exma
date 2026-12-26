@@ -243,8 +243,9 @@ def save_my_qr_image(
     if profile and profile.qr_storage_key and profile.qr_storage_key != filename:
         try:
             storage.delete(profile.qr_storage_key)
-        except AppError:
-            pass
+        except AppError as exc:
+            if exc.status_code != 422:
+                raise
 
     now = utc_now()
     if profile is None:
@@ -273,8 +274,9 @@ def delete_my_qr_image(db: Session, *, current_user: User) -> dict:
     if profile and profile.qr_storage_key:
         try:
             _get_qr_storage().delete(profile.qr_storage_key)
-        except AppError:
-            pass
+        except AppError as exc:
+            if exc.status_code != 422:
+                raise
         profile.qr_storage_key = None
         profile.version += 1
         profile.updated_at = utc_now()

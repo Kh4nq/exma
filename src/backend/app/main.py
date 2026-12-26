@@ -237,6 +237,7 @@ def _check_health(request: Request, db: Session):
             "database": "up",
             "env": settings.app_env,
             "version": settings.app_version,
+            "commit_sha": settings.app_commit_sha.strip() or None,
         },
         request,
     )
