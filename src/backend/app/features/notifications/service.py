@@ -245,6 +245,14 @@ def save_my_qr_image(
             storage.delete(profile.qr_storage_key)
         except AppError as exc:
             if exc.status_code != 422:
+                try:
+                    storage.delete(filename)
+                except AppError as cleanup_exc:
+                    logger.warning(
+                        "Failed to clean up newly uploaded QR after old-key delete failure user_id=%s code=%s",
+                        current_user.id,
+                        cleanup_exc.code,
+                    )
                 raise
 
     now = utc_now()

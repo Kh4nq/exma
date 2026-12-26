@@ -365,6 +365,8 @@ class S3QrStorageBackendTests(unittest.TestCase):
             def __init__(self) -> None:
                 self.blobs: dict[str, bytes] = {}
                 self.fail_delete = True
+                self.fail_delete_keys: set[str] | None = None
+                self.delete_calls: list[str] = []
 
             def put_bytes(self, storage_key: str, content: bytes, _content_type: str) -> None:
                 self.blobs[storage_key] = content
@@ -373,7 +375,13 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 return self.blobs.get(storage_key)
 
             def delete(self, storage_key: str) -> None:
-                if self.fail_delete:
+                self.delete_calls.append(storage_key)
+                should_fail = (
+                    storage_key in self.fail_delete_keys
+                    if self.fail_delete_keys is not None
+                    else self.fail_delete
+                )
+                if should_fail:
                     raise AppError(
                         status_code=503,
                         code="QR_STORAGE_UNAVAILABLE",
@@ -387,6 +395,7 @@ class S3QrStorageBackendTests(unittest.TestCase):
         storage = _FlakyDeleteStorage()
         user_id = uuid7_str()
         old_key = f"{user_id}.png"
+        new_key = f"{user_id}.jpg"
         storage.blobs[old_key] = b"\x89PNG\r\n\x1a\nold"
 
         db = session_factory()
@@ -417,7 +426,10 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 self.assertEqual(profile.version, 2)
                 self.assertIn(old_key, storage.blobs)
 
-                # Extension replacement (.png -> .jpg) with failing delete also raises 503 & preserves old key
+                # Extension replacement (.png -> .jpg) when old PNG delete fails (503)
+                # must clean up the newly uploaded JPEG and preserve old DB key & version.
+                storage.delete_calls.clear()
+                storage.fail_delete_keys = {old_key}
                 with self.assertRaises(AppError) as rep_err:
                     notif_service.save_my_qr_image(
                         db,
@@ -429,8 +441,30 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 db.refresh(profile)
                 self.assertEqual(profile.qr_storage_key, old_key)
                 self.assertEqual(profile.version, 2)
+                self.assertIn(old_key, storage.blobs)
+                self.assertNotIn(new_key, storage.blobs)
+                self.assertEqual(storage.delete_calls, [old_key, new_key])
+
+                # Double failure (both old PNG delete and rollback JPEG cleanup fail):
+                # still raises the original 503, attempts cleanup of new JPEG, and keeps DB key.
+                storage.delete_calls.clear()
+                storage.fail_delete_keys = {old_key, new_key}
+                with self.assertRaises(AppError) as dbl_err:
+                    notif_service.save_my_qr_image(
+                        db,
+                        current_user=user,
+                        content=b"\xff\xd8\xff\xe0newjpg2",
+                        content_type="image/jpeg",
+                    )
+                self.assertEqual(dbl_err.exception.status_code, 503)
+                self.assertEqual(dbl_err.exception.code, "QR_STORAGE_UNAVAILABLE")
+                db.refresh(profile)
+                self.assertEqual(profile.qr_storage_key, old_key)
+                self.assertEqual(profile.version, 2)
+                self.assertEqual(storage.delete_calls, [old_key, new_key])
 
                 # Once storage recovers, retrying delete succeeds and clears DB key
+                storage.fail_delete_keys = None
                 storage.fail_delete = False
                 out = notif_service.delete_my_qr_image(db, current_user=user)
                 db.commit()
