@@ -208,6 +208,19 @@ def get_user_payment_profile(
     return _serialize_profile(target, profile)
 
 
+def _discard_failed_upload(storage: QrStorageBackend, filename: str) -> None:
+    """Retry once under the profile lock, before a later upload can reuse this key."""
+    for attempt in range(2):
+        try:
+            storage.delete(filename)
+            return
+        except AppError as exc:
+            if attempt == 0 and exc.status_code == 503:
+                continue
+            logger.warning("QR rollback cleanup deferred until next delete: %s", exc.code)
+            return
+
+
 def save_my_qr_image(
     db: Session,
     *,
@@ -245,14 +258,7 @@ def save_my_qr_image(
             storage.delete(profile.qr_storage_key)
         except AppError as exc:
             if exc.status_code != 422:
-                try:
-                    storage.delete(filename)
-                except AppError as cleanup_exc:
-                    logger.warning(
-                        "Failed to clean up newly uploaded QR after old-key delete failure user_id=%s code=%s",
-                        current_user.id,
-                        cleanup_exc.code,
-                    )
+                _discard_failed_upload(storage, filename)
                 raise
 
     now = utc_now()
@@ -280,8 +286,14 @@ def delete_my_qr_image(db: Session, *, current_user: User) -> dict:
         .with_for_update()
     )
     if profile and profile.qr_storage_key:
+        storage = _get_qr_storage()
+        # A failed format change can leave the other key behind after rollback.
+        # Delete it first so a storage outage leaves the live QR available for retry.
+        png, jpg = f"{current_user.id}.png", f"{current_user.id}.jpg"
+        if profile.qr_storage_key in (png, jpg):
+            storage.delete(jpg if profile.qr_storage_key == png else png)
         try:
-            _get_qr_storage().delete(profile.qr_storage_key)
+            storage.delete(profile.qr_storage_key)
         except AppError as exc:
             if exc.status_code != 422:
                 raise

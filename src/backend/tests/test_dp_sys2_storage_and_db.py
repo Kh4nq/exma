@@ -366,6 +366,7 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 self.blobs: dict[str, bytes] = {}
                 self.fail_delete = True
                 self.fail_delete_keys: set[str] | None = None
+                self.fail_once: set[str] = set()
                 self.delete_calls: list[str] = []
 
             def put_bytes(self, storage_key: str, content: bytes, _content_type: str) -> None:
@@ -381,7 +382,8 @@ class S3QrStorageBackendTests(unittest.TestCase):
                     if self.fail_delete_keys is not None
                     else self.fail_delete
                 )
-                if should_fail:
+                if should_fail or storage_key in self.fail_once:
+                    self.fail_once.discard(storage_key)
                     raise AppError(
                         status_code=503,
                         code="QR_STORAGE_UNAVAILABLE",
@@ -445,6 +447,17 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 self.assertNotIn(new_key, storage.blobs)
                 self.assertEqual(storage.delete_calls, [old_key, new_key])
 
+                # Transient failure on the first rollback attempt recovers under the same lock.
+                storage.delete_calls.clear()
+                storage.fail_once.add(new_key)
+                with self.assertRaises(AppError) as transient:
+                    notif_service.save_my_qr_image(
+                        db, current_user=user, content=b"retry", content_type="image/jpeg"
+                    )
+                self.assertEqual(transient.exception.status_code, 503)
+                self.assertEqual(storage.delete_calls, [old_key, new_key, new_key])
+                self.assertNotIn(new_key, storage.blobs)
+
                 # Double failure (both old PNG delete and rollback JPEG cleanup fail):
                 # still raises the original 503, attempts cleanup of new JPEG, and keeps DB key.
                 storage.delete_calls.clear()
@@ -461,9 +474,21 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 db.refresh(profile)
                 self.assertEqual(profile.qr_storage_key, old_key)
                 self.assertEqual(profile.version, 2)
-                self.assertEqual(storage.delete_calls, [old_key, new_key])
+                self.assertEqual(storage.delete_calls, [old_key, new_key, new_key])
+                self.assertIn(new_key, storage.blobs)
 
-                # Once storage recovers, retrying delete succeeds and clears DB key
+                # The orphan is still unavailable. Do not remove the live PNG first.
+                db.rollback()
+                storage.fail_delete_keys = {new_key}
+                with self.assertRaises(AppError) as retry_err:
+                    notif_service.delete_my_qr_image(db, current_user=user)
+                self.assertEqual(retry_err.exception.status_code, 503)
+                self.assertIn(old_key, storage.blobs)
+                db.rollback()
+                self.assertEqual(profile.qr_storage_key, old_key)
+                self.assertEqual(profile.version, 2)
+
+                # Once storage recovers, retrying delete succeeds and clears both keys.
                 storage.fail_delete_keys = None
                 storage.fail_delete = False
                 out = notif_service.delete_my_qr_image(db, current_user=user)
@@ -471,6 +496,26 @@ class S3QrStorageBackendTests(unittest.TestCase):
                 self.assertFalse(out["has_qr"])
                 self.assertIsNone(out["qr_storage_key"])
                 self.assertNotIn(old_key, storage.blobs)
+                self.assertEqual(storage.blobs, {})
+
+                # Reverse direction: a new JPEG must survive a failed PNG replacement.
+                notif_service.save_my_qr_image(
+                    db, current_user=user, content=b"live", content_type="image/jpeg"
+                )
+                db.commit()
+                storage.fail_delete = True
+                with self.assertRaises(AppError):
+                    notif_service.save_my_qr_image(
+                        db, current_user=user, content=b"stale", content_type="image/png"
+                    )
+                db.rollback()
+                storage.fail_delete = False
+                out = notif_service.save_my_qr_image(
+                    db, current_user=user, content=b"latest", content_type="image/png"
+                )
+                db.commit()
+                self.assertEqual(out["qr_storage_key"], old_key)
+                self.assertEqual(storage.blobs, {old_key: b"latest"})
         finally:
             db.close()
 
