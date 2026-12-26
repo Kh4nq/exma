@@ -114,6 +114,75 @@ jobs:
           ruff check .
           pytest -v
 
+  deploy-backend:
+    name: Deploy Backend to Cloud
+    needs: [changes, backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      CLOUD_API_BASE_URL: ${{ secrets.CLOUD_API_BASE_URL }}
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - name: Trigger Cloud Backend Deploy Hook
+        id: trigger
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_DEPLOY_HOOK_URL:-}" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL is not configured yet; skipping deploy."
+            echo "triggered=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          curl -fsS --max-time 30 -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
+          echo "triggered=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify deployed commit SHA on Cloud /health
+        if: steps.trigger.outputs.triggered == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="${CLOUD_API_BASE_URL:-}"
+          BASE="${BASE%/}"
+          BASE="${BASE%/api/v1}"
+          if [ -z "$BASE" ]; then
+            echo "::error::CLOUD_API_BASE_URL secret must be set to verify deployed /health."
+            exit 1
+          fi
+          HEALTH_URL="${BASE}/health"
+          LAST_STATUS="000"
+          LAST_SHA=""
+          sleep 15
+          for i in $(seq 1 30); do
+            LAST_STATUS="$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 "$HEALTH_URL" || echo "000")"
+            if [ "$LAST_STATUS" = "200" ]; then
+              ACTUAL_SHA="$(python3 -c 'import json; d = json.load(open("/tmp/health.json")); data = d.get("data") or {}; print((data.get("commit_sha") or "") if data.get("status") == "ok" else "")' 2>/dev/null || echo "")"
+              LAST_SHA="$ACTUAL_SHA"
+              MATCHED="$(python3 -c '
+          import sys
+          actual = sys.argv[1].strip().lower()
+          expected = sys.argv[2].strip().lower()
+          ok = bool(actual) and (
+              actual == expected
+              or (len(actual) >= 7 and expected.startswith(actual))
+              or (len(expected) >= 7 and actual.startswith(expected))
+          )
+          print("true" if ok else "false")
+          ' "$ACTUAL_SHA" "$EXPECTED_SHA")"
+              if [ "$MATCHED" = "true" ]; then
+                echo "Cloud deploy verified ($i/30): status=200 commit_sha=$ACTUAL_SHA expected_sha=$EXPECTED_SHA"
+                exit 0
+              fi
+              echo "Waiting for Cloud backend commit_sha=$EXPECTED_SHA ($i/30), got status=200 commit_sha=${ACTUAL_SHA:-<missing>}..."
+            else
+              echo "Waiting for Cloud backend ($i/30), status=$LAST_STATUS..."
+            fi
+            sleep 15
+          done
+          echo "::error::Cloud /health did not confirm commit_sha=$EXPECTED_SHA in time (last status=$LAST_STATUS, last commit_sha=${LAST_SHA:-<missing>}): $(cat /tmp/health.json 2>/dev/null || true)"
+          exit 1
+
   ci-success:
     name: CI Success
     needs: [changes, flutter, backend]
