@@ -611,3 +611,367 @@ def test_payer_notified_on_confirm_and_cancel_when_payer_differs_from_owner(
         )
     )
     assert cancel_notif is not None
+
+
+def test_update_omitted_adjustments_preserves_values(
+    client: TestClient, db_session: Session
+) -> None:
+    owner, owner_token = create_verified_user(
+        db_session, email="be14r.owner@example.com", display_name="An"
+    )
+    friend, _ = create_verified_user(
+        db_session, email="be14r.friend@example.com", display_name="Bình"
+    )
+
+    base_items = [
+        {
+            "name": "Cơm phần",
+            "unit": "suất",
+            "unit_price_vnd": 100000,
+            "quantity": "1",
+            "category_code": "FOOD_DRINK",
+            "beneficiary_ids": [owner.id, friend.id],
+        }
+    ]
+
+    # New POST omitting adjustments still defaults both to 0
+    plain_draft = assert_ok_envelope(
+        client.post(
+            "/api/v1/bills",
+            headers=auth_headers(owner_token, idempotency_key="be14r-post-default"),
+            json={
+                "title": "Nháp mặc định",
+                "purchase_date": "2026-12-20",
+                "scope": "DIRECT",
+                "items": base_items,
+            },
+        ),
+        201,
+    )
+    assert plain_draft["discount_vnd"] == 0
+    assert plain_draft["extra_fee_vnd"] == 0
+    assert plain_draft["total_amount_vnd"] == 100000
+
+    # Draft 100_000, discount 10_000, extra_fee 5_000 -> total 95_000
+    draft = assert_ok_envelope(
+        client.post(
+            "/api/v1/bills",
+            headers=auth_headers(owner_token, idempotency_key="be14r-create"),
+            json={
+                "title": "Bữa trưa văn phòng",
+                "purchase_date": "2026-12-20",
+                "scope": "DIRECT",
+                "discount_vnd": 10000,
+                "extra_fee_vnd": 5000,
+                "items": base_items,
+            },
+        ),
+        201,
+    )
+    bill_id = draft["id"]
+    assert draft["subtotal_vnd"] == 100000
+    assert draft["discount_vnd"] == 10000
+    assert draft["extra_fee_vnd"] == 5000
+    assert draft["total_amount_vnd"] == 95000
+
+    # PUT with required fields only (rename title, omit discount_vnd & extra_fee_vnd) -> preserves 95_000
+    after_put = assert_ok_envelope(
+        client.put(
+            f"/api/v1/bills/{bill_id}",
+            headers=auth_headers(owner_token, idempotency_key="be14r-put-omit"),
+            json={
+                "expected_version": draft["version"],
+                "title": "Bữa trưa văn phòng (PUT)",
+                "purchase_date": "2026-12-20",
+                "scope": "DIRECT",
+                "items": base_items,
+            },
+        ),
+        200,
+    )
+    assert after_put["title"] == "Bữa trưa văn phòng (PUT)"
+    assert after_put["discount_vnd"] == 10000
+    assert after_put["extra_fee_vnd"] == 5000
+    assert after_put["total_amount_vnd"] == 95000
+
+    # PATCH with required fields only (rename title, omit discount_vnd & extra_fee_vnd) -> preserves 95_000
+    patch_omit_body = {
+        "expected_version": after_put["version"],
+        "title": "Bữa trưa văn phòng (PATCH)",
+        "purchase_date": "2026-12-20",
+        "scope": "DIRECT",
+        "items": base_items,
+    }
+    after_patch = assert_ok_envelope(
+        client.patch(
+            f"/api/v1/bills/{bill_id}",
+            headers=auth_headers(owner_token, idempotency_key="be14r-patch-omit"),
+            json=patch_omit_body,
+        ),
+        200,
+    )
+    assert after_patch["title"] == "Bữa trưa văn phòng (PATCH)"
+    assert after_patch["discount_vnd"] == 10000
+    assert after_patch["extra_fee_vnd"] == 5000
+    assert after_patch["total_amount_vnd"] == 95000
+
+    # Idempotency hash distinguishes omitted fields from explicit 0
+    replay_resp = client.patch(
+        f"/api/v1/bills/{bill_id}",
+        headers=auth_headers(owner_token, idempotency_key="be14r-patch-omit"),
+        json=patch_omit_body,
+    )
+    assert replay_resp.headers.get("X-Idempotent-Replayed") == "true"
+    assert assert_ok_envelope(replay_resp, 200)["total_amount_vnd"] == 95000
+
+    mismatch_discount_zero = client.patch(
+        f"/api/v1/bills/{bill_id}",
+        headers=auth_headers(owner_token, idempotency_key="be14r-patch-omit"),
+        json={**patch_omit_body, "discount_vnd": 0},
+    )
+    assert_error_envelope(mismatch_discount_zero, 409, "IDEMPOTENCY_PAYLOAD_MISMATCH")
+
+    mismatch_fee_zero = client.patch(
+        f"/api/v1/bills/{bill_id}",
+        headers=auth_headers(owner_token, idempotency_key="be14r-patch-omit"),
+        json={**patch_omit_body, "extra_fee_vnd": 0},
+    )
+    assert_error_envelope(mismatch_fee_zero, 409, "IDEMPOTENCY_PAYLOAD_MISMATCH")
+
+    # Stale expected_version must not overwrite title or adjustments
+    stale_resp = client.put(
+        f"/api/v1/bills/{bill_id}",
+        headers=auth_headers(owner_token, idempotency_key="be14r-put-stale"),
+        json={
+            "expected_version": draft["version"],
+            "title": "Ghi đè lỗi thời",
+            "purchase_date": "2026-12-20",
+            "scope": "DIRECT",
+            "discount_vnd": 0,
+            "extra_fee_vnd": 0,
+            "items": base_items,
+        },
+    )
+    assert_error_envelope(stale_resp, 409, "VERSION_CONFLICT")
+    reopened = assert_ok_envelope(
+        client.get(f"/api/v1/bills/{bill_id}", headers=auth_headers(owner_token)),
+        200,
+    )
+    assert reopened["version"] == after_patch["version"]
+    assert reopened["title"] == "Bữa trưa văn phòng (PATCH)"
+    assert reopened["discount_vnd"] == 10000
+    assert reopened["extra_fee_vnd"] == 5000
+    assert reopened["total_amount_vnd"] == 95000
+
+    # Explicitly send discount_vnd = 0 alone (omit extra_fee_vnd) -> total 105_000
+    after_clear_discount = assert_ok_envelope(
+        client.patch(
+            f"/api/v1/bills/{bill_id}",
+            headers=auth_headers(owner_token, idempotency_key="be14r-clear-discount"),
+            json={
+                "expected_version": after_patch["version"],
+                "title": "Bữa trưa văn phòng (PATCH)",
+                "purchase_date": "2026-12-20",
+                "scope": "DIRECT",
+                "discount_vnd": 0,
+                "items": base_items,
+            },
+        ),
+        200,
+    )
+    assert after_clear_discount["discount_vnd"] == 0
+    assert after_clear_discount["extra_fee_vnd"] == 5000
+    assert after_clear_discount["total_amount_vnd"] == 105000
+
+    # Re-apply discount_vnd = 10_000 while omitting extra_fee_vnd -> back to 95_000, then clear both to 0 -> 100_000
+    restored_discount = assert_ok_envelope(
+        client.put(
+            f"/api/v1/bills/{bill_id}",
+            headers=auth_headers(owner_token, idempotency_key="be14r-restore-discount"),
+            json={
+                "expected_version": after_clear_discount["version"],
+                "title": "Bữa trưa văn phòng (PATCH)",
+                "purchase_date": "2026-12-20",
+                "scope": "DIRECT",
+                "discount_vnd": 10000,
+                "items": base_items,
+            },
+        ),
+        200,
+    )
+    assert restored_discount["discount_vnd"] == 10000
+    assert restored_discount["extra_fee_vnd"] == 5000
+    assert restored_discount["total_amount_vnd"] == 95000
+
+    after_clear_both = assert_ok_envelope(
+        client.put(
+            f"/api/v1/bills/{bill_id}",
+            headers=auth_headers(owner_token, idempotency_key="be14r-clear-both"),
+            json={
+                "expected_version": restored_discount["version"],
+                "title": "Bữa trưa văn phòng (PATCH)",
+                "purchase_date": "2026-12-20",
+                "scope": "DIRECT",
+                "discount_vnd": 0,
+                "extra_fee_vnd": 0,
+                "items": base_items,
+            },
+        ),
+        200,
+    )
+    assert after_clear_both["discount_vnd"] == 0
+    assert after_clear_both["extra_fee_vnd"] == 0
+    assert after_clear_both["total_amount_vnd"] == 100000
+
+
+def test_update_omitted_adjustments_item_edit_validation_reopen_confirm_and_stats(
+    client: TestClient, db_session: Session
+) -> None:
+    owner, owner_token = create_verified_user(
+        db_session, email="be14r.flow.owner@example.com", display_name="An"
+    )
+    friend, _ = create_verified_user(
+        db_session, email="be14r.flow.friend@example.com", display_name="Bình"
+    )
+
+    draft = assert_ok_envelope(
+        client.post(
+            "/api/v1/bills",
+            headers=auth_headers(owner_token, idempotency_key="be14r-flow-create"),
+            json={
+                "title": "Mua đồ chung",
+                "purchase_date": "2026-12-21",
+                "scope": "DIRECT",
+                "discount_vnd": 20000,
+                "extra_fee_vnd": 10000,
+                "items": [
+                    {
+                        "name": "Món ban đầu",
+                        "unit": "phần",
+                        "unit_price_vnd": 100000,
+                        "quantity": "1",
+                        "category_code": "FOOD_DRINK",
+                        "beneficiary_ids": [owner.id, friend.id],
+                    }
+                ],
+            },
+        ),
+        201,
+    )
+    bill_id = draft["id"]
+    assert draft["total_amount_vnd"] == 90000
+
+    # Validation uses effective preserved discount/fee: 5_000 - 20_000 + 10_000 = -5_000 -> 422
+    invalid_edit = client.put(
+        f"/api/v1/bills/{bill_id}",
+        headers=auth_headers(owner_token, idempotency_key="be14r-flow-invalid"),
+        json={
+            "expected_version": draft["version"],
+            "title": "Mua đồ chung",
+            "purchase_date": "2026-12-21",
+            "scope": "DIRECT",
+            "items": [
+                {
+                    "name": "Món quá nhỏ",
+                    "unit": "phần",
+                    "unit_price_vnd": 5000,
+                    "quantity": "1",
+                    "category_code": "FOOD_DRINK",
+                    "beneficiary_ids": [owner.id, friend.id],
+                }
+            ],
+        },
+    )
+    assert_error_envelope(invalid_edit, 422, "VALIDATION_ERROR")
+
+    # Edit items (subtotal -> 200_000 across 2 categories) while omitting adjustments -> net 190_000
+    edited = assert_ok_envelope(
+        client.put(
+            f"/api/v1/bills/{bill_id}",
+            headers=auth_headers(owner_token, idempotency_key="be14r-flow-edit-items"),
+            json={
+                "expected_version": draft["version"],
+                "title": "Mua đồ chung đã sửa món",
+                "purchase_date": "2026-12-21",
+                "scope": "DIRECT",
+                "items": [
+                    {
+                        "name": "Đồ ăn",
+                        "unit": "phần",
+                        "unit_price_vnd": 120000,
+                        "quantity": "1",
+                        "category_code": "FOOD_DRINK",
+                        "beneficiary_ids": [owner.id, friend.id],
+                    },
+                    {
+                        "name": "Đồ gia dụng",
+                        "unit": "món",
+                        "unit_price_vnd": 80000,
+                        "quantity": "1",
+                        "category_code": "SHOPPING",
+                        "beneficiary_ids": [owner.id, friend.id],
+                    },
+                ],
+            },
+        ),
+        200,
+    )
+    assert edited["subtotal_vnd"] == 200000
+    assert edited["discount_vnd"] == 20000
+    assert edited["extra_fee_vnd"] == 10000
+    assert edited["total_amount_vnd"] == 190000
+    assert sum(p["consumed_vnd"] for p in edited["participant_summaries"]) == 190000
+
+    # Trash -> restore -> reopen draft preserves adjustments
+    trashed = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill_id}/trash",
+            headers=auth_headers(owner_token, idempotency_key="be14r-flow-trash"),
+            json={"expected_version": edited["version"]},
+        ),
+        200,
+    )
+    restored = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill_id}/restore",
+            headers=auth_headers(owner_token, idempotency_key="be14r-flow-restore"),
+            json={"expected_version": trashed["version"]},
+        ),
+        200,
+    )
+    reopened = assert_ok_envelope(
+        client.get(f"/api/v1/bills/{bill_id}", headers=auth_headers(owner_token)),
+        200,
+    )
+    assert reopened["version"] == restored["version"]
+    assert reopened["discount_vnd"] == 20000
+    assert reopened["extra_fee_vnd"] == 10000
+    assert reopened["total_amount_vnd"] == 190000
+
+    # Confirm bill -> obligation & monthly stats reflect preserved adjustments (95_000 each)
+    confirmed = assert_ok_envelope(
+        client.post(
+            f"/api/v1/bills/{bill_id}/confirm",
+            headers=auth_headers(owner_token, idempotency_key="be14r-flow-confirm"),
+            json={"expected_version": reopened["version"]},
+        ),
+        200,
+    )
+    assert confirmed["status"] == "CONFIRMED"
+    assert confirmed["total_amount_vnd"] == 190000
+    assert len(confirmed["obligations"]) == 1
+    assert confirmed["obligations"][0]["debtor_id"] == friend.id
+    assert confirmed["obligations"][0]["creditor_id"] == owner.id
+    assert confirmed["obligations"][0]["original_amount_vnd"] == 95000
+
+    stats = assert_ok_envelope(
+        client.get(
+            "/api/v1/stats/monthly?month=2026-12", headers=auth_headers(owner_token)
+        ),
+        200,
+    )
+    assert stats["total_spent_vnd"] == 95000
+    assert stats["total_advanced_vnd"] == 190000
+    by_cat = {c["category_code"]: c["spent_vnd"] for c in stats["by_category"]}
+    assert by_cat == {"FOOD_DRINK": 57000, "SHOPPING": 38000}
+

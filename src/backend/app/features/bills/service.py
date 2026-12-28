@@ -785,6 +785,27 @@ def update_draft(
         line_total = compute_line_total_vnd(item_in.unit_price_vnd, scaled_qty)
         parsed_incoming.append((qty_dec, scaled_qty, line_total))
 
+    effective_discount_vnd = (
+        body.discount_vnd
+        if "discount_vnd" in body.model_fields_set
+        else bill.discount_vnd
+    )
+    effective_extra_fee_vnd = (
+        body.extra_fee_vnd
+        if "extra_fee_vnd" in body.model_fields_set
+        else bill.extra_fee_vnd
+    )
+    incoming_subtotal_vnd = sum(line_total for _, _, line_total in parsed_incoming)
+    if incoming_subtotal_vnd > 9_223_372_036_854_775_807:
+        raise AppError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="Tổng tiền hóa đơn vượt quá giới hạn int64.",
+        )
+    _compute_net_total_vnd(
+        incoming_subtotal_vnd, effective_discount_vnd, effective_extra_fee_vnd
+    )
+
     existing_sig = [
         (it.name, it.unit, it.unit_price_vnd, _format_quantity(it.quantity))
         for it in existing_items
@@ -869,7 +890,7 @@ def update_draft(
                 )
 
     net_total_vnd = _compute_net_total_vnd(
-        total_vnd, body.discount_vnd, body.extra_fee_vnd
+        total_vnd, effective_discount_vnd, effective_extra_fee_vnd
     )
     bill.scope = body.scope
     bill.payer_id = effective_payer_id
@@ -880,8 +901,8 @@ def update_draft(
     bill.currency_code = body.currency_code
     bill.exchange_rate_to_vnd = body.exchange_rate_to_vnd
     bill.subtotal_vnd = total_vnd
-    bill.discount_vnd = body.discount_vnd
-    bill.extra_fee_vnd = body.extra_fee_vnd
+    bill.discount_vnd = effective_discount_vnd
+    bill.extra_fee_vnd = effective_extra_fee_vnd
     bill.total_amount_vnd = net_total_vnd
     bill.version += 1
     bill.updated_at = now
