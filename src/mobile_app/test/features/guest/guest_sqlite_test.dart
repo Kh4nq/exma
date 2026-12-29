@@ -619,7 +619,7 @@ void main() {
 
 class _NoopAuthRepository implements AuthRepository {
   @override
-  Future<void> logout() async {}
+  Future<void> logout({String? refreshToken}) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

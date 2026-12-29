@@ -116,6 +116,9 @@ class AuthController extends StateNotifier<AuthState> {
   AuthRepository get _repo => _ref.read(authRepositoryProvider);
   SessionNotifier get _session => _ref.read(sessionProvider.notifier);
 
+  Future<String> _resolveDeviceId() =>
+      _ref.read(tokenStoreProvider).readOrCreateDeviceId();
+
   void clearError() {
     state = state.copyWith(clearError: true);
   }
@@ -177,7 +180,9 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  /// Starts step-1 login and opens a 6-digit email OTP challenge.
+  /// Starts login with persistent `device_id`.
+  /// - Trusted device (`otpRequired == false`): enters authenticated session directly.
+  /// - New/revoked device (`otpRequired == true`): opens a 6-digit email OTP challenge.
   Future<bool> login({
     required String email,
     required String password,
@@ -197,12 +202,42 @@ class AuthController extends StateNotifier<AuthState> {
       sessionExpiredNotice: false,
     );
     try {
-      final challenge = await _repo.login(
+      final deviceId = await _resolveDeviceId();
+      final result = await _repo.login(
         email: trimmedEmail,
         password: password,
+        deviceId: deviceId,
       );
-      state = state.copyWith(isLoading: false, pendingChallenge: challenge);
-      return true;
+      if (!result.otpRequired && result.session != null) {
+        final session = result.session!;
+        await _session.setAuthenticated(
+          userId: session.user.id,
+          displayName: session.user.displayName,
+          email: session.user.email,
+          accessToken: session.accessToken,
+          refreshToken: session.refreshToken,
+        );
+        _invalidateAccountState();
+        state = state.copyWith(
+          isLoading: false,
+          clearChallenge: true,
+          clearError: true,
+        );
+        return true;
+      }
+      if (result.challenge != null) {
+        state = state.copyWith(
+          isLoading: false,
+          pendingChallenge: result.challenge,
+        );
+        return true;
+      }
+      state = state.copyWith(
+        isLoading: false,
+        errorCode: 'INVALID_RESPONSE',
+        errorMessage: 'Phản hồi đăng nhập từ máy chủ không hợp lệ.',
+      );
+      return false;
     } catch (e) {
       _setError(e);
       return false;
@@ -230,16 +265,19 @@ class AuthController extends StateNotifier<AuthState> {
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      final deviceId = await _resolveDeviceId();
       final session = await _repo.verifyOtp(
         challengeId: challenge.challengeId,
         purpose: challenge.purpose,
         code: trimmedCode,
+        deviceId: deviceId,
       );
       await _session.setAuthenticated(
         userId: session.user.id,
         displayName: session.user.displayName,
         email: session.user.email,
         accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
       );
       _invalidateAccountState();
       state = state.copyWith(
@@ -287,11 +325,18 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final user = await _repo.getCurrentUser();
+      // Re-read the latest token pair in case DioApiClient auto-refreshed during getCurrentUser().
+      final latestAccess = await tokenStore.readAccessToken();
+      final latestRefresh = await tokenStore.readRefreshToken();
+      if (latestAccess == null || latestAccess.isEmpty) {
+        return false;
+      }
       await _session.setAuthenticated(
         userId: user.id,
         displayName: user.displayName,
         email: user.email,
-        accessToken: token,
+        accessToken: latestAccess,
+        refreshToken: latestRefresh,
         isNetworkOffline: false,
       );
       state = state.copyWith(isLoading: false, sessionExpiredNotice: false);
@@ -410,8 +455,15 @@ class AuthController extends StateNotifier<AuthState> {
       } catch (_) {
         // Best-effort FCM unregister before clearing JWT.
       }
+      String? currentRefreshToken;
       try {
-        await _repo.logout();
+        currentRefreshToken =
+            await _ref.read(tokenStoreProvider).readRefreshToken();
+      } catch (_) {
+        currentRefreshToken = null;
+      }
+      try {
+        await _repo.logout(refreshToken: currentRefreshToken);
       } catch (_) {
         // Always clear local session even if token store or network throws.
       }
@@ -468,6 +520,8 @@ class AuthController extends StateNotifier<AuthState> {
         return 'Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã mới.';
       case 'RATE_LIMITED':
         return 'Vui lòng chờ hết thời gian đếm ngược trước khi gửi lại mã.';
+      case 'EMAIL_DELIVERY_FAILED':
+        return 'Không thể gửi mã xác minh qua email lúc này. Bạn có thể bấm gửi lại ngay.';
       case 'INVALID_CREDENTIALS':
         return 'Email hoặc mật khẩu không đúng.';
       case 'EMAIL_ALREADY_EXISTS':
