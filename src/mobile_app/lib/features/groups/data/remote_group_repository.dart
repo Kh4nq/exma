@@ -130,11 +130,15 @@ class RemoteGroupRepository implements GroupRepository {
       return DataEnvelope(data: group, fetchedAt: res.serverTime);
     } on ApiError catch (e) {
       if (e.statusCode == 403 || e.statusCode == 404) {
-        await _invalidateGroupCache(
+        final applied = await _invalidateGroupCache(
           groupId,
           pruneGroupList: true,
           includeBills: true,
+          expectedEpoch: startEpoch,
         );
+        if (!applied) {
+          await _reconcileGroupMembershipAfterAmbiguousRace(groupId);
+        }
       }
       if (_canUseCache && _isOfflineError(e)) {
         final cached = await _readCachedGroup(groupId);
@@ -357,22 +361,54 @@ class RemoteGroupRepository implements GroupRepository {
     return ProposalReviewResultDto.fromJson(res.data);
   }
 
-  Future<void> _invalidateGroupCache(
+  Future<bool> _invalidateGroupCache(
     String groupId, {
     bool invalidateGroupList = false,
     bool pruneGroupList = false,
     bool includeBills = false,
+    int? expectedEpoch,
   }) async {
-    if (!_canUseCache) return;
+    if (!_canUseCache) return true;
     try {
-      await _cacheStore!.evictGroupMembershipCache(
+      return await _cacheStore!.evictGroupMembershipCache(
         userId: _userId!,
         groupId: groupId,
         invalidateGroupList: invalidateGroupList,
         pruneGroupList: pruneGroupList,
         includeBills: includeBills,
+        expectedEpoch: expectedEpoch,
       );
-    } catch (_) {}
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> _reconcileGroupMembershipAfterAmbiguousRace(
+    String groupId,
+  ) async {
+    if (!_canUseCache) return;
+    try {
+      final reconcileEpoch =
+          await _cacheStore!.readGroupCacheEpoch(userId: _userId!);
+      final res = await _client.get('/groups');
+      if (!_canUseCache) return;
+      final raw = (res.data['items'] as List?) ?? const [];
+      final groups = raw
+          .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
+          .where((g) => !g.isArchived)
+          .toList();
+      await _cacheStore.putGroupListSnapshot(
+        userId: _userId,
+        groups: groups.map((g) => g.toJson()).toList(),
+        fetchedAt: res.serverTime,
+        expectedEpoch: reconcileEpoch,
+        evictAbsentGroupId: groupId,
+        includeBillsOnEvict: true,
+      );
+    } catch (_) {
+      // Offline or transient failure: keep latest committed cache state
+      // intact instead of guessing.
+    }
   }
 
   @override
@@ -381,16 +417,23 @@ class RemoteGroupRepository implements GroupRepository {
     required String idempotencyKey,
   }) async {
     _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
     await _client.post(
       '/groups/$groupId/leave',
       idempotencyKey: idempotencyKey,
       body: const <String, dynamic>{},
     );
-    await _invalidateGroupCache(
+    final applied = await _invalidateGroupCache(
       groupId,
       pruneGroupList: true,
       includeBills: true,
+      expectedEpoch: startEpoch,
     );
+    if (!applied) {
+      await _reconcileGroupMembershipAfterAmbiguousRace(groupId);
+    }
   }
 
   @override
@@ -400,17 +443,24 @@ class RemoteGroupRepository implements GroupRepository {
     required String idempotencyKey,
   }) async {
     _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
     await _client.delete(
       '/groups/$groupId/members/$memberUserId',
       idempotencyKey: idempotencyKey,
     );
     final removedSelf = memberUserId == _userId;
-    await _invalidateGroupCache(
+    final applied = await _invalidateGroupCache(
       groupId,
       invalidateGroupList: !removedSelf,
       pruneGroupList: removedSelf,
       includeBills: removedSelf,
+      expectedEpoch: startEpoch,
     );
+    if (!applied) {
+      await _reconcileGroupMembershipAfterAmbiguousRace(groupId);
+    }
   }
 
   @override
@@ -419,6 +469,9 @@ class RemoteGroupRepository implements GroupRepository {
     required String idempotencyKey,
   }) async {
     _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
     try {
       final res = await _client.post(
         '/groups/$groupId/invite-code',
@@ -436,11 +489,15 @@ class RemoteGroupRepository implements GroupRepository {
       return dto;
     } on ApiError catch (e) {
       if (e.statusCode == 404) {
-        await _invalidateGroupCache(
+        final applied = await _invalidateGroupCache(
           groupId,
           pruneGroupList: true,
           includeBills: true,
+          expectedEpoch: startEpoch,
         );
+        if (!applied) {
+          await _reconcileGroupMembershipAfterAmbiguousRace(groupId);
+        }
       }
       rethrow;
     }
@@ -452,6 +509,9 @@ class RemoteGroupRepository implements GroupRepository {
     required String idempotencyKey,
   }) async {
     _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
     final normalized = normalizeGroupInviteCode(code);
     final res = await _client.post(
       '/groups/join-by-code',
@@ -468,11 +528,15 @@ class RemoteGroupRepository implements GroupRepository {
     }
     if (_canUseCache && !result.group.isArchived) {
       try {
-        await _cacheStore!.upsertJoinedGroupCache(
+        final applied = await _cacheStore!.upsertJoinedGroupCache(
           userId: _userId!,
           groupJson: result.group.toJson(),
           fetchedAt: res.serverTime,
+          expectedEpoch: startEpoch,
         );
+        if (!applied) {
+          await _reconcileGroupMembershipAfterAmbiguousRace(result.group.id);
+        }
       } catch (_) {}
     }
     return result;

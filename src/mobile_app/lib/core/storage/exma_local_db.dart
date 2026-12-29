@@ -374,13 +374,21 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
   /// Atomically stores a `GROUP_LIST` snapshot and its `GROUP` rows if and only
   /// if [expectedEpoch] matches the current epoch and [fetchedAt] is not older
   /// than the existing `GROUP_LIST` timestamp. Never promotes timestamps.
+  /// When [evictAbsentGroupId] is provided and absent from [groups], atomically
+  /// removes its `GROUP` row (and optionally its cached bills) and bumps the
+  /// group cache epoch in the same transaction.
   Future<bool> putGroupListSnapshot({
     required String userId,
     required List<Map<String, dynamic>> groups,
     required DateTime fetchedAt,
     required int expectedEpoch,
+    String? evictAbsentGroupId,
+    bool includeBillsOnEvict = false,
   }) async {
     final effectiveFetchedAt = fetchedAt.toUtc();
+    final shouldEvictAbsent = evictAbsentGroupId != null &&
+        evictAbsentGroupId.isNotEmpty &&
+        !groups.any((g) => g['id'] == evictAbsentGroupId);
     if (runtimeType != AccountReadCacheStore) {
       final currentEpoch = await readGroupCacheEpoch(userId: userId);
       if (currentEpoch != expectedEpoch) return false;
@@ -414,6 +422,27 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
             fetchedAt: effectiveFetchedAt,
           );
         }
+      }
+      if (shouldEvictAbsent) {
+        await delete(
+          userId: userId,
+          entityType: 'GROUP',
+          entityId: evictAbsentGroupId,
+        );
+        if (includeBillsOnEvict) {
+          await deleteBillsForScope(
+            userId: userId,
+            groupId: evictAbsentGroupId,
+          );
+        }
+        await put(
+          userId: userId,
+          entityType: _groupEpochEntityType,
+          entityId: _groupEpochEntityId,
+          payload: const <String, dynamic>{},
+          version: currentEpoch + 1,
+          fetchedAt: effectiveFetchedAt,
+        );
       }
       return true;
     }
@@ -462,6 +491,21 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
           fetchedAt: effectiveFetchedAt,
         );
       }
+      if (shouldEvictAbsent) {
+        await txn.delete(
+          'account_read_cache',
+          where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+          whereArgs: [userId, 'GROUP', evictAbsentGroupId],
+        );
+        if (includeBillsOnEvict) {
+          await _deleteBillsForScopeInTxn(
+            txn,
+            userId: userId,
+            groupId: evictAbsentGroupId,
+          );
+        }
+        await _bumpGroupEpochInTxn(txn, userId, effectiveFetchedAt);
+      }
       return true;
     });
   }
@@ -507,17 +551,23 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
 
   /// Atomically upserts a newly joined group into `GROUP` and `GROUP_LIST`
   /// (cold or warm cache) and bumps the group cache epoch so earlier in-flight
-  /// `listGroups()` responses cannot overwrite it. Never promotes timestamps.
+  /// `listGroups()` responses cannot overwrite it. If [expectedEpoch] is given
+  /// and the epoch drifted while the join was in flight, returns `false`
+  /// without mutating cache so the caller can reconcile authoritatively.
+  /// Never promotes timestamps.
   Future<bool> upsertJoinedGroupCache({
     required String userId,
     required Map<String, dynamic> groupJson,
     required DateTime fetchedAt,
+    int? expectedEpoch,
   }) async {
     final groupId = groupJson['id'];
     if (groupId is! String || groupId.isEmpty) return false;
     final effectiveFetchedAt = fetchedAt.toUtc();
 
     if (runtimeType != AccountReadCacheStore) {
+      final epoch = await readGroupCacheEpoch(userId: userId);
+      if (expectedEpoch != null && epoch != expectedEpoch) return false;
       final existing = await get(
         userId: userId,
         entityType: 'GROUP_LIST',
@@ -553,7 +603,6 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
         version: (existing?['version'] as int?) ?? 1,
         fetchedAt: effectiveFetchedAt,
       );
-      final epoch = await readGroupCacheEpoch(userId: userId);
       await put(
         userId: userId,
         entityType: _groupEpochEntityType,
@@ -567,6 +616,10 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
 
     final db = await _localDb.database;
     return db.transaction((txn) async {
+      if (expectedEpoch != null) {
+        final currentEpoch = await _readGroupEpochInTxn(txn, userId);
+        if (currentEpoch != expectedEpoch) return false;
+      }
       final existing = await txn.query(
         'account_read_cache',
         columns: ['version', 'fetched_at', 'payload_json'],
@@ -630,15 +683,20 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
   /// Atomically evicts [groupId] from `GROUP`, optionally prunes/deletes
   /// `GROUP_LIST` and its bills, and ALWAYS bumps the group cache epoch (even
   /// on cold cache) so earlier in-flight responses cannot restore it.
-  Future<void> evictGroupMembershipCache({
+  /// If [expectedEpoch] is given and drifted while the request was in flight,
+  /// returns `false` without mutating cache so the caller can reconcile.
+  Future<bool> evictGroupMembershipCache({
     required String userId,
     required String groupId,
     bool invalidateGroupList = false,
     bool pruneGroupList = false,
     bool includeBills = false,
+    int? expectedEpoch,
   }) async {
     final nowUtc = DateTime.now().toUtc();
     if (runtimeType != AccountReadCacheStore) {
+      final epoch = await readGroupCacheEpoch(userId: userId);
+      if (expectedEpoch != null && epoch != expectedEpoch) return false;
       await delete(userId: userId, entityType: 'GROUP', entityId: groupId);
       if (invalidateGroupList) {
         await delete(
@@ -675,7 +733,6 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
       if (includeBills) {
         await deleteBillsForScope(userId: userId, groupId: groupId);
       }
-      final epoch = await readGroupCacheEpoch(userId: userId);
       await put(
         userId: userId,
         entityType: _groupEpochEntityType,
@@ -684,11 +741,15 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
         version: epoch + 1,
         fetchedAt: nowUtc,
       );
-      return;
+      return true;
     }
 
     final db = await _localDb.database;
-    await db.transaction((txn) async {
+    return db.transaction((txn) async {
+      if (expectedEpoch != null) {
+        final currentEpoch = await _readGroupEpochInTxn(txn, userId);
+        if (currentEpoch != expectedEpoch) return false;
+      }
       await txn.delete(
         'account_read_cache',
         where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
@@ -723,6 +784,7 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
         await _deleteBillsForScopeInTxn(txn, userId: userId, groupId: groupId);
       }
       await _bumpGroupEpochInTxn(txn, userId, nowUtc);
+      return true;
     });
   }
 

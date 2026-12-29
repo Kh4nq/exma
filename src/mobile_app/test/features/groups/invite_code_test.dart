@@ -1677,6 +1677,485 @@ void main() {
     },
   );
 
+  // --- P1 Bidirectional join/revocation cache race regressions ---
+
+  test(
+    'P1 Race 1: delayed GET /groups/:id 403 does not evict membership after a newer successful joinGroupByCode',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final t2 = DateTime.utc(2026, 12, 29, 10, 5);
+      final delayedGet = Completer<ApiResponse<Map<String, dynamic>>>();
+      api.handler = (call) async {
+        if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+          return delayedGet.future;
+        }
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return ApiResponse(
+            data: JoinGroupByCodeResultDto(
+              groupId: g1.id,
+              groupName: g1.name,
+              role: 'MEMBER',
+              alreadyMember: false,
+              group: g1,
+            ).toJson(),
+            requestId: 'join_ok',
+            serverTime: t1,
+          );
+        }
+        if (call.method == 'GET' && call.path == '/groups') {
+          return ApiResponse(
+            data: {
+              'items': [g1.toJson()],
+            },
+            requestId: 'reconcile_groups',
+            serverTime: t2,
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+
+      final staleGetFuture = repo.getGroup(g1.id);
+      await repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'race-1-join');
+
+      delayedGet.completeError(
+        const ApiError(
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'revoked earlier',
+        ),
+      );
+      await expectLater(staleGetFuture, throwsA(isA<ApiError>()));
+
+      api.handler = null;
+      api.offline = true;
+      final offlineList = await repo.listGroups();
+      expect(offlineList.isFromStaleCache, isTrue);
+      expect(offlineList.data.map((g) => g.id).toList(), [g1.id]);
+      final offlineGroup = await repo.getGroup(g1.id);
+      expect(offlineGroup.isFromStaleCache, isTrue);
+      expect(offlineGroup.data.id, g1.id);
+    },
+  );
+
+  test(
+    'P1 Race 2: delayed successful joinGroupByCode does not restore membership after a newer authoritative 403 revocation',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t0 = DateTime.utc(2026, 12, 29, 9, 55);
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final t2 = DateTime.utc(2026, 12, 29, 10, 5);
+      final delayedJoin = Completer<ApiResponse<Map<String, dynamic>>>();
+      api.handler = (call) async {
+        if (call.method == 'GET' && call.path == '/groups') {
+          return ApiResponse(
+            data: const {'items': []},
+            requestId: 'reconcile_empty',
+            serverTime: t2,
+          );
+        }
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return delayedJoin.future;
+        }
+        if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+          throw const ApiError(
+            statusCode: 403,
+            code: 'FORBIDDEN',
+            message: 'revoked',
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+
+      // Seed warm cache at T0 containing G1
+      await cache.putGroupListSnapshot(
+        userId: MockGroupRepository.maiId,
+        groups: [g1.toJson()],
+        fetchedAt: t0,
+        expectedEpoch: 0,
+      );
+
+      final staleJoinFuture =
+          repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'race-2-join');
+      await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+
+      // Delayed join resolves with T1 >= T0 after authoritative 403 revocation
+      delayedJoin.complete(
+        ApiResponse(
+          data: JoinGroupByCodeResultDto(
+            groupId: g1.id,
+            groupName: g1.name,
+            role: 'MEMBER',
+            alreadyMember: false,
+            group: g1,
+          ).toJson(),
+          requestId: 'stale_join_ok',
+          serverTime: t1,
+        ),
+      );
+      await staleJoinFuture;
+
+      api.handler = null;
+      api.offline = true;
+      expect((await repo.listGroups()).data, isEmpty);
+      await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+    },
+  );
+
+  test(
+    'P1 Race 1b: delayed GET /groups/:id 404 after newer join keeps group intact when reconciliation is offline',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final delayedGet = Completer<ApiResponse<Map<String, dynamic>>>();
+      api.handler = (call) async {
+        if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+          return delayedGet.future;
+        }
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return ApiResponse(
+            data: JoinGroupByCodeResultDto(
+              groupId: g1.id,
+              groupName: g1.name,
+              role: 'MEMBER',
+              alreadyMember: false,
+              group: g1,
+            ).toJson(),
+            requestId: 'join_ok',
+            serverTime: t1,
+          );
+        }
+        if (call.method == 'GET' && call.path == '/groups') {
+          throw const ApiError(
+            code: 'NETWORK_ERROR',
+            message: 'offline during reconcile',
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+
+      final staleGetFuture = repo.getGroup(g1.id);
+      await repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'race-1b');
+
+      delayedGet.completeError(
+        const ApiError(
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'stale not found',
+        ),
+      );
+      await expectLater(staleGetFuture, throwsA(isA<ApiError>()));
+
+      api.handler = null;
+      api.offline = true;
+      expect((await repo.listGroups()).data.map((g) => g.id).toList(), [g1.id]);
+      expect((await repo.getGroup(g1.id)).data.id, g1.id);
+    },
+  );
+
+  test(
+    'P1 Race 1c: delayed GET /groups/:id 403 after newer join reconciles empty server list and atomically evicts GROUP and bills',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final t2 = DateTime.utc(2026, 12, 29, 10, 5);
+      final delayedGet = Completer<ApiResponse<Map<String, dynamic>>>();
+      api.handler = (call) async {
+        if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+          return delayedGet.future;
+        }
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return ApiResponse(
+            data: JoinGroupByCodeResultDto(
+              groupId: g1.id,
+              groupName: g1.name,
+              role: 'MEMBER',
+              alreadyMember: false,
+              group: g1,
+            ).toJson(),
+            requestId: 'join_ok',
+            serverTime: t1,
+          );
+        }
+        if (call.method == 'GET' && call.path == '/groups') {
+          return ApiResponse(
+            data: const {'items': []},
+            requestId: 'reconcile_revoked',
+            serverTime: t2,
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+
+      final staleGetFuture = repo.getGroup(g1.id);
+      await repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'race-1c');
+      // Seed cached group bill to prove atomic bill eviction on reconciliation
+      final scopedListKey = '{"group_id":"${g1.id}"}';
+      await cache.put(
+        userId: MockGroupRepository.maiId,
+        entityType: 'BILL_LIST',
+        entityId: scopedListKey,
+        payload: {
+          'items': [
+            {'id': 'b-1', 'group_id': g1.id},
+          ],
+        },
+        version: 1,
+        fetchedAt: t1,
+      );
+      await cache.put(
+        userId: MockGroupRepository.maiId,
+        entityType: 'BILL_LIST',
+        entityId: '{"scope":"ALL"}',
+        payload: {
+          'items': [
+            {'id': 'b-1', 'group_id': g1.id},
+            {'id': 'b-other', 'group_id': 'other-group'},
+          ],
+        },
+        version: 1,
+        fetchedAt: t1,
+      );
+      await cache.put(
+        userId: MockGroupRepository.maiId,
+        entityType: 'BILL',
+        entityId: 'b-1',
+        payload: {'id': 'b-1', 'group_id': g1.id},
+        version: 1,
+        fetchedAt: t1,
+      );
+
+      delayedGet.completeError(
+        const ApiError(
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'stale forbidden',
+        ),
+      );
+      await expectLater(staleGetFuture, throwsA(isA<ApiError>()));
+
+      api.handler = null;
+      api.offline = true;
+      expect((await repo.listGroups()).data, isEmpty);
+      await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+      expect(
+        await cache.get(
+          userId: MockGroupRepository.maiId,
+          entityType: 'BILL_LIST',
+          entityId: scopedListKey,
+        ),
+        isNull,
+      );
+      final mixedList = await cache.get(
+        userId: MockGroupRepository.maiId,
+        entityType: 'BILL_LIST',
+        entityId: '{"scope":"ALL"}',
+      );
+      expect(
+        ((mixedList?['payload'] as Map)['items'] as List)
+            .map((e) => (e as Map)['id'])
+            .toList(),
+        ['b-other'],
+      );
+      expect(
+        await cache.get(
+          userId: MockGroupRepository.maiId,
+          entityType: 'BILL',
+          entityId: 'b-1',
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'P1 Race 2b: delayed joinGroupByCode after newer leaveGroup keeps membership evicted when reconciliation is offline',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t0 = DateTime.utc(2026, 12, 29, 9, 55);
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final delayedJoin = Completer<ApiResponse<Map<String, dynamic>>>();
+      api.handler = (call) async {
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return delayedJoin.future;
+        }
+        if (call.method == 'POST' && call.path == '/groups/${g1.id}/leave') {
+          return ApiResponse(
+            data: const {'ok': true},
+            requestId: 'leave_ok',
+            serverTime: t1,
+          );
+        }
+        if (call.method == 'GET' && call.path == '/groups') {
+          throw const ApiError(
+            code: 'NETWORK_ERROR',
+            message: 'offline during reconcile',
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+
+      await cache.putGroupListSnapshot(
+        userId: MockGroupRepository.maiId,
+        groups: [g1.toJson()],
+        fetchedAt: t0,
+        expectedEpoch: 0,
+      );
+
+      final staleJoinFuture =
+          repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'race-2b');
+      await repo.leaveGroup(g1.id, idempotencyKey: 'leave-2b');
+
+      delayedJoin.complete(
+        ApiResponse(
+          data: JoinGroupByCodeResultDto(
+            groupId: g1.id,
+            groupName: g1.name,
+            role: 'MEMBER',
+            alreadyMember: false,
+            group: g1,
+          ).toJson(),
+          requestId: 'stale_join_ok',
+          serverTime: t1,
+        ),
+      );
+      await staleJoinFuture;
+
+      api.handler = null;
+      api.offline = true;
+      expect((await repo.listGroups()).data, isEmpty);
+      await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+    },
+  );
+
+  test(
+    'P1 Race 2c: delayed joinGroupByCode after newer 404 reconciles authoritative server membership when user was re-enrolled',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final t2 = DateTime.utc(2026, 12, 29, 10, 5);
+      final delayedJoin = Completer<ApiResponse<Map<String, dynamic>>>();
+      api.handler = (call) async {
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return delayedJoin.future;
+        }
+        if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+          throw const ApiError(
+            statusCode: 404,
+            code: 'NOT_FOUND',
+            message: 'revoked',
+          );
+        }
+        if (call.method == 'GET' && call.path == '/groups') {
+          return ApiResponse(
+            data: {
+              'items': [g1.toJson()],
+            },
+            requestId: 'reconcile_reenrolled',
+            serverTime: t2,
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+
+      final staleJoinFuture =
+          repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'race-2c');
+      await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+
+      delayedJoin.complete(
+        ApiResponse(
+          data: JoinGroupByCodeResultDto(
+            groupId: g1.id,
+            groupName: g1.name,
+            role: 'MEMBER',
+            alreadyMember: false,
+            group: g1,
+          ).toJson(),
+          requestId: 'stale_join_ok',
+          serverTime: t1,
+        ),
+      );
+      await staleJoinFuture;
+
+      api.handler = null;
+      api.offline = true;
+      expect((await repo.listGroups()).data.map((g) => g.id).toList(), [g1.id]);
+      expect((await repo.getGroup(g1.id)).data.id, g1.id);
+    },
+  );
+
   // --- P2 Group bills refresh regressions ---
 
   testWidgets(
