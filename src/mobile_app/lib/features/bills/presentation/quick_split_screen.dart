@@ -42,6 +42,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
   final touched = <String>{};
   bool get manuallySelected => touched.contains('people');
   var mode = _Mode.equal;
+  String sentence = '';
   String discount = '', fee = '';
   String? warning, missingPayer;
   final unresolved = <String>{};
@@ -64,6 +65,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
 
   void suggest(BillEditorController c, String text) {
     if (c.locked) return;
+    sentence = text;
     final result =
         ref.read(quickExpenseParserProvider).parse(text, knownPeople: [
       for (final p in c.participants)
@@ -253,7 +255,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
       return 'Chọn người ứng tiền cho “$missingPayer” trong Tùy chọn.';
     if (unresolved.isNotEmpty)
       return 'Chọn đúng người hoặc thêm mới cho ${unresolved.join(", ")}.';
-    if (c.scope == 'GROUP' && c.groupId == null)
+    if (c.scope == 'GROUP' && !c.groups.any((g) => g.id == c.groupId))
       return c.groups.isEmpty ? 'Chưa có nhóm để chia.' : 'Chọn nhóm để chia.';
     final ids = beneficiaries(c);
     if (c.scope == 'DIRECT' &&
@@ -283,6 +285,36 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     return warning;
   }
 
+  Future<void> openFullEditor(BillEditorController c) async {
+    if ([
+          sentence,
+          title.text,
+          amount.text,
+          discount,
+          fee,
+          ...percentages.values
+        ].any((v) => v.trim().isNotEmpty) ||
+        touched.isNotEmpty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Mở hóa đơn chi tiết?'),
+          content: const Text('Nội dung ghi nhanh chưa lưu sẽ bị xóa.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Tiếp tục ghi nhanh')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Bỏ và mở')),
+          ],
+        ),
+      );
+      if (discard != true || !mounted || c.disposed || c.locked) return;
+    }
+    context.pushReplacement('/bills/new?scope=${c.scope}');
+  }
+
   Future<void> save(BillEditorController c) async {
     if (c.busy || c.disposed) return;
     FocusScope.of(context).unfocus();
@@ -301,6 +333,26 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(quickEditorProvider);
+    // Retry after cache delivery without modifying providers during build.
+    ref.listen(quickEditorProvider.select((e) => (e.participants, e.groups)),
+        (_, next) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            c.disposed ||
+            c.locked ||
+            c.saved != null ||
+            c.groupId != null ||
+            manuallySelected ||
+            sentence.trim().isEmpty ||
+            next != (c.participants, c.groups)) return;
+        if (unresolved.isNotEmpty ||
+            missingPayer != null ||
+            c.scope == 'GROUP' ||
+            !c.canConfirm) {
+          suggest(c, sentence);
+        }
+      });
+    });
     final people = c.allowedParticipants;
     final issue = problem(c);
     final retry = c.uncertain != null;
@@ -355,10 +407,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
               IconButton(
                   key: const Key('quick-full-editor'),
                   tooltip: 'Mở hóa đơn chi tiết',
-                  onPressed: c.locked
-                      ? null
-                      : () => context
-                          .pushReplacement('/bills/new?scope=${c.scope}'),
+                  onPressed: c.locked ? null : () => openFullEditor(c),
                   icon: const Icon(Icons.receipt_long_outlined))
             ],
             children: [
@@ -408,7 +457,10 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                               ChoiceChip(
                                   label: Text(g.name),
                                   selected: c.groupId == g.id,
-                                  onSelected: (_) => chooseScope(c, 'GROUP', g))
+                                  onSelected: (_) {
+                                    if (g.id != c.groupId)
+                                      chooseScope(c, 'GROUP', g);
+                                  })
                           ]),
                         if (shared) ...[
                           gap,

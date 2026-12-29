@@ -82,6 +82,7 @@ Future<void> enter(WidgetTester t, String text,
 
 Future<void> start(WidgetTester t, BillRepository repo,
     {List<BillParticipant> participants = people,
+    BillRepository? onReconnect,
     bool fromHome = false}) async {
   t.view.physicalSize = const Size(360, 800);
   t.view.devicePixelRatio = 1;
@@ -91,11 +92,12 @@ Future<void> start(WidgetTester t, BillRepository repo,
       createBillRouter(initialLocation: fromHome ? '/home' : '/bills/quick');
   addTearDown(router.dispose);
   await t.pumpWidget(ProviderScope(overrides: [
-    billRepositoryProvider.overrideWithValue(repo),
+    billRepositoryProvider.overrideWith((ref) =>
+        ref.watch(sessionFeed).isNetworkOffline ? repo : onReconnect ?? repo),
     billRouterProvider.overrideWithValue(router),
-    billSessionProvider.overrideWithValue(session),
+    billSessionProvider.overrideWith((ref) => ref.watch(sessionFeed)),
     billParticipantsProvider.overrideWithValue(participants),
-    billGroupsProvider.overrideWithValue(groups),
+    billGroupsProvider.overrideWith((ref) => ref.watch(groupFeed)),
   ], child: const BillsApp()));
   await t.pumpAndSettle();
   if (fromHome) {
@@ -106,8 +108,136 @@ Future<void> start(WidgetTester t, BillRepository repo,
   }
 }
 
+final sessionFeed = StateProvider<SessionState>((ref) => session);
+final groupFeed = StateProvider<List<BillGroup>>((ref) => groups);
+ProviderContainer scope(WidgetTester t) =>
+    ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+BillEditorController editor(WidgetTester t) =>
+    scope(t).read(quickEditorProvider);
+bool enabled(WidgetTester t) =>
+    t.widget<FilledButton>(key('quick-save')).onPressed != null;
+Future<void> tap(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
+  await t.pumpAndSettle();
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
 void main() {
   sqfliteFfiInit();
+  testWidgets('same account reconnect retains pending create key', (t) async {
+    final repo = _CountingRepo('create');
+    await start(t, repo, onReconnect: _CountingRepo());
+    scope(t).read(sessionFeed.notifier).state =
+        session.copyWith(isNetworkOffline: true);
+    await t.pumpAndSettle();
+    await enter(t, 'Lẩu 480k chia Bình Chi');
+    await tap(t, key('quick-save'));
+    expect(repo.currentBills.length, 1);
+    expect(editor(t).uncertain, isNotNull);
+    scope(t).read(sessionFeed.notifier).state =
+        session.copyWith(isNetworkOffline: false);
+    await t.pumpAndSettle();
+    expect(editor(t).uncertain, isNotNull);
+    expect(editor(t).total, 480000);
+    await tap(t, key('quick-save'));
+    expect(repo.creates, hasLength(2));
+    expect(repo.creates.toSet(), hasLength(1));
+    expect(repo.currentBills.single.status, BillStatus.confirmed);
+  });
+  testWidgets('changing account clears quick input and retry state', (t) async {
+    await start(t, _CountingRepo('create'));
+    await enter(t, 'Cafe 90k');
+    await tap(t, key('quick-save'));
+    expect(editor(t).uncertain, isNotNull);
+    scope(t).read(sessionFeed.notifier).state = const SessionState(
+        mode: AppMode.authenticated, userId: binh, displayName: 'Bình');
+    await t.pumpAndSettle();
+    expect(editor(t).ownerId, binh);
+    expect(editor(t).uncertain, isNull);
+    expect(find.text('90000'), findsNothing);
+    expect(enabled(t), isFalse);
+  });
+  testWidgets('removed group must not silently retarget unchanged entry',
+      (t) async {
+    final repo = _CountingRepo();
+    await start(t, repo);
+    await enter(t, 'Cafe 90k nhóm Nhà chung');
+    expect(editor(t).groupId, BillFixtures.groupId);
+    scope(t).read(groupFeed.notifier).state = const [
+      BillGroup('another', 'Nhóm khác', people)
+    ];
+    await t.pumpAndSettle();
+    expect(enabled(t), isFalse);
+    expect(repo.creates, isEmpty);
+    await tap(t, find.text('Nhóm khác'));
+    expect(editor(t).groupId, 'another');
+    expect(enabled(t), isTrue);
+  });
+  testWidgets('reselecting current group preserves manual choices', (t) async {
+    await start(t, _CountingRepo());
+    await enter(t, 'Cafe 90k nhóm Nhà chung');
+    await tap(t, key('person-$chi'));
+    expect(editor(t).items.single.beneficiaryIds, isNot(contains(chi)));
+    await tap(t, find.text('Nhà chung'));
+    expect(editor(t).items.single.beneficiaryIds, isNot(contains(chi)));
+  });
+  testWidgets('full editor asks before discarding quick input', (t) async {
+    await start(t, _CountingRepo());
+    await enter(t, 'Lẩu 480k chia Bình Chi');
+    await tap(t, key('quick-full-editor'));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tap(t, find.text('Tiếp tục ghi nhanh'));
+    expect(editor(t).total, 480000);
+    expect(find.text('480000'), findsOneWidget);
+    await tap(t, key('quick-full-editor'));
+    await tap(t, find.text('Bỏ và mở'));
+    expect(key('quick-entry'), findsNothing);
+  });
+  test('guest can save partial draft with valid overall discount', () async {
+    final db = ExmaLocalDb(
+        factory: databaseFactoryFfi, customPath: inMemoryDatabasePath);
+    addTearDown(db.close);
+    final repo = GuestBillRepository(db);
+    final input = CreateBillInput(
+        title: 'Test',
+        scope: 'DIRECT',
+        purchaseDate: '2026-12-21',
+        discountVnd: 110000,
+        items: [
+          item(['guest_0001']),
+          item([])
+        ]);
+    expect(input.totalAmountVnd, 90002);
+    final draft = await repo.createDraft(input, idempotencyKey: 'case1');
+    expect(draft.totalAmountVnd, 90002);
+    final loaded = (await repo.getBillDetail(draft.id)).data;
+    expect(loaded.items.last.allocations, isEmpty);
+    expect(loaded.totalAmountVnd, 90002);
+  });
+  testWidgets('unrecognized person is not silently dropped from a mixed list',
+      (t) async {
+    final repo = _CountingRepo();
+    await start(t, repo);
+    for (final list in ['Bình và Tú', 'Bình Tú', 'bình tu']) {
+      await enter(t, 'Lẩu 480k chia $list');
+      expect(enabled(t), isFalse, reason: list);
+    }
+    expect(repo.creates, isEmpty);
+    await tap(t, find.text('Dùng danh sách đã chọn'));
+    expect(enabled(t), isTrue);
+  });
+  testWidgets('late people should resolve an untouched suggestion', (t) async {
+    await start(t, _CountingRepo(), participants: const []);
+    await enter(t, 'Bình mượn 200k');
+    await enter(t, '250000', 'quick-amount');
+    editor(t).updateParticipants(people);
+    await t.pumpAndSettle();
+    expect(editor(t).items.single.beneficiaryIds, [binh]);
+    expect(editor(t).total, 250000);
+    expect(enabled(t), true);
+  });
+
   testWidgets(
       'Review equal split then double tap creates and confirms just once',
       (t) async {

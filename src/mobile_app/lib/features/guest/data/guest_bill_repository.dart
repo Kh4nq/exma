@@ -394,7 +394,9 @@ class GuestBillRepository implements BillRepository {
         where: 'id = ?', whereArgs: [billId], limit: 1);
     if (rows.isEmpty) {
       throw const ApiError(
-          statusCode: 404, code: 'NOT_FOUND', message: 'Không tìm thấy hóa đơn.');
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy hóa đơn.');
     }
     if (rows.first['status'] != expectedStatus) {
       throw const ApiError(
@@ -431,8 +433,7 @@ class GuestBillRepository implements BillRepository {
     for (var idx = 0; idx < items.length; idx++) {
       final item = items[idx];
       final itemId = 'guest_item_${_uuid.v4()}';
-      final effectiveSplitMode =
-          scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+      final effectiveSplitMode = scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
       final effectiveWeights =
           scope == 'PERSONAL' || effectiveSplitMode == 'EQUAL'
               ? null
@@ -525,7 +526,9 @@ class GuestBillRepository implements BillRepository {
 
     final discount = row['discount_vnd'] as int;
     final fee = row['extra_fee_vnd'] as int;
-    if (consumedByUser.isNotEmpty)
+    // Partial drafts still contain unassigned lines in the subtotal.
+    if (consumedByUser.isNotEmpty &&
+        items.every((i) => i.allocations.isNotEmpty))
       consumedByUser = allocateBillAdjustments(consumedByUser,
           discountVnd: discount, extraFeeVnd: fee);
     final participantIds = <String>{payerId, ...consumedByUser.keys}.toList()

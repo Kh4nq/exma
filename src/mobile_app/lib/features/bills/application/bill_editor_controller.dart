@@ -17,16 +17,22 @@ import 'bill_providers.dart';
 
 final quickEditorProvider =
     ChangeNotifierProvider.autoDispose<BillEditorController>(
-        (ref) => _createEditor(ref, null));
+        (ref) => _createEditor(ref, null, quick: true));
 
 final billEditorProvider = ChangeNotifierProvider.autoDispose
     .family<BillEditorController, String>(
         (ref, id) => _createEditor(ref, id == 'new' ? null : id));
 
-BillEditorController _createEditor(Ref ref, String? id) {
+BillEditorController _createEditor(Ref ref, String? id, {bool quick = false}) {
+  // A connectivity change must not dispose a pending quick submission.
+  if (quick) {
+    ref.watch(billSessionProvider.select((s) => (s.mode, s.userId)));
+  } else {
+    ref.watch(billSessionProvider);
+  }
   final c = BillEditorController(
     ref.read(billRepositoryProvider),
-    ref.watch(billSessionProvider),
+    ref.read(billSessionProvider),
     ref.read(billParticipantsProvider),
     ref.read(billGroupsProvider),
     imageStore: ref.watch(localBillImageStoreProvider),
@@ -37,6 +43,8 @@ BillEditorController _createEditor(Ref ref, String? id) {
   // Preserve unsaved manual input if only the history source is refreshed.
   // The session watch above still disposes the editor on an account change.
   ref.listen<BillRepository>(billRepositoryProvider, (_, next) {
+    // Keep the repository that owns this draft and its retry keys.
+    if (quick && (c.locked || c.saved != null)) return;
     if (!c.disposed && id == null && c.saved == null && !c.locked) {
       c._repository = next;
     } else {
@@ -49,7 +57,7 @@ BillEditorController _createEditor(Ref ref, String? id) {
   );
   ref.listen<List<BillGroup>>(
     billGroupsProvider,
-    (_, next) => c.updateGroups(next),
+    (_, next) => c.updateGroups(next, autoSelect: !quick),
   );
   if (id != null) c.load(id);
   return c;
@@ -173,10 +181,10 @@ class BillEditorController extends ChangeNotifier {
     changed();
   }
 
-  void updateGroups(List<BillGroup> next) {
+  void updateGroups(List<BillGroup> next, {bool autoSelect = true}) {
     final previousGroupId = groupId;
     groups = List.of(next);
-    if (scope == 'GROUP' && next.isNotEmpty) {
+    if (autoSelect && scope == 'GROUP' && next.isNotEmpty) {
       if (_preferredGroupId != null &&
           next.any((g) => g.id == _preferredGroupId)) {
         groupId = _preferredGroupId;
@@ -817,7 +825,7 @@ class BillEditorController extends ChangeNotifier {
         b.items.fold<int>(0, (s, i) => s + i.lineTotalVnd) != subtotal) {
       throw StateError('Tổng hóa đơn chưa khớp');
     }
-    final raw = <String,int>{};
+    final raw = <String, int>{};
     for (final item in b.items) {
       if (item.quantity.lineTotalVnd(item.unitPriceVnd) != item.lineTotalVnd ||
           item.allocations.isEmpty ||
@@ -834,7 +842,8 @@ class BillEditorController extends ChangeNotifier {
         discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd)
       ..putIfAbsent(b.payerId, () => 0);
     if (!mapEquals(savedShares, consumed)) {
-      throw StateError('Phần chia trong bản nháp khác với bản xem trước. Hãy kiểm tra lại trước khi chốt.');
+      throw StateError(
+          'Phần chia trong bản nháp khác với bản xem trước. Hãy kiểm tra lại trước khi chốt.');
     }
   }
 

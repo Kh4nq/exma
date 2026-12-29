@@ -181,7 +181,8 @@ class MockBillRepository implements BillRepository {
     final updatedItems = <Map<String, dynamic>>[];
     for (final item in b.items) {
       List<String> nextIds;
-      if (itemBeneficiaryIds != null && itemBeneficiaryIds.containsKey(item.id)) {
+      if (itemBeneficiaryIds != null &&
+          itemBeneficiaryIds.containsKey(item.id)) {
         nextIds = itemBeneficiaryIds[item.id]!.toSet().toList();
       } else if (proposerUserId != null) {
         final idSet = item.allocations.map((a) => a.beneficiaryId).toSet();
@@ -225,7 +226,8 @@ class MockBillRepository implements BillRepository {
         consumed.update(uid, (v) => v + share, ifAbsent: () => share);
       }
     }
-    if (consumed.isNotEmpty)
+    if (consumed.isNotEmpty &&
+        updatedItems.every((i) => (i['allocations'] as List).isNotEmpty))
       consumed = allocateBillAdjustments(consumed,
           discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd);
     consumed.putIfAbsent(b.payerId, () => 0);

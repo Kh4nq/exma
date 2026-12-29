@@ -1832,6 +1832,15 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
                 rawTokens[k].ascii == 'voi' ||
                 consumedByPersons.contains(k)) {
               consumed.add(k);
+            } else if (!hasCustomCue &&
+                !_selfPronouns.contains(rawTokens[k].ascii) &&
+                !_isMoneyLikeToken(rawTokens[k].ascii) &&
+                !const {'nguoi', 'nhau', 'nhe', 'nha', 'cung'}.contains(rawTokens[k].ascii) &&
+                _wordOnly.hasMatch(rawTokens[k].ascii)) {
+              // Unmatched words in a split list may be names, even when
+              // lowercase or folded into a filler word (e.g. Tú → tu).
+              participants.add(rawTokens[k].raw);
+              consumed.add(k);
             }
           }
         }
@@ -2359,6 +2368,7 @@ class VietnameseQuickExpenseParser implements QuickExpenseParser {
   static final _numericToken = RegExp(
     r'^\d+(?:[.,]?\d+)?(?:ty|trieu|tr|cu|nghin|ngan|ng|k|d|vnd)?$',
   );
+  static final _wordOnly = RegExp(r'^[a-z]+$');
   static final _wordRegex = RegExp(r"[^\s,;+:/()!?]+");
   static final _asciiAlphaNum = RegExp(r'^[a-z0-9]$');
 
