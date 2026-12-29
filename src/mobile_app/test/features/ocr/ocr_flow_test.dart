@@ -443,6 +443,22 @@ void main() {
 
       for (final bad in [
         '   ',
+        '\t',
+        '\n',
+        '\r',
+        '\u00A0',
+        '\t45000',
+        '45000\t',
+        '\n45000',
+        '45000\n',
+        '\r45000',
+        '45000\r\n',
+        '\v45000',
+        '\f45000',
+        '\u00A045000',
+        '45000\u00A0',
+        '45\u00A0000',
+        '45000\u200B',
         '0.500',
         '0,500',
         '01.000',
@@ -452,6 +468,7 @@ void main() {
         '1 000.000',
         '50\t000',
         '50\n000',
+        '50\r000',
       ]) {
         c.editQuickTotal(bad);
         expect(c.canQuickTotal, isFalse, reason: 'should reject "$bad"');
@@ -462,6 +479,8 @@ void main() {
 
       for (final (good, expected) in [
         ('1', 1),
+        (' 45000 ', 45000),
+        (' 32.000 ', 32000),
         ('32.000', 32000),
         ('26,000', 26000),
         ('1 250 000', 1250000),
@@ -471,6 +490,180 @@ void main() {
         expect(c.canQuickTotal, isTrue, reason: 'should accept "$good"');
         expect(c.quickTotalVnd, expected, reason: 'should accept "$good"');
       }
+    });
+
+    testWidgets(
+        'quick total blocks duplicate submission without immediate pop, unlocks on edit/failure/cancellation, and rejects stale replaced-controller callbacks',
+        (t) async {
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      OcrReviewController makeCtrl(int n) => OcrReviewController(
+            OcrParseResult(
+              schemaVersion: '1.0.0',
+              status: OcrParseStatus.failedNoItems,
+              printedTotalVnd: n,
+              computedTotalVnd: 0,
+              items: const [],
+            ),
+            imagePath: 'image$n.jpg',
+          );
+
+      // 1) Duplicate synchronous calls and repeated tap without pop submit once, then edit unlocks retry
+      final c1 = makeCtrl(45000);
+      final c2 = makeCtrl(99000);
+      addTearDown(() {
+        c1.dispose();
+        c2.dispose();
+      });
+      final active = ValueNotifier<OcrReviewController>(c1);
+      addTearDown(active.dispose);
+      final sent = <OcrApplyPayload>[];
+      var shouldFailOnce = false;
+      BuildContext? reviewContext;
+
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Builder(
+              builder: (ctx) {
+                reviewContext = ctx;
+                return ValueListenableBuilder<OcrReviewController>(
+                  valueListenable: active,
+                  builder: (_, ctrl, __) => OcrReviewScreen(
+                    controller: ctrl,
+                    onQuickTotal: (p) {
+                      if (shouldFailOnce) {
+                        shouldFailOnce = false;
+                        throw StateError('transient quick-total failure');
+                      }
+                      sent.add(p);
+                    },
+                    onCancel: () {},
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final cb1 = t.widget<OutlinedButton>(quick).onPressed!;
+      cb1();
+      cb1();
+      expect(sent.map((e) => e.printedTotalVnd).toList(), [45000]);
+      await t.pumpAndSettle();
+      // Button stays locked after non-popping submission until edited, route-returned, or swapped
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
+
+      // Editing total unlocks retry and submits updated value
+      await t.enterText(totalField, '47000');
+      await t.pumpAndSettle();
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNotNull);
+      await tap(t, quick);
+      expect(sent.map((e) => e.printedTotalVnd).toList(), [45000, 47000]);
+
+      // Failure path: exception unlocks immediately so retry succeeds
+      await t.enterText(totalField, '48000');
+      await t.pumpAndSettle();
+      shouldFailOnce = true;
+      final failingCb = t.widget<OutlinedButton>(quick).onPressed!;
+      expect(() => failingCb(), throwsStateError);
+      await t.pumpAndSettle();
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNotNull);
+      await tap(t, quick);
+      expect(sent.map((e) => e.printedTotalVnd).toList(), [45000, 47000, 48000]);
+
+      // Cancellation path: pushing a child route and popping back unlocks retry without editing
+      Navigator.of(reviewContext!).push<void>(
+        MaterialPageRoute(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              key: const Key('cancel-child-route'),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Hủy'),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap(t, find.byKey(const Key('cancel-child-route')));
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNotNull);
+      await tap(t, quick);
+      expect(
+        sent.map((e) => e.printedTotalVnd).toList(),
+        [45000, 47000, 48000, 48000],
+      );
+
+      // Controller replacement path: stale callback from c1 is ignored, new c2 callback works
+      await t.enterText(totalField, '49000');
+      await t.pumpAndSettle();
+      final staleCb = t.widget<OutlinedButton>(quick).onPressed!;
+      active.value = c2;
+      await t.pumpAndSettle();
+      expect(find.text('99000'), findsOneWidget);
+      staleCb();
+      expect(
+        sent.map((e) => e.printedTotalVnd).toList(),
+        [45000, 47000, 48000, 48000],
+      );
+      await tap(t, quick);
+      expect(
+        sent.map((e) => e.printedTotalVnd).toList(),
+        [45000, 47000, 48000, 48000, 99000],
+      );
+      expect(sent.last.imagePath, 'image99000.jpg');
+    });
+
+    testWidgets(
+        'quick total input flags leading/trailing control whitespace in UI errorText',
+        (t) async {
+      final sent = <OcrApplyPayload>[];
+      final c = await openReview(t, 'Tổng cộng 45000', sent);
+
+      await t.enterText(totalField, '\t45000');
+      await t.pump();
+      expect(
+        find.text('Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'),
+        findsOneWidget,
+      );
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
+
+      await t.enterText(totalField, '45000\t');
+      await t.pump();
+      expect(
+        find.text('Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'),
+        findsOneWidget,
+      );
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
+
+      await t.enterText(totalField, '\u00A045000');
+      await t.pump();
+      expect(
+        find.text('Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'),
+        findsOneWidget,
+      );
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
+
+      // Programmatic newline/CR control whitespace also flags errorText & disables quick submit
+      c.editQuickTotal('45000\n');
+      await t.pump();
+      expect(
+        find.text('Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'),
+        findsOneWidget,
+      );
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
+
+      await t.enterText(totalField, '   ');
+      await t.pump();
+      expect(
+        find.text('Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'),
+        findsNothing,
+      );
+      expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
     });
 
     testWidgets(

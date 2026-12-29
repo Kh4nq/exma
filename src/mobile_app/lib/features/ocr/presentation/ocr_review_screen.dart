@@ -23,7 +23,7 @@ String _reviewReasonLabel(ReviewReason reason) => switch (reason) {
       ReviewReason.totalMismatch => 'Chưa khớp tổng in trên hóa đơn',
     };
 
-class OcrReviewScreen extends StatelessWidget {
+class OcrReviewScreen extends StatefulWidget {
   final OcrReviewController controller;
   final CorrectionScope? memoryScope;
   final VoidCallback onCancel;
@@ -60,12 +60,81 @@ class OcrReviewScreen extends StatelessWidget {
     this.allowQuickTotal = false,
   });
 
+  @override
+  State<OcrReviewScreen> createState() => _OcrReviewScreenState();
+}
+
+class _OcrReviewScreenState extends State<OcrReviewScreen> {
+  static final _asciiSpacesOnly = RegExp(r'^ +$');
+  int _controllerGeneration = 0;
+  bool _quickTotalLocked = false;
+  bool _applyLocked = false;
+  bool _wasCurrentRoute = true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.controller.isDisposed) {
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    if (isCurrent && !_wasCurrentRoute) {
+      _quickTotalLocked = false;
+      _applyLocked = false;
+    }
+    _wasCurrentRoute = isCurrent;
+  }
+
+  @override
+  void didUpdateWidget(covariant OcrReviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      if (!oldWidget.controller.isDisposed) {
+        oldWidget.controller.removeListener(_onControllerChanged);
+      }
+      _controllerGeneration++;
+      _quickTotalLocked = false;
+      _applyLocked = false;
+      if (!widget.controller.isDisposed) {
+        widget.controller.addListener(_onControllerChanged);
+      }
+      if (mounted) {
+        _hideSnackBar(context);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (!widget.controller.isDisposed) {
+      widget.controller.removeListener(_onControllerChanged);
+    }
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    _quickTotalLocked = false;
+    _applyLocked = false;
+  }
+
   Future<void> _editLine(
     BuildContext context,
     int index,
     CorrectionScope? activeScope,
   ) async {
-    final item = controller.items[index];
+    final capturedController = widget.controller;
+    final capturedGeneration = _controllerGeneration;
+    if (capturedController.isDisposed ||
+        index < 0 ||
+        index >= capturedController.items.length) {
+      return;
+    }
+    final item = capturedController.items[index];
     final edited = await Navigator.push<BillItemInput>(
       context,
       MaterialPageRoute(
@@ -75,15 +144,26 @@ class OcrReviewScreen extends StatelessWidget {
         ),
       ),
     );
-    if (edited != null && context.mounted) {
+    if (edited != null &&
+        mounted &&
+        identical(capturedController, widget.controller) &&
+        capturedGeneration == _controllerGeneration &&
+        !capturedController.isDisposed) {
       // Undo can reinsert an earlier row while the editor is open.
-      final current = controller.items.indexOf(item);
-      if (current >= 0) controller.update(current, edited);
+      final current = capturedController.items.indexOf(item);
+      if (current >= 0) capturedController.update(current, edited);
     }
   }
 
   void _deleteLine(BuildContext context, int index) {
-    final removed = controller.remove(index);
+    final capturedController = widget.controller;
+    final capturedGeneration = _controllerGeneration;
+    if (capturedController.isDisposed ||
+        index < 0 ||
+        index >= capturedController.items.length) {
+      return;
+    }
+    final removed = capturedController.remove(index);
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     messenger.hideCurrentSnackBar();
@@ -98,9 +178,15 @@ class OcrReviewScreen extends StatelessWidget {
         action: SnackBarAction(
           label: 'Hoàn tác',
           onPressed: () {
-            if (undone || controller.isDisposed) return;
+            if (undone ||
+                !mounted ||
+                !identical(capturedController, widget.controller) ||
+                capturedGeneration != _controllerGeneration ||
+                capturedController.isDisposed) {
+              return;
+            }
             undone = true;
-            controller.restore(removed);
+            capturedController.restore(removed);
           },
         ),
       ),
@@ -112,11 +198,11 @@ class OcrReviewScreen extends StatelessWidget {
   }
 
   bool _hasGroup(String? id) =>
-      id != null && availableGroups.any((g) => g.id == id);
+      id != null && widget.availableGroups.any((g) => g.id == id);
 
   Widget _buildScopeSelector(BuildContext context, OcrReviewController c) {
     final currentScope = c.preferredScope;
-    final hasGroups = availableGroups.isNotEmpty;
+    final hasGroups = widget.availableGroups.isNotEmpty;
     final groupSelected =
         currentScope == 'GROUP' && _hasGroup(c.preferredGroupId);
 
@@ -167,7 +253,7 @@ class OcrReviewScreen extends StatelessWidget {
                     c.setPreferredScope('GROUP',
                         groupId: groupSelected
                             ? c.preferredGroupId
-                            : availableGroups.first.id);
+                            : widget.availableGroups.first.id);
                   },
                 ),
             ],
@@ -182,7 +268,7 @@ class OcrReviewScreen extends StatelessWidget {
               isExpanded: true,
               decoration: exmaEmbeddedDecoration(labelText: 'Chọn nhóm'),
               items: [
-                for (final g in availableGroups)
+                for (final g in widget.availableGroups)
                   DropdownMenuItem(value: g.id, child: Text(g.name)),
               ],
               onChanged: (groupId) {
@@ -199,243 +285,287 @@ class OcrReviewScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          final c = controller;
-          final discrepancy = c.items.isEmpty ? null : c.discrepancyVnd;
-          final hasImagePath =
-              c.imagePath != null && c.imagePath!.trim().isNotEmpty;
-          final selectedGroup = c.preferredScope == 'GROUP'
-              ? availableGroups
-                  .where((g) => g.id == c.preferredGroupId)
-                  .firstOrNull
-              : null;
-          final scopeValid = !allowScopeSelection ||
-              c.preferredScope != 'GROUP' ||
-              selectedGroup != null;
-          final requestedMemoryScope = !scopeValid
-              ? null
-              : resolveMemoryScope == null
-                  ? memoryScope
-                  : resolveMemoryScope!(c.preferredScope, c.preferredGroupId);
-          final expectedContext = c.preferredScope == 'GROUP'
-              ? 'GROUP:${c.preferredGroupId}'
-              : c.preferredScope;
-          final matchingMemory = expectedContext == null ||
-              requestedMemoryScope?.context == expectedContext;
-          final effectiveNamespace =
-              beneficiaryScopeNamespace ?? requestedMemoryScope?.namespace;
-          final scopedParticipants = (!scopeValid ||
-                  onSaveDraft != null ||
-                  c.preferredScope == null ||
-                  c.preferredScope == 'PERSONAL')
-              ? const <BillParticipant>[]
-              : c.preferredScope == 'GROUP'
-                  ? (selectedGroup?.members ?? const <BillParticipant>[])
-                  : availableParticipants;
-          final accessPending =
-              beneficiaryAccessPending && c.preferredScope != 'PERSONAL';
-          final batchEnabled = !accessPending &&
-              scopeValid &&
-              onSaveDraft == null &&
-              (c.preferredScope == 'DIRECT' || c.preferredScope == 'GROUP') &&
-              (effectiveNamespace ?? '').trim().isNotEmpty &&
-              scopedParticipants.isNotEmpty;
-          final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
-              Navigator.of(context).canPop();
-          final singleVnd = onSaveDraft == null && !c.ambiguousCurrency;
-          final showQuickTotal = singleVnd &&
-              (onQuickTotal != null || (allowQuickTotal && canPopRoute));
+  Widget build(BuildContext context) {
+    final capturedController = widget.controller;
+    final capturedGeneration = _controllerGeneration;
+    return ListenableBuilder(
+      listenable: capturedController,
+      builder: (context, _) {
+        final c = capturedController;
+        final discrepancy = c.items.isEmpty ? null : c.discrepancyVnd;
+        final hasImagePath =
+            c.imagePath != null && c.imagePath!.trim().isNotEmpty;
+        final selectedGroup = c.preferredScope == 'GROUP'
+            ? widget.availableGroups
+                .where((g) => g.id == c.preferredGroupId)
+                .firstOrNull
+            : null;
+        final scopeValid = !widget.allowScopeSelection ||
+            c.preferredScope != 'GROUP' ||
+            selectedGroup != null;
+        final requestedMemoryScope = !scopeValid
+            ? null
+            : widget.resolveMemoryScope == null
+                ? widget.memoryScope
+                : widget.resolveMemoryScope!(
+                    c.preferredScope, c.preferredGroupId);
+        final expectedContext = c.preferredScope == 'GROUP'
+            ? 'GROUP:${c.preferredGroupId}'
+            : c.preferredScope;
+        final matchingMemory = expectedContext == null ||
+            requestedMemoryScope?.context == expectedContext;
+        final effectiveNamespace =
+            widget.beneficiaryScopeNamespace ?? requestedMemoryScope?.namespace;
+        final scopedParticipants = (!scopeValid ||
+                widget.onSaveDraft != null ||
+                c.preferredScope == null ||
+                c.preferredScope == 'PERSONAL')
+            ? const <BillParticipant>[]
+            : c.preferredScope == 'GROUP'
+                ? (selectedGroup?.members ?? const <BillParticipant>[])
+                : widget.availableParticipants;
+        final accessPending =
+            widget.beneficiaryAccessPending && c.preferredScope != 'PERSONAL';
+        final batchEnabled = !accessPending &&
+            scopeValid &&
+            widget.onSaveDraft == null &&
+            (c.preferredScope == 'DIRECT' || c.preferredScope == 'GROUP') &&
+            (effectiveNamespace ?? '').trim().isNotEmpty &&
+            scopedParticipants.isNotEmpty;
+        final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
+            Navigator.of(context).canPop();
+        final singleVnd = widget.onSaveDraft == null && !c.ambiguousCurrency;
+        final showQuickTotal = singleVnd &&
+            (widget.onQuickTotal != null ||
+                (widget.allowQuickTotal && canPopRoute));
 
-          void submit(
-            OcrApplyPayload Function() buildPayload, {
-            required bool quickTotal,
-          }) {
-            // A second press during the pop animation or after disposal must
-            // neither throw StateError nor pop the draft.
-            if (c.isDisposed || ModalRoute.of(context)?.isCurrent == false) {
-              return;
-            }
-            if (quickTotal ? !c.canQuickTotal : !c.canApply) return;
-            final payload = buildPayload();
-            _hideSnackBar(context);
-            onApply?.call();
-            if (payload.quickTotalOnly && onQuickTotal != null) {
-              onQuickTotal!(payload);
+        void submit(
+          OcrApplyPayload Function() buildPayload, {
+          required bool quickTotal,
+        }) {
+          // Block duplicate presses before/without route pop, and reject
+          // stale callbacks after controller replacement or disposal.
+          final alreadyLocked = quickTotal ? _quickTotalLocked : _applyLocked;
+          if (!mounted ||
+              !identical(c, widget.controller) ||
+              capturedGeneration != _controllerGeneration ||
+              alreadyLocked ||
+              c.isDisposed ||
+              ModalRoute.of(context)?.isCurrent == false) {
+            return;
+          }
+          if (quickTotal ? !c.canQuickTotal : !c.canApply) return;
+          final payload = buildPayload();
+          if (quickTotal) {
+            _quickTotalLocked = true;
+          } else {
+            _applyLocked = true;
+          }
+          _hideSnackBar(context);
+          try {
+            widget.onApply?.call();
+            if (payload.quickTotalOnly && widget.onQuickTotal != null) {
+              widget.onQuickTotal!(payload);
             } else if (GoRouter.maybeOf(context) != null) {
               context.pop<OcrApplyPayload>(payload);
             } else {
               Navigator.of(context).pop<OcrApplyPayload>(payload);
             }
+          } catch (_) {
+            if (quickTotal) {
+              _quickTotalLocked = false;
+            } else {
+              _applyLocked = false;
+            }
+            rethrow;
           }
+          if (mounted &&
+              (quickTotal ? _quickTotalLocked : _applyLocked) &&
+              identical(c, widget.controller) &&
+              capturedGeneration == _controllerGeneration &&
+              ModalRoute.of(context)?.isCurrent != false) {
+            setState(() {});
+          }
+        }
 
-          return OcrBeneficiaryBatchScope(
-            enabled: batchEnabled,
-            scopeNamespace: effectiveNamespace,
-            scope: c.preferredScope,
-            groupId: c.preferredScope == 'GROUP' ? selectedGroup?.id : null,
-            allowedParticipants: scopedParticipants,
-            itemNames: [
-              for (final item in c.items) (item.name ?? '').trim(),
-            ],
-            categoryCodes: [
-              for (final item in c.items) item.suggestedCategoryCode,
-            ],
-            suggesterOverride: beneficiarySuggester,
-            builder: (context, beneficiarySuggestions, activeAllowedIds,
-                confirmAccess) {
-              final canUseScope = !accessPending &&
-                  scopeValid &&
-                  (!batchEnabled || activeAllowedIds.isNotEmpty);
-              final activeMemoryScope = canUseScope &&
-                      matchingMemory &&
-                      requestedMemoryScope?.namespace == effectiveNamespace
-                  ? requestedMemoryScope
-                  : null;
-              if (!accessPending) {
-                c.reconcileBeneficiaries(effectiveNamespace, activeAllowedIds);
-              }
-              final nameById = <String, String>{
-                for (final p in scopedParticipants)
-                  if (p.id.trim().isNotEmpty) p.id.trim(): p.name.trim(),
-              };
-              final allowedForPayload =
-                  (c.preferredScope == 'PERSONAL' || c.preferredScope == null)
-                      ? null
-                      : activeAllowedIds;
+        return OcrBeneficiaryBatchScope(
+          enabled: batchEnabled,
+          scopeNamespace: effectiveNamespace,
+          scope: c.preferredScope,
+          groupId: c.preferredScope == 'GROUP' ? selectedGroup?.id : null,
+          allowedParticipants: scopedParticipants,
+          itemNames: [
+            for (final item in c.items) (item.name ?? '').trim(),
+          ],
+          categoryCodes: [
+            for (final item in c.items) item.suggestedCategoryCode,
+          ],
+          suggesterOverride: widget.beneficiarySuggester,
+          builder: (context, beneficiarySuggestions, activeAllowedIds,
+              confirmAccess) {
+            final canUseScope = !accessPending &&
+                scopeValid &&
+                (!batchEnabled || activeAllowedIds.isNotEmpty);
+            final activeMemoryScope = canUseScope &&
+                    matchingMemory &&
+                    requestedMemoryScope?.namespace == effectiveNamespace
+                ? requestedMemoryScope
+                : null;
+            if (!accessPending) {
+              c.reconcileBeneficiaries(effectiveNamespace, activeAllowedIds);
+            }
+            final nameById = <String, String>{
+              for (final p in scopedParticipants)
+                if (p.id.trim().isNotEmpty) p.id.trim(): p.name.trim(),
+            };
+            final allowedForPayload =
+                (c.preferredScope == 'PERSONAL' || c.preferredScope == null)
+                    ? null
+                    : activeAllowedIds;
 
-              final applyButton = FilledButton(
-                key: const Key('ocr-apply'),
-                onPressed: onSaveDraft != null
-                    ? (c.canApply
-                        ? () {
-                            _hideSnackBar(context);
-                            onSaveDraft!();
+            final applyButton = FilledButton(
+              key: const Key('ocr-apply'),
+              onPressed: widget.onSaveDraft != null
+                  ? (c.canApply && !_applyLocked
+                      ? () {
+                          if (!mounted ||
+                              !identical(c, widget.controller) ||
+                              capturedGeneration != _controllerGeneration ||
+                              _applyLocked ||
+                              c.isDisposed) {
+                            return;
                           }
-                        : null)
-                    : canUseScope && c.canApply && canPopRoute
-                        ? () => submit(
-                              () => c.toApplyPayload(
-                                allowedParticipantIds: allowedForPayload,
-                              ),
-                              quickTotal: false,
-                            )
-                        : null,
-                child: Text(onSaveDraft == null
-                    ? 'Xác nhận tiền VND và đưa vào nháp'
-                    : 'Xác nhận VND và lưu nháp cá nhân'),
-              );
-
-              return BillPage(
-                title: 'Kiểm tra hóa đơn',
-                actions: [
-                  TextButton(
-                      onPressed: () {
-                        _hideSnackBar(context);
-                        onCancel();
-                      },
-                      child:
-                          Text(onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
-                ],
-                children: [
-                  Text(
-                    c.source.merchantGuess ?? 'Hóa đơn vừa quét',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  if (c.source.purchaseDateGuess != null)
-                    Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
-                  if (c.ambiguousCurrency)
-                    const ExmaCalloutCard(
-                      child: Text(
-                        'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
-                      ),
-                    ),
-                  if (c.items.isNotEmpty)
-                    const Text(
-                      'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
-                    )
-                  else if (showQuickTotal)
-                    const Text(
-                      'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra tổng tiền trước khi chia nhanh. Hóa đơn chưa được chốt.',
-                    ),
-                  if (accessPending)
-                    const Text(
-                        'Chưa xác minh được người hưởng. Hãy thử lại từ nháp hoặc chọn phạm vi Cá nhân.'),
-                  if (!accessPending &&
-                      c.items.isNotEmpty &&
-                      c.preferredScope == 'DIRECT' &&
-                      availableParticipants.length <= 1)
-                    const Text(
-                        'Bạn có thể gán thêm người hưởng trong nháp sau khi kiểm tra các dòng OCR.'),
-                  if (allowScopeSelection &&
-                      onSaveDraft == null &&
-                      (showQuickTotal || c.source.items.isNotEmpty)) ...[
-                    const SizedBox(height: 10),
-                    _buildScopeSelector(context, c),
-                  ],
-                  if (onRetake != null || hasImagePath) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (hasImagePath)
-                          OutlinedButton.icon(
-                            key: const Key('ocr-view-original'),
-                            onPressed: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    ReceiptImageScreen(path: c.imagePath!),
-                              ),
+                          _hideSnackBar(context);
+                          widget.onSaveDraft!();
+                        }
+                      : null)
+                  : canUseScope && c.canApply && canPopRoute && !_applyLocked
+                      ? () => submit(
+                            () => c.toApplyPayload(
+                              allowedParticipantIds: allowedForPayload,
                             ),
-                            icon: const Icon(Icons.image_outlined, size: 18),
-                            label: const Text('Xem ảnh hóa đơn gốc'),
-                          ),
-                        if (onRetake != null)
-                          OutlinedButton.icon(
-                            key: const Key('ocr-retake'),
-                            onPressed: () {
-                              _hideSnackBar(context);
-                              onRetake!();
-                            },
-                            icon:
-                                const Icon(Icons.camera_alt_outlined, size: 18),
-                            label:
-                                const Text('Thử chụp lại hoặc chọn ảnh khác'),
-                          ),
-                      ],
+                            quickTotal: false,
+                          )
+                      : null,
+              child: Text(widget.onSaveDraft == null
+                  ? 'Xác nhận tiền VND và đưa vào nháp'
+                  : 'Xác nhận VND và lưu nháp cá nhân'),
+            );
+
+            return BillPage(
+              title: 'Kiểm tra hóa đơn',
+              actions: [
+                TextButton(
+                    onPressed: () {
+                      _quickTotalLocked = false;
+                      _applyLocked = false;
+                      _hideSnackBar(context);
+                      widget.onCancel();
+                    },
+                    child: Text(
+                        widget.onSaveDraft == null ? 'Hủy OCR' : 'Hàng đợi')),
+              ],
+              children: [
+                Text(
+                  c.source.merchantGuess ?? 'Hóa đơn vừa quét',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                if (c.source.purchaseDateGuess != null)
+                  Text('Ngày hóa đơn: ${c.source.purchaseDateGuess}'),
+                if (c.ambiguousCurrency)
+                  const ExmaCalloutCard(
+                    child: Text(
+                      'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
                     ),
-                  ],
-                  if (showQuickTotal ||
-                      (singleVnd && c.source.items.isEmpty)) ...[
-                    const SizedBox(height: 12),
-                    KeyedSubtree(
-                      key: ObjectKey(c),
-                      child: TextFormField(
-                        key: const Key('ocr-quick-total-input'),
-                        initialValue: c.quickTotalText,
-                        onChanged: c.editQuickTotal,
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.done,
-                        decoration: InputDecoration(
-                          labelText: showQuickTotal
-                              ? 'Tổng để chia nhanh (VND)'
-                              : 'Tổng để nhập tay (VND)',
-                          helperText: c.source.printedTotalVnd == null
-                              ? 'Chưa rõ tổng in. Hãy đối chiếu với hóa đơn.'
-                              : 'Tổng in đọc được là ${formatVnd(c.source.printedTotalVnd!)}.',
-                          helperMaxLines: 2,
-                          errorText: c.quickTotalText.trim().isNotEmpty &&
-                                  !c.canQuickTotal
-                              ? 'Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'
-                              : null,
-                          errorMaxLines: 2,
+                  ),
+                if (c.items.isNotEmpty)
+                  const Text(
+                    'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
+                  )
+                else if (showQuickTotal)
+                  const Text(
+                    'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra tổng tiền trước khi chia nhanh. Hóa đơn chưa được chốt.',
+                  ),
+                if (accessPending)
+                  const Text(
+                      'Chưa xác minh được người hưởng. Hãy thử lại từ nháp hoặc chọn phạm vi Cá nhân.'),
+                if (!accessPending &&
+                    c.items.isNotEmpty &&
+                    c.preferredScope == 'DIRECT' &&
+                    widget.availableParticipants.length <= 1)
+                  const Text(
+                      'Bạn có thể gán thêm người hưởng trong nháp sau khi kiểm tra các dòng OCR.'),
+                if (widget.allowScopeSelection &&
+                    widget.onSaveDraft == null &&
+                    (showQuickTotal || c.source.items.isNotEmpty)) ...[
+                  const SizedBox(height: 10),
+                  _buildScopeSelector(context, c),
+                ],
+                if (widget.onRetake != null || hasImagePath) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (hasImagePath)
+                        OutlinedButton.icon(
+                          key: const Key('ocr-view-original'),
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  ReceiptImageScreen(path: c.imagePath!),
+                            ),
+                          ),
+                          icon: const Icon(Icons.image_outlined, size: 18),
+                          label: const Text('Xem ảnh hóa đơn gốc'),
                         ),
+                      if (widget.onRetake != null)
+                        OutlinedButton.icon(
+                          key: const Key('ocr-retake'),
+                          onPressed: () {
+                            _quickTotalLocked = false;
+                            _applyLocked = false;
+                            _hideSnackBar(context);
+                            widget.onRetake!();
+                          },
+                          icon:
+                              const Icon(Icons.camera_alt_outlined, size: 18),
+                          label:
+                              const Text('Thử chụp lại hoặc chọn ảnh khác'),
+                        ),
+                    ],
+                  ),
+                ],
+                if (showQuickTotal ||
+                    (singleVnd && c.source.items.isEmpty)) ...[
+                  const SizedBox(height: 12),
+                  KeyedSubtree(
+                    key: ObjectKey(c),
+                    child: TextFormField(
+                      key: const Key('ocr-quick-total-input'),
+                      initialValue: c.quickTotalText,
+                      onChanged: c.editQuickTotal,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: showQuickTotal
+                            ? 'Tổng để chia nhanh (VND)'
+                            : 'Tổng để nhập tay (VND)',
+                        helperText: c.source.printedTotalVnd == null
+                            ? 'Chưa rõ tổng in. Hãy đối chiếu với hóa đơn.'
+                            : 'Tổng in đọc được là ${formatVnd(c.source.printedTotalVnd!)}.',
+                        helperMaxLines: 2,
+                        errorText: c.quickTotalText.isNotEmpty &&
+                                !_asciiSpacesOnly.hasMatch(c.quickTotalText) &&
+                                !c.canQuickTotal
+                            ? 'Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'
+                            : null,
+                        errorMaxLines: 2,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                  ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
                   if (discrepancy != null && discrepancy != 0)
                     ExmaCalloutCard(
                       accentBar: true,
@@ -637,7 +767,12 @@ class OcrReviewScreen extends StatelessWidget {
                                                   !await confirmAccess()) {
                                                 return;
                                               }
-                                              if (!context.mounted ||
+                                              if (!mounted ||
+                                                  !identical(
+                                                      c, widget.controller) ||
+                                                  capturedGeneration !=
+                                                      _controllerGeneration ||
+                                                  c.isDisposed ||
                                                   selectionRevision !=
                                                       c.selectionRevision ||
                                                   n >= c.items.length ||
@@ -691,7 +826,7 @@ class OcrReviewScreen extends StatelessWidget {
                         children: [
                           OutlinedButton.icon(
                             key: const Key('ocr-quick-total'),
-                            onPressed: c.canQuickTotal
+                            onPressed: c.canQuickTotal && !_quickTotalLocked
                                 ? () => submit(
                                       c.toQuickTotalPayload,
                                       quickTotal: true,
@@ -718,4 +853,5 @@ class OcrReviewScreen extends StatelessWidget {
           );
         },
       );
+  }
 }
