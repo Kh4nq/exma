@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 import '../storage/secure_token_store.dart';
 
 /// Authentication / offline operating mode of the app (HD02 §3).
@@ -79,20 +80,53 @@ class CachedSessionUser {
   }
 }
 
-/// Abstract storage for the current user's JWT access token and cached identity.
+/// Abstract storage for the current user's JWT tokens, persistent device ID,
+/// cached identity, and session epoch guard against stale async refreshes.
 abstract class TokenStore {
+  /// Monotonically increases whenever the active session changes (login/logout/expire).
+  int get sessionEpoch;
+
   Future<String?> readAccessToken();
   Future<void> writeAccessToken(String token);
+  Future<String?> readRefreshToken();
+  Future<void> writeRefreshToken(String token);
+
+  /// Atomically stores a new access/refresh pair.
+  ///
+  /// When [expectedEpoch] is provided (token refresh), the write is skipped and
+  /// returns `false` if the active session changed while the refresh was in flight.
+  Future<bool> writeTokenPair({
+    required String accessToken,
+    required String refreshToken,
+    int? expectedEpoch,
+  });
+
+  /// Returns a persistent device UUID preserved across logout/session expiry.
+  Future<String> readOrCreateDeviceId();
+
   Future<void> clearAccessToken();
   Future<CachedSessionUser?> readCachedUser();
   Future<void> writeCachedUser(CachedSessionUser user);
   Future<void> clearCachedUser();
 }
 
-/// Default in-memory token store; DP3 replaces with flutter_secure_storage.
+/// Default in-memory token store for tests and demo mode.
 class InMemoryTokenStore implements TokenStore {
+  final Uuid _uuid;
+  int _sessionEpoch = 0;
   String? _token;
+  String? _refreshToken;
+  String? _deviceId;
   CachedSessionUser? _cachedUser;
+
+  InMemoryTokenStore({
+    Uuid uuid = const Uuid(),
+    String? initialDeviceId,
+  })  : _uuid = uuid,
+        _deviceId = initialDeviceId;
+
+  @override
+  int get sessionEpoch => _sessionEpoch;
 
   @override
   Future<String?> readAccessToken() async => _token;
@@ -103,8 +137,39 @@ class InMemoryTokenStore implements TokenStore {
   }
 
   @override
+  Future<String?> readRefreshToken() async => _refreshToken;
+
+  @override
+  Future<void> writeRefreshToken(String token) async {
+    _refreshToken = token;
+  }
+
+  @override
+  Future<bool> writeTokenPair({
+    required String accessToken,
+    required String refreshToken,
+    int? expectedEpoch,
+  }) async {
+    if (expectedEpoch != null) {
+      if (_sessionEpoch != expectedEpoch) return false;
+      _token = accessToken;
+      _refreshToken = refreshToken;
+      return true;
+    }
+    _sessionEpoch++;
+    _token = accessToken;
+    _refreshToken = refreshToken;
+    return true;
+  }
+
+  @override
+  Future<String> readOrCreateDeviceId() async => _deviceId ??= _uuid.v4();
+
+  @override
   Future<void> clearAccessToken() async {
+    _sessionEpoch++;
     _token = null;
+    _refreshToken = null;
     _cachedUser = null;
   }
 
@@ -143,9 +208,17 @@ class SessionNotifier extends StateNotifier<SessionState> {
     required String displayName,
     required String email,
     required String accessToken,
+    String? refreshToken,
     bool? isNetworkOffline,
   }) async {
-    await _tokenStore.writeAccessToken(accessToken);
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      await _tokenStore.writeTokenPair(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+      );
+    } else {
+      await _tokenStore.writeAccessToken(accessToken);
+    }
     await _tokenStore.writeCachedUser(
       CachedSessionUser(
         userId: userId,
@@ -189,8 +262,7 @@ class SessionNotifier extends StateNotifier<SessionState> {
   }
 }
 
-final tokenStoreProvider =
-    Provider<TokenStore>((ref) => const SecureTokenStore());
+final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
 
 final sessionProvider =
     StateNotifierProvider<SessionNotifier, SessionState>((ref) {
