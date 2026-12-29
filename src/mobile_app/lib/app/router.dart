@@ -11,6 +11,7 @@ import '../features/bills/application/bill_providers.dart';
 import '../features/bills/presentation/bill_cancel_screen.dart';
 import '../features/bills/presentation/bill_detail_screen.dart';
 import '../features/bills/presentation/bill_editor_screen.dart';
+import '../features/bills/presentation/quick_split_screen.dart';
 import '../features/bills/presentation/bill_trash_screen.dart';
 import '../features/bills/presentation/bill_vault_screen.dart';
 import '../features/groups/presentation/bill_claims_screen.dart';
@@ -167,7 +168,7 @@ GoRouter createBillRouter({
         ),
         GoRoute(
           path: '/bills/quick',
-          builder: (_, s) => _QuickSplitPlaceholderScreen(
+          builder: (_, s) => QuickSplitScreen(
             initialScope: s.uri.queryParameters['scope'],
           ),
         ),
@@ -288,44 +289,6 @@ GoRouter createBillRouter({
         ),
       ],
   );
-}
-
-/// Temporary placeholder for `/bills/quick` until `FE14` merges `QuickSplitScreen`.
-class _QuickSplitPlaceholderScreen extends StatelessWidget {
-  final String? initialScope;
-
-  const _QuickSplitPlaceholderScreen({this.initialScope});
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmedScope = initialScope?.trim();
-    final targetPath = (trimmedScope != null && trimmedScope.isNotEmpty)
-        ? Uri(path: '/bills/new', queryParameters: {'scope': trimmedScope})
-            .toString()
-        : '/bills/new';
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ghi nợ nhanh')),
-      body: SafeArea(
-        child: Padding(
-          key: const Key('quick-split-placeholder'),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Màn Ghi nợ nhanh đang được hoàn thiện ở gói giao diện tiếp theo.',
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => context.pushReplacement(targetPath),
-                child: const Text('Mở nhập hóa đơn chi tiết'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Temporary placeholder for `/debts/pair/:userId` until `DP-Q1` merges `PairDebtScreen`.

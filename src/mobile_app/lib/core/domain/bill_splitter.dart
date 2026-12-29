@@ -1,3 +1,5 @@
+import '../../shared/exact_quantity.dart';
+
 String normalizeBeneficiaryId(String value) {
   final id = value.toLowerCase();
   if (!RegExp(r'^[a-z0-9_-]+$').hasMatch(id))
@@ -78,4 +80,50 @@ Map<String, int> splitAmountVnd({
   return Map.unmodifiable({
     for (final id in ids) id: shares[id]!,
   });
+}
+
+/// Same net-total largest-remainder allocation as BE-K1. Item prices stay gross.
+Map<String, int> allocateBillAdjustments(
+  Map<String, int> raw, {
+  required int discountVnd,
+  required int extraFeeVnd,
+}) {
+  if (discountVnd < 0 || extraFeeVnd < 0 || raw.values.any((v) => v < 0)) {
+    throw ArgumentError('Negative amount');
+  }
+  final net = raw.values.fold<BigInt>(
+      BigInt.from(extraFeeVnd) - BigInt.from(discountVnd),
+      (s, v) => s + BigInt.from(v));
+  if (net.isNegative ||
+      net > maxExactVnd ||
+      (raw.isEmpty && net > BigInt.zero)) {
+    throw RangeError('Invalid net total');
+  }
+  if (discountVnd == extraFeeVnd) return Map.of(raw);
+  final weights = {
+    for (final e in raw.entries)
+      if (e.value > 0) e.key: e.value
+  };
+  final shares = splitAmountVnd(
+      lineTotalVnd: net.toInt(),
+      beneficiaryIds: (weights.isEmpty ? raw : weights).keys.toList(),
+      splitMode: weights.isEmpty ? 'EQUAL' : 'RATIO',
+      beneficiaryWeights: weights);
+  return {for (final id in raw.keys) id: shares[id.toLowerCase()] ?? 0};
+}
+
+/// BE14 applies the user's adjustment a second time across their categories.
+Map<String, int> categoryDeltas(
+    Map<String, int> byUser, Map<String, int> categories, String userId,
+    {required int discountVnd, required int extraFeeVnd}) {
+  if (discountVnd == extraFeeVnd || categories.isEmpty) return {};
+  final adjusted = allocateBillAdjustments(byUser,
+      discountVnd: discountVnd, extraFeeVnd: extraFeeVnd);
+  final delta = adjusted[userId]! - byUser[userId]!;
+  final net = allocateBillAdjustments(categories,
+      discountVnd: delta < 0 ? -delta : 0, extraFeeVnd: delta > 0 ? delta : 0);
+  return {
+    for (final entry in categories.entries)
+      entry.key: net[entry.key]! - entry.value
+  };
 }

@@ -128,17 +128,19 @@ class GuestBillRepository implements BillRepository {
     final db = await _localDb.database;
     final billId = 'guest_bill_${_uuid.v4()}';
     final now = DateTime.now().toUtc().toIso8601String();
-    final totalVnd = input.items.fold<int>(0, (s, i) => s + i.lineTotalVnd);
+    final totalVnd = input.totalAmountVnd;
 
     return db.transaction((txn) async {
       await txn.insert('guest_bills', {
         'id': billId,
         'owner_id': _guestOwnerId,
-        'payer_id': _guestOwnerId,
         'scope': input.scope,
         'title': input.title.trim(),
         'merchant_name': input.merchantName?.trim(),
         'purchase_date': input.purchaseDate,
+        'payer_id': input.payerId ?? _guestOwnerId,
+        'discount_vnd': input.discountVnd,
+        'extra_fee_vnd': input.extraFeeVnd,
         'total_amount_vnd': totalVnd,
         'currency_code': input.currencyCode,
         'exchange_rate_to_vnd':
@@ -166,7 +168,7 @@ class GuestBillRepository implements BillRepository {
     input.validate(ownerId: _guestOwnerId);
 
     final db = await _localDb.database;
-    final totalVnd = input.items.fold<int>(0, (s, i) => s + i.lineTotalVnd);
+    final totalVnd = input.totalAmountVnd;
 
     await db.transaction((txn) async {
       final existing = await _requireBill(txn, billId, expectedStatus: 'DRAFT');
@@ -208,6 +210,9 @@ class GuestBillRepository implements BillRepository {
           'title': input.title.trim(),
           'merchant_name': input.merchantName?.trim(),
           'purchase_date': input.purchaseDate,
+          'payer_id': input.payerId ?? _guestOwnerId,
+          'discount_vnd': input.discountVnd,
+          'extra_fee_vnd': input.extraFeeVnd,
           'total_amount_vnd': totalVnd,
           'currency_code': input.currencyCode,
           'exchange_rate_to_vnd':
@@ -389,7 +394,9 @@ class GuestBillRepository implements BillRepository {
         where: 'id = ?', whereArgs: [billId], limit: 1);
     if (rows.isEmpty) {
       throw const ApiError(
-          statusCode: 404, code: 'NOT_FOUND', message: 'Không tìm thấy hóa đơn.');
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy hóa đơn.');
     }
     if (rows.first['status'] != expectedStatus) {
       throw const ApiError(
@@ -426,8 +433,7 @@ class GuestBillRepository implements BillRepository {
     for (var idx = 0; idx < items.length; idx++) {
       final item = items[idx];
       final itemId = 'guest_item_${_uuid.v4()}';
-      final effectiveSplitMode =
-          scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+      final effectiveSplitMode = scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
       final effectiveWeights =
           scope == 'PERSONAL' || effectiveSplitMode == 'EQUAL'
               ? null
@@ -483,7 +489,7 @@ class GuestBillRepository implements BillRepository {
       orderBy: 'sort_order ASC',
     );
 
-    final consumedByUser = <String, int>{};
+    var consumedByUser = <String, int>{};
     final items = <BillItem>[];
     for (final ir in itemRows) {
       final itemId = ir['id'] as String;
@@ -518,6 +524,13 @@ class GuestBillRepository implements BillRepository {
       ));
     }
 
+    final discount = row['discount_vnd'] as int;
+    final fee = row['extra_fee_vnd'] as int;
+    // Partial drafts still contain unassigned lines in the subtotal.
+    if (consumedByUser.isNotEmpty &&
+        items.every((i) => i.allocations.isNotEmpty))
+      consumedByUser = allocateBillAdjustments(consumedByUser,
+          discountVnd: discount, extraFeeVnd: fee);
     final participantIds = <String>{payerId, ...consumedByUser.keys}.toList()
       ..sort((a, b) => a.compareTo(b));
     final summaries = participantIds.map((id) {
@@ -541,6 +554,8 @@ class GuestBillRepository implements BillRepository {
       merchantName: row['merchant_name'] as String?,
       purchaseDate: row['purchase_date'] as String,
       totalAmountVnd: totalVnd,
+      discountVnd: discount,
+      extraFeeVnd: fee,
       currencyCode: (row['currency_code'] as String?) ?? 'VND',
       exchangeRateToVnd: (row['exchange_rate_to_vnd'] as int?) ?? 1,
       status: BillStatus.fromJson(row['status'] as String),

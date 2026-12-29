@@ -352,9 +352,21 @@ void main() {
     // 2) Bottom CTA opens /bills/quick?scope=DIRECT -> back returns to /guest-home
     await t.tap(find.byKey(const Key('guest-home-new-bill')));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('quick-split-placeholder')), findsOneWidget);
+    expect(find.byKey(const Key('quick-entry')), findsOneWidget);
     await t.pageBack();
     await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('guest-home-new-bill')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('quick-entry')), 'Bình mượn 200k');
+    await t.pumpAndSettle();
+    expect(find.text('Bình trả Khách'), findsOneWidget);
+    await t.tap(find.byKey(const Key('quick-save')));
+    await t.pumpAndSettle();
+    expect(router.state.matchedLocation, startsWith('/bills/'));
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('Nhận 300.000 đ'), findsOneWidget);
 
     // 3) Debt summary card opens /debts -> back returns to /guest-home
     await t.tap(find.byKey(const Key('guest-home-debts')));
@@ -388,7 +400,7 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(peerRow, findsOneWidget);
-    expect(find.text('+100.000 đ'), findsOneWidget);
+    expect(find.text('+300.000 đ'), findsOneWidget);
     expect(t.getSize(peerRow).height, greaterThanOrEqualTo(48));
     await t.tap(peerRow);
     await t.pumpAndSettle();

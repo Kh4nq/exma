@@ -708,6 +708,9 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                               Text(
                                 'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
                               ),
+                              if (b.discountVnd != 0 || b.extraFeeVnd != 0)
+                                Text(
+                                    'Tạm tính ${formatVnd(b.subtotalVnd)} • Giảm ${formatVnd(b.discountVnd)} • VAT/phí ${formatVnd(b.extraFeeVnd)}'),
                               if (b.scope == BillScopeType.group &&
                                   (b.groupName != null || b.groupId != null))
                                 ActionChip(
