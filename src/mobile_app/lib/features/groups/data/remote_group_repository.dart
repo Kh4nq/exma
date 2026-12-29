@@ -384,4 +384,65 @@ class RemoteGroupRepository implements GroupRepository {
       includeBills: memberUserId == _userId,
     );
   }
+
+  @override
+  Future<GroupInviteCodeDto> getOrCreateInviteCode(
+    String groupId, {
+    required String idempotencyKey,
+  }) async {
+    final res = await _client.post(
+      '/groups/$groupId/invite-code',
+      idempotencyKey: idempotencyKey,
+      body: const <String, dynamic>{},
+    );
+    return GroupInviteCodeDto.fromJson(res.data);
+  }
+
+  @override
+  Future<JoinGroupByCodeResultDto> joinGroupByCode({
+    required String code,
+    required String idempotencyKey,
+  }) async {
+    final normalized = normalizeGroupInviteCode(code);
+    final res = await _client.post(
+      '/groups/join-by-code',
+      idempotencyKey: idempotencyKey,
+      body: {'code': normalized},
+    );
+    final result = JoinGroupByCodeResultDto.fromJson(res.data);
+    if (_canUseCache && !result.group.isArchived) {
+      try {
+        await _cacheStore!.put(
+          userId: _userId!,
+          entityType: 'GROUP',
+          entityId: result.group.id,
+          payload: result.group.toJson(),
+          version: result.group.version,
+          fetchedAt: res.serverTime,
+        );
+        final cachedList = await _cacheStore.get(
+          userId: _userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+        if (cachedList != null) {
+          final payload = cachedList['payload'] as Map<String, dynamic>;
+          final existing = ((payload['items'] as List?) ?? const [])
+              .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
+              .where((g) => g.id != result.group.id && !g.isArchived)
+              .toList();
+          final updated = [result.group, ...existing];
+          await _cacheStore.put(
+            userId: _userId,
+            entityType: 'GROUP_LIST',
+            entityId: 'my_groups',
+            payload: {'items': updated.map((g) => g.toJson()).toList()},
+            version: 1,
+            fetchedAt: res.serverTime,
+          );
+        }
+      } catch (_) {}
+    }
+    return result;
+  }
 }

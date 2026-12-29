@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
-import '../../../core/network/api_error.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../../settlement/application/settlement_providers.dart';
+import '../../settlement/domain/settlement_models.dart';
 import '../application/group_providers.dart';
 import '../domain/group_models.dart';
 
-/// Group detail screen (`UI-20`, `UI-21`, `UI-53`): lists members with `Chủ nhóm`
-/// role badge, offers shortcuts to create a group bill or view group debts, and
-/// gives `OWNER` group editing (`PATCH`) + email invitations.
-/// `MR-07` (remove member, leave group, archive) is omitted in MVP.
+/// Group detail screen (`FE-K1`):
+/// - Default tab `Chi tiêu & Công nợ`: group bill/debt shortcuts, debt summary,
+///   and group bills list.
+/// - `Thành viên` tab: member roster (with `Gỡ` tucked into `⋮` menu for owners),
+///   owner-only 8-char invite-code generator + copy, group edit, email invites,
+///   and non-owner `Rời nhóm`.
 class GroupDetailScreen extends ConsumerStatefulWidget {
   final String groupId;
   const GroupDetailScreen({super.key, required this.groupId});
@@ -27,13 +31,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   final _inviteEmailCtrl = TextEditingController();
   final Map<String, String> _invitedEmailsByInvId = {};
   final Map<String, String> _invitedEmailsByUserId = {};
+  int _selectedTab = 0; // 0 = Chi tiêu & Công nợ, 1 = Thành viên
   bool _sendingInvite = false;
   bool _savingInfo = false;
   bool _leavingGroup = false;
+  bool _generatingInviteCode = false;
   String? _removingMemberId;
   bool _showEditForm = false;
   String? _pendingInviteKey;
   String? _pendingSaveInfoKey;
+  String? _pendingInviteCodeKey;
+  GroupInviteCodeDto? _inviteCode;
+  String? _inviteCodeOwnerId;
+  String? _inviteCodeError;
   final _editNameCtrl = TextEditingController();
   final _editDescCtrl = TextEditingController();
   String? _statusMessage;
@@ -43,12 +53,28 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       _sendingInvite ||
       _savingInfo ||
       _leavingGroup ||
+      _generatingInviteCode ||
       _removingMemberId != null;
 
   bool _shouldRetainIdempotencyKey(ApiError e) =>
       e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
       e.code == 'NETWORK_ERROR' ||
       e.code == 'OFFLINE';
+
+  @override
+  void didUpdateWidget(covariant GroupDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.groupId != widget.groupId) {
+      _selectedTab = 0;
+      _inviteCode = null;
+      _inviteCodeOwnerId = null;
+      _inviteCodeError = null;
+      _pendingInviteCodeKey = null;
+      _showEditForm = false;
+      _statusMessage = null;
+      _isError = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -58,12 +84,129 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     super.dispose();
   }
 
+  DebtsQueryArgs get _groupDebtsArgs => (
+        scope: 'GROUP',
+        groupId: widget.groupId,
+        counterpartyId: null,
+      );
+
   Future<void> _refreshGroup() async {
     ref.invalidate(groupDetailProvider(widget.groupId));
     ref.invalidate(groupsListProvider);
+    ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(debtsSummaryProvider(_groupDebtsArgs));
     try {
       await ref.read(groupDetailProvider(widget.groupId).future);
     } catch (_) {}
+  }
+
+  String _formatInviteCodeError(ApiError e) {
+    if (e.statusCode == 403 || e.code == 'FORBIDDEN') {
+      return 'Chỉ chủ nhóm mới có quyền tạo mã mời nhóm.';
+    }
+    if (e.code == 'GROUP_ARCHIVED') {
+      return 'Nhóm đã được lưu trữ, không thể tạo mã mời.';
+    }
+    if (e.code == 'INVITE_CODE_GENERATION_FAILED') {
+      return 'Không thể tạo mã mời nhóm lúc này. Vui lòng thử lại.';
+    }
+    return formatGroupApiError(
+      e,
+      fallback: 'Không thể tạo mã mời nhóm lúc này.',
+    );
+  }
+
+  Future<void> _generateInviteCode(GroupDetailDto group) async {
+    if (_anyBusy) return;
+    final sessionUserId = ref.read(billSessionProvider).userId;
+    if (sessionUserId != group.ownerId) {
+      setState(() {
+        _inviteCodeError = 'Chỉ chủ nhóm mới có quyền tạo mã mời nhóm.';
+        _statusMessage = _inviteCodeError;
+        _isError = true;
+      });
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    final key = _pendingInviteCodeKey ?? const Uuid().v4();
+    setState(() {
+      _generatingInviteCode = true;
+      _pendingInviteCodeKey = key;
+      _inviteCodeError = null;
+      _statusMessage = null;
+      _isError = false;
+    });
+    try {
+      final result =
+          await ref.read(groupRepositoryProvider).getOrCreateInviteCode(
+                group.id,
+                idempotencyKey: key,
+              );
+      _pendingInviteCodeKey = null;
+      if (!mounted) return;
+      final currentUserId = ref.read(billSessionProvider).userId;
+      if (currentUserId != group.ownerId) {
+        setState(() {
+          _generatingInviteCode = false;
+          _inviteCode = null;
+          _inviteCodeOwnerId = null;
+          _inviteCodeError = null;
+        });
+        return;
+      }
+      setState(() {
+        _generatingInviteCode = false;
+        _inviteCode = result;
+        _inviteCodeOwnerId = currentUserId;
+        _inviteCodeError = null;
+        _statusMessage = 'Đã sẵn sàng mã mời nhóm ${result.code}.';
+        _isError = false;
+      });
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _generatingInviteCode = false;
+        _inviteCodeError = e.message;
+        _statusMessage = e.message;
+        _isError = true;
+      });
+    } on ApiError catch (e) {
+      if (!_shouldRetainIdempotencyKey(e)) {
+        _pendingInviteCodeKey = null;
+      }
+      if (!mounted) return;
+      final msg = _formatInviteCodeError(e);
+      setState(() {
+        _generatingInviteCode = false;
+        _inviteCodeError = msg;
+        _statusMessage = msg;
+        _isError = true;
+      });
+    } catch (_) {
+      _pendingInviteCodeKey = null;
+      if (!mounted) return;
+      const msg = 'Không thể tạo mã mời nhóm lúc này.';
+      setState(() {
+        _generatingInviteCode = false;
+        _inviteCodeError = msg;
+        _statusMessage = msg;
+        _isError = true;
+      });
+    }
+  }
+
+  Future<void> _copyInviteCode(GroupInviteCodeDto inviteCode) async {
+    await Clipboard.setData(ClipboardData(text: inviteCode.code));
+    if (!mounted) return;
+    setState(() {
+      _statusMessage = 'Đã sao chép mã mời ${inviteCode.code}.';
+      _isError = false;
+    });
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(content: Text('Đã sao chép mã mời ${inviteCode.code}.')),
+    );
   }
 
   Future<void> _sendInvitation(GroupDetailDto group) async {
@@ -379,6 +522,235 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     }
   }
 
+  Widget _buildTabBar() {
+    Widget tabButton({
+      required Key tabKey,
+      required String label,
+      required int index,
+    }) {
+      final active = _selectedTab == index;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: active,
+          child: GestureDetector(
+            key: tabKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: active ? null : () => setState(() => _selectedTab = index),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+              decoration: BoxDecoration(
+                color: active ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: active
+                    ? [
+                        BoxShadow(
+                          color: ExmaColors.olive.withValues(alpha: 0.06),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  color: active ? ExmaColors.pastelInk : ExmaColors.mutedInk,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: ExmaColors.mutedBg,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          tabButton(
+            tabKey: const Key('group-tab-activity'),
+            label: 'Chi tiêu & Công nợ',
+            index: 0,
+          ),
+          tabButton(
+            tabKey: const Key('group-tab-members'),
+            label: 'Thành viên',
+            index: 1,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInviteCodeCard(
+    BuildContext context,
+    GroupDetailDto group, {
+    required bool isOffline,
+    required String? currentUserId,
+  }) {
+    final activeCode = _inviteCode != null &&
+            _inviteCode!.groupId == group.id &&
+            _inviteCodeOwnerId == currentUserId
+        ? _inviteCode
+        : null;
+    final expiresLabel = activeCode != null && activeCode.expiresAt.isNotEmpty
+        ? formatDateTimeVi(activeCode.expiresAt)
+        : null;
+
+    return Card(
+      key: const Key('group-invite-code-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const ExmaBadgeIcon(Icons.vpn_key_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Mã mời nhóm',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const Text(
+                        'Chia sẻ mã 8 ký tự để bạn bè tham gia nhanh (hiệu lực 7 ngày).',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (isOffline)
+              const Text(
+                'Cần kết nối mạng để tạo hoặc lấy mã mời nhóm.',
+                style: TextStyle(color: ExmaColors.mutedInk),
+              )
+            else if (activeCode != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: ExmaColors.calloutBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: ExmaColors.calloutBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(
+                      activeCode.code,
+                      key: const Key('group-invite-code-value'),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 2.2,
+                        color: ExmaColors.pastelInk,
+                      ),
+                    ),
+                    if (expiresLabel != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Hiệu lực đến $expiresLabel',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final copyBtn = FilledButton.icon(
+                    key: const Key('copy-invite-code-button'),
+                    onPressed: _anyBusy
+                        ? null
+                        : () => _copyInviteCode(activeCode),
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text(
+                      'Sao chép mã',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                  final refreshBtn = OutlinedButton.icon(
+                    key: const Key('generate-invite-code-button'),
+                    onPressed: _anyBusy
+                        ? null
+                        : () => _generateInviteCode(group),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(
+                      _generatingInviteCode ? 'Đang lấy…' : 'Cập nhật mã',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                  if (constraints.maxWidth < 340) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        copyBtn,
+                        const SizedBox(height: 8),
+                        refreshBtn,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: copyBtn),
+                      const SizedBox(width: 8),
+                      Expanded(child: refreshBtn),
+                    ],
+                  );
+                },
+              ),
+            ] else
+              FilledButton.icon(
+                key: const Key('generate-invite-code-button'),
+                onPressed: _anyBusy ? null : () => _generateInviteCode(group),
+                icon: const Icon(Icons.add_link_rounded, size: 19),
+                label: Text(
+                  _generatingInviteCode ? 'Đang tạo mã…' : 'Tạo mã mời nhóm',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            if (!isOffline && _inviteCodeError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _inviteCodeError!,
+                key: const Key('group-invite-code-error'),
+                style: const TextStyle(
+                  color: ExmaColors.dangerInk,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildManageCard(GroupDetailDto group) {
     return Card(
       child: Padding(
@@ -460,7 +832,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Mời thành viên',
+              'Mời bằng email',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -558,6 +930,357 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     );
   }
 
+  List<Widget> _buildActivityTab(
+    BuildContext context,
+    GroupDetailDto group, {
+    required bool isStale,
+    required String? currentUserId,
+  }) {
+    final debtsAsync = ref.watch(debtsSummaryProvider(_groupDebtsArgs));
+    final billsAsync = ref.watch(unfilteredBillListProvider);
+
+    final createBillBtn = FilledButton.icon(
+      key: const Key('group-create-bill'),
+      style: exmaSecondaryPillStyle(),
+      onPressed: isStale
+          ? null
+          : () => context.push(
+                '/bills/new?scope=GROUP&groupId=${group.id}',
+              ),
+      icon: const Icon(Icons.post_add_rounded, size: 19),
+      label: const Text(
+        'Tạo hóa đơn nhóm',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    final groupDebtsBtn = OutlinedButton.icon(
+      key: const Key('group-open-debts'),
+      onPressed: () => context.push('/debts?scope=GROUP&groupId=${group.id}'),
+      icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
+      label: const Text(
+        'Công nợ nhóm',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+
+    return [
+      LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 380) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                createBillBtn,
+                const SizedBox(height: 8),
+                groupDebtsBtn,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: createBillBtn),
+              const SizedBox(width: 10),
+              Expanded(child: groupDebtsBtn),
+            ],
+          );
+        },
+      ),
+      const SizedBox(height: 12),
+      Card(
+        key: const Key('group-debts-overview-card'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Tóm tắt công nợ nhóm',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              ...debtsAsync.when(
+                skipLoadingOnRefresh: true,
+                loading: () => const [
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: LinearProgressIndicator(),
+                  ),
+                ],
+                error: (_, __) => [
+                  const Text('Chưa tải được tổng hợp công nợ nhóm.'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () =>
+                          ref.invalidate(debtsSummaryProvider(_groupDebtsArgs)),
+                      child: const Text('Thử lại'),
+                    ),
+                  ),
+                ],
+                data: (debtsEnv) {
+                  final DebtsSummaryDto summary = debtsEnv.data;
+                  final hasOpenBalance = summary.myToReceiveVnd > 0 ||
+                      summary.myToPayVnd > 0 ||
+                      summary.memberBalances.any((m) => m.netBalanceVnd != 0);
+                  return [
+                    amountRow('Bạn cần nhận', summary.myToReceiveVnd),
+                    amountRow('Bạn cần trả', summary.myToPayVnd),
+                    if (!hasOpenBalance)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text('Chưa có công nợ mở trong nhóm này.'),
+                      )
+                    else if (summary.memberBalances.isNotEmpty) ...[
+                      const Divider(height: 16),
+                      for (final mb in summary.memberBalances)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  mb.displayName.trim().isNotEmpty
+                                      ? mb.displayName
+                                      : mb.userId,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                mb.netBalanceVnd > 0
+                                    ? '+${formatVnd(mb.netBalanceVnd)}'
+                                    : formatVnd(mb.netBalanceVnd),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: mb.netBalanceVnd < 0
+                                      ? ExmaColors.dangerInk
+                                      : ExmaColors.pastelInk,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                    if (debtsEnv.isFromStaleCache)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text(
+                          'Số dư hiển thị từ dữ liệu đã lưu tạm.',
+                          style: TextStyle(color: ExmaColors.mutedInk),
+                        ),
+                      ),
+                  ];
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      const ExmaSectionLabel('HÓA ĐƠN TRONG NHÓM'),
+      const SizedBox(height: 4),
+      ...billsAsync.when(
+        skipLoadingOnRefresh: true,
+        loading: () => const [
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+        error: (_, __) => [
+          ExmaCalloutCard(
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Không tải được danh sách hóa đơn nhóm.'),
+                ),
+                TextButton(
+                  onPressed: () => ref.invalidate(unfilteredBillListProvider),
+                  child: const Text('Thử lại'),
+                ),
+              ],
+            ),
+          ),
+        ],
+        data: (billsEnv) {
+          final groupBills = billsEnv.data
+              .where(
+                (b) =>
+                    b.scope == BillScopeType.group &&
+                    b.groupId == group.id &&
+                    b.status != BillStatus.trashed,
+              )
+              .toList();
+          if (groupBills.isEmpty) {
+            return const [
+              ExmaCalloutCard(
+                key: Key('group-bills-empty'),
+                child: Text(
+                  'Chưa có hóa đơn nào trong nhóm này. Bấm "Tạo hóa đơn nhóm" để thêm khoản chi đầu tiên.',
+                ),
+              ),
+            ];
+          }
+          return [
+            for (final b in groupBills)
+              Card(
+                key: Key('group-bill-card-${b.id}'),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  onTap: () => context.push(
+                    b.status == BillStatus.draft && b.ownerId == currentUserId
+                        ? '/bills/${b.id}/edit'
+                        : '/bills/${b.id}',
+                  ),
+                  leading: const ExmaBadgeIcon(Icons.receipt_long_outlined),
+                  title: Text(
+                    b.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${formatDateVi(b.purchaseDate)} · ${statusLabel(b.status)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Text(
+                    formatVnd(b.totalAmountVnd),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: ExmaColors.pastelInk,
+                    ),
+                  ),
+                ),
+              ),
+          ];
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _buildMembersTab(
+    BuildContext context,
+    GroupDetailDto group, {
+    required SessionState session,
+    required bool isOwnerAccount,
+    required bool isStale,
+  }) {
+    final canOwnerManageOnline = isOwnerAccount && !isStale;
+    return [
+      if (isOwnerAccount) ...[
+        _buildInviteCodeCard(
+          context,
+          group,
+          isOffline: isStale,
+          currentUserId: session.userId,
+        ),
+        const SizedBox(height: 10),
+      ],
+      for (final member in group.members)
+        Builder(
+          builder: (context) {
+            final showEmail =
+                member.email.isNotEmpty && !isSyntheticUuidEmail(member.email);
+            final subtitle = member.userId == session.userId
+                ? 'Bạn${showEmail ? ' · ${member.email}' : ''}'
+                : 'Đã tham gia${showEmail ? ' · ${member.email}' : ''}';
+            return Card(
+              key: Key('group-member-${member.userId}'),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                leading: ExmaAvatar(member.displayName),
+                title: Text(
+                  member.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: member.isOwner
+                    ? const ExmaPillBadge('Chủ nhóm')
+                    : canOwnerManageOnline
+                        ? (_removingMemberId == member.userId
+                            ? const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : PopupMenuButton<String>(
+                                key: Key('member-menu-${member.userId}'),
+                                tooltip: 'Tùy chọn thành viên',
+                                enabled: !_anyBusy,
+                                icon: const Icon(Icons.more_vert_rounded),
+                                onSelected: (action) {
+                                  if (action == 'remove') {
+                                    _confirmRemoveMember(group, member);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem<String>(
+                                    key: Key('remove-member-${member.userId}'),
+                                    value: 'remove',
+                                    child: const Text(
+                                      'Gỡ khỏi nhóm',
+                                      style: TextStyle(
+                                        color: ExmaColors.dangerInk,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ))
+                        : null,
+              ),
+            );
+          },
+        ),
+      if (canOwnerManageOnline) ...[
+        const SizedBox(height: 12),
+        if (group.members.length == 1) ...[
+          _buildInviteCard(context, group),
+          _buildManageCard(group),
+        ] else ...[
+          _buildManageCard(group),
+          _buildInviteCard(context, group),
+        ],
+      ] else if (!isOwnerAccount && !isStale) ...[
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          key: const Key('leave-group-button'),
+          onPressed: _anyBusy ? null : () => _confirmLeaveGroup(group),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: ExmaColors.dangerInk,
+          ),
+          icon: _leavingGroup
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.logout_rounded),
+          label: Text(_leavingGroup ? 'Đang rời nhóm…' : 'Rời nhóm'),
+        ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(billSessionProvider);
@@ -601,196 +1324,84 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       ),
       data: (env) {
         final group = env.data;
-        final isOwner =
-            session.userId == group.ownerId && !env.isFromStaleCache;
-        final createBillBtn = FilledButton.icon(
-          key: const Key('group-create-bill'),
-          style: exmaSecondaryPillStyle(),
-          onPressed: env.isFromStaleCache
-              ? null
-              : () => context.push(
-                    '/bills/new?scope=GROUP&groupId=${group.id}',
-                  ),
-          icon: const Icon(Icons.post_add_rounded, size: 19),
-          label: const Text(
-            'Tạo hóa đơn nhóm',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        );
-        final groupDebtsBtn = OutlinedButton.icon(
-          key: const Key('group-open-debts'),
-          onPressed: () => context.push('/debts?scope=GROUP&groupId=${group.id}'),
-          icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
-          label: const Text(
-            'Công nợ nhóm',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        );
+        final isOwnerAccount = session.userId == group.ownerId;
 
         return BillPage(
-          title: 'Thành viên ${group.name}',
+          title: group.name,
           onRefresh: _refreshGroup,
           actions: [
-              IconButton(
-                key: const Key('refresh-group-detail'),
-                tooltip: 'Làm mới',
-                onPressed: _refreshGroup,
-                icon: const Icon(Icons.refresh_rounded),
+            IconButton(
+              key: const Key('refresh-group-detail'),
+              tooltip: 'Làm mới',
+              onPressed: _refreshGroup,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+          bottom: !canPop
+              ? ExmaSecondaryPillButton(
+                  key: const Key('back-to-groups-button'),
+                  onPressed: () => context.go('/groups'),
+                  child: const Text(
+                    'Về nhóm của bạn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                )
+              : null,
+          children: [
+            OfflineBanner(
+              isOffline: env.isFromStaleCache,
+              message: 'Đang ngoại tuyến — chỉ xem dữ liệu nhóm đã lưu',
+            ),
+            Text('${group.members.length} thành viên đã tham gia.'),
+            if (group.description != null &&
+                group.description!.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                group.description!,
+                style: Theme.of(context).textTheme.bodyMedium,
               ),
             ],
-            bottom: !canPop
-                ? ExmaSecondaryPillButton(
-                    key: const Key('back-to-groups-button'),
-                    onPressed: () => context.go('/groups'),
-                    child: const Text(
-                      'Về nhóm của bạn',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  )
-                : null,
-            children: [
-              OfflineBanner(
-                isOffline: env.isFromStaleCache,
-                message: 'Đang ngoại tuyến — chỉ xem danh sách thành viên đã lưu',
-              ),
-              Text('${group.members.length} thành viên đã tham gia.'),
-              if (group.description != null &&
-                  group.description!.trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  group.description!,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
+            const SizedBox(height: 12),
+            _buildTabBar(),
+            if (_statusMessage != null) ...[
               const SizedBox(height: 12),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth < 380) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        createBillBtn,
-                        const SizedBox(height: 8),
-                        groupDebtsBtn,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: createBillBtn),
-                      const SizedBox(width: 10),
-                      Expanded(child: groupDebtsBtn),
-                    ],
-                  );
-                },
+              Container(
+                key: const Key('group-detail-status-banner'),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: _isError ? const Color(0xFFFDECEA) : ExmaColors.pastel,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  _statusMessage!,
+                  style: TextStyle(
+                    color: _isError
+                        ? ExmaColors.dangerInk
+                        : ExmaColors.pastelInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              if (_statusMessage != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color:
-                        _isError ? const Color(0xFFFDECEA) : ExmaColors.pastel,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    _statusMessage!,
-                    style: TextStyle(
-                      color: _isError
-                          ? ExmaColors.dangerInk
-                          : ExmaColors.pastelInk,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              for (final member in group.members)
-                Builder(
-                  builder: (context) {
-                    final showEmail = member.email.isNotEmpty &&
-                        !isSyntheticUuidEmail(member.email);
-                    final subtitle = member.userId == session.userId
-                        ? 'Bạn${showEmail ? ' · ${member.email}' : ''}'
-                        : 'Đã tham gia${showEmail ? ' · ${member.email}' : ''}';
-                    return Card(
-                      key: Key('group-member-${member.userId}'),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        leading: ExmaAvatar(member.displayName),
-                        title: Text(
-                          member.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          subtitle,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: member.isOwner
-                            ? const ExmaPillBadge('Chủ nhóm')
-                            : (isOwner && !env.isFromStaleCache)
-                                ? OutlinedButton(
-                                    key: Key('remove-member-${member.userId}'),
-                                    onPressed: _anyBusy
-                                        ? null
-                                        : () => _confirmRemoveMember(
-                                              group,
-                                              member,
-                                            ),
-                                    child: _removingMemberId == member.userId
-                                        ? const SizedBox(
-                                            width: 14,
-                                            height: 14,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Text('Gỡ'),
-                                  )
-                                : null,
-                      ),
-                    );
-                  },
-                ),
-              if (isOwner) ...[
-                const SizedBox(height: 12),
-                if (group.members.length == 1) ...[
-                  _buildInviteCard(context, group),
-                  _buildManageCard(group),
-                ] else ...[
-                  _buildManageCard(group),
-                  _buildInviteCard(context, group),
-                ],
-              ] else if (!env.isFromStaleCache) ...[
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  key: const Key('leave-group-button'),
-                  onPressed:
-                      _anyBusy ? null : () => _confirmLeaveGroup(group),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: ExmaColors.dangerInk,
-                  ),
-                  icon: _leavingGroup
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.logout_rounded),
-                  label: Text(_leavingGroup ? 'Đang rời nhóm…' : 'Rời nhóm'),
-                ),
-              ],
             ],
-          );
+            const SizedBox(height: 12),
+            if (_selectedTab == 0)
+              ..._buildActivityTab(
+                context,
+                group,
+                isStale: env.isFromStaleCache,
+                currentUserId: session.userId,
+              )
+            else
+              ..._buildMembersTab(
+                context,
+                group,
+                session: session,
+                isOwnerAccount: isOwnerAccount,
+                isStale: env.isFromStaleCache,
+              ),
+          ],
+        );
       },
     );
   }

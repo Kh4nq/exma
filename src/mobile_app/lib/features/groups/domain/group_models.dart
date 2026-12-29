@@ -298,3 +298,69 @@ class ProposalReviewResultDto {
         billContentVersion: (json['bill_content_version'] as int?) ?? 1,
       );
 }
+
+/// Normalizes a user-entered invite code by trimming, removing whitespace,
+/// and converting ASCII letters to uppercase.
+String normalizeGroupInviteCode(String raw) =>
+    raw.trim().replaceAll(RegExp(r'\s+'), '').toUpperCase();
+
+class GroupInviteCodeDto {
+  final String code;
+  final String expiresAt;
+  final String groupId;
+
+  const GroupInviteCodeDto({
+    required this.code,
+    required this.expiresAt,
+    required this.groupId,
+  });
+
+  factory GroupInviteCodeDto.fromJson(Map<String, dynamic> json) =>
+      GroupInviteCodeDto(
+        code: normalizeGroupInviteCode((json['code'] as String?) ?? ''),
+        expiresAt: (json['expires_at'] as String?) ?? '',
+        groupId: (json['group_id'] as String?) ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'expires_at': expiresAt,
+        'group_id': groupId,
+      };
+}
+
+class JoinGroupByCodeResultDto {
+  final String groupId;
+  final String groupName;
+  final String role;
+  final bool alreadyMember;
+  final GroupDetailDto group;
+
+  const JoinGroupByCodeResultDto({
+    required this.groupId,
+    required this.groupName,
+    required this.role,
+    required this.alreadyMember,
+    required this.group,
+  });
+
+  factory JoinGroupByCodeResultDto.fromJson(Map<String, dynamic> json) {
+    final group =
+        GroupDetailDto.fromJson(json['group'] as Map<String, dynamic>);
+    return JoinGroupByCodeResultDto(
+      groupId: (json['group_id'] as String?) ?? group.id,
+      groupName: (json['group_name'] as String?) ?? group.name,
+      role: (json['role'] as String?) ?? 'MEMBER',
+      alreadyMember: (json['already_member'] as bool?) ?? false,
+      group: group,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'group_id': groupId,
+        'group_name': groupName,
+        'role': role,
+        'already_member': alreadyMember,
+        'group': group.toJson(),
+      };
+}

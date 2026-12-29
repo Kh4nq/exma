@@ -79,7 +79,7 @@ void main() {
       await _tapVisible(t, find.byKey(const Key('submit-create-group')));
 
       expect(router.state.matchedLocation, startsWith('/groups/0193'));
-      expect(find.text('Thành viên Nhóm Du Lịch Đà Lạt'), findsOneWidget);
+      expect(find.text('Nhóm Du Lịch Đà Lạt'), findsOneWidget);
       expect(router.canPop(), isTrue);
 
       await t.pageBack();

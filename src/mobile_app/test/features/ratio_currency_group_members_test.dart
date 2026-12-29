@@ -303,17 +303,21 @@ void main() {
       displayName: 'Chi',
     );
 
-    expect(find.byKey(const Key('remove-member-${BillFixtures.an}')), findsOneWidget);
+    await _tapVisible(t, find.byKey(const Key('group-tab-members')));
+    expect(find.byKey(const Key('member-menu-${BillFixtures.an}')), findsOneWidget);
+    expect(find.byKey(const Key('remove-member-${BillFixtures.an}')), findsNothing);
     expect(find.byKey(const Key('leave-group-button')), findsNothing);
 
-    // Blocked removal due to open debt
+    // Blocked removal due to open debt (via ⋮ menu)
+    await _tapVisible(t, find.byKey(const Key('member-menu-${BillFixtures.an}')));
     await _tapVisible(t, find.byKey(const Key('remove-member-${BillFixtures.an}')));
     await _tapVisible(t, find.byKey(const Key('confirm-remove-member')));
     expect(find.textContaining('công nợ'), findsWidgets);
     expect(find.byKey(const Key('group-member-${BillFixtures.an}')), findsOneWidget);
 
-    // Clear debt and remove An cleanly
+    // Clear debt and remove An cleanly (via ⋮ menu)
     hasDebt = false;
+    await _tapVisible(t, find.byKey(const Key('member-menu-${BillFixtures.an}')));
     await _tapVisible(t, find.byKey(const Key('remove-member-${BillFixtures.an}')));
     await _tapVisible(t, find.byKey(const Key('confirm-remove-member')));
     expect(find.text('Đã gỡ An khỏi nhóm.'), findsOneWidget);
@@ -334,7 +338,9 @@ void main() {
       displayName: 'An',
     );
 
+    await _tapVisible(t, find.byKey(const Key('group-tab-members')));
     expect(find.byKey(const Key('leave-group-button')), findsOneWidget);
+    expect(find.byKey(const Key('member-menu-${BillFixtures.chi}')), findsNothing);
     expect(find.byKey(const Key('remove-member-${BillFixtures.chi}')), findsNothing);
 
     await _tapVisible(t, find.byKey(const Key('leave-group-button')));

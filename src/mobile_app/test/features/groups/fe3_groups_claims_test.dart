@@ -168,6 +168,7 @@ Future<ProviderContainer> _pumpGroupsApp(
 
 Future<void> _tap(WidgetTester t, Finder f) async {
   await t.ensureVisible(f);
+  await t.pumpAndSettle();
   await t.tap(f);
   await t.pumpAndSettle();
 }
@@ -395,7 +396,7 @@ void main() {
       expect(find.text('Nhà chung'), findsOneWidget);
 
       await _tap(t, find.byKey(const Key('open-create-group')));
-      expect(find.text('Tạo nhóm'), findsOneWidget);
+      expect(find.text('Tạo nhóm'), findsNWidgets(2));
 
       await t.enterText(
         find.byKey(const Key('group-name-field')),
@@ -407,8 +408,15 @@ void main() {
       );
       await _tap(t, find.byKey(const Key('submit-create-group')));
 
-      // Landed on GroupDetailScreen as OWNER
-      expect(find.text('Thành viên Nhóm đi Đà Lạt'), findsOneWidget);
+      // Landed on GroupDetailScreen as OWNER (default tab: Chi tiêu & Công nợ)
+      expect(find.text('Nhóm đi Đà Lạt'), findsOneWidget);
+      expect(find.byKey(const Key('group-tab-activity')), findsOneWidget);
+      expect(find.byKey(const Key('group-tab-members')), findsOneWidget);
+      expect(find.text('Tạo hóa đơn nhóm'), findsOneWidget);
+      expect(find.text('Công nợ nhóm'), findsOneWidget);
+
+      // Switch to Thành viên tab for owner controls
+      await _tap(t, find.byKey(const Key('group-tab-members')));
       expect(find.text('Chủ nhóm'), findsWidgets);
 
       // Edit group description via PATCH
@@ -428,14 +436,12 @@ void main() {
       await _tap(t, find.byKey(const Key('send-group-invitation')));
       expect(find.textContaining('Đã gửi lời mời'), findsOneWidget);
 
-      // Pending invitation shows invitee email (never raw UUID) & group shortcuts exist
+      // Pending invitation shows invitee email (never raw UUID)
       expect(find.text('Lời mời đang chờ phản hồi'), findsOneWidget);
       expect(find.text('mai@example.com'), findsAtLeastNWidgets(2));
       expect(find.textContaining(MockGroupRepository.maiId), findsNothing);
       expect(find.textContaining(BillFixtures.chi), findsNothing);
       expect(find.textContaining('Mã lời mời'), findsNothing);
-      expect(find.text('Tạo hóa đơn nhóm'), findsOneWidget);
-      expect(find.text('Công nợ nhóm'), findsOneWidget);
 
       // MR-07 out-of-scope actions must never appear in MVP UI
       expect(find.textContaining('Lưu trữ nhóm'), findsNothing);
@@ -538,7 +544,8 @@ void main() {
 
       await _tap(t, find.byKey(const Key('accept-invitation-inv_nha_chung')));
       // Accepting navigates to GroupDetailScreen (/groups/:id) where Mai is now a MEMBER
-      expect(find.text('Thành viên Nhà chung'), findsOneWidget);
+      expect(find.text('Nhà chung'), findsOneWidget);
+      await _tap(t, find.byKey(const Key('group-tab-members')));
       expect(
         find.byKey(const Key('group-member-${MockGroupRepository.maiId}')),
         findsOneWidget,
@@ -821,6 +828,7 @@ void main() {
         'Nhóm chạy bộ',
       );
       await _tap(t, find.byKey(const Key('submit-create-group')));
+      await _tap(t, find.byKey(const Key('group-tab-members')));
       await t.enterText(
         find.byKey(const Key('invite-member-email')),
         'mai@example.com',

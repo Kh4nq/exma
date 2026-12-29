@@ -106,7 +106,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
           key: const Key('submit-create-group'),
           onPressed: _busy ? null : _submit,
           child: Text(
-            _busy ? 'Đang tạo…' : 'Tạo nhóm và mời người',
+            _busy ? 'Đang tạo…' : 'Tạo nhóm',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -161,7 +161,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                   title: 'Thành viên',
                   accentBar: true,
                   child: Text(
-                    'Bạn trở thành Chủ nhóm và có thể mời người quen qua email ngay sau khi tạo.',
+                    'Bạn trở thành Chủ nhóm và có thể tạo mã mời hoặc mời người quen qua email ngay sau khi tạo.',
                     style: TextStyle(color: ExmaColors.pastelInk),
                   ),
                 ),

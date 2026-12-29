@@ -200,6 +200,36 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
     _pendingKey = null;
   }
 
+  Future<void> _openJoinByCodeDialog() async {
+    if (_busyInvitationId != null || _uncertain != null) return;
+    final callerUserId = ref.read(billSessionProvider).userId;
+    final joined = await showDialog<JoinGroupByCodeResultDto>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _JoinGroupByCodeDialog(
+        expectedUserId: callerUserId,
+      ),
+    );
+
+    if (joined == null || !mounted) return;
+    if (ref.read(billSessionProvider).userId != callerUserId) return;
+    ref.invalidate(groupsListProvider);
+    ref.invalidate(groupDetailProvider(joined.groupId));
+    ref.invalidate(incomingInvitationsProvider);
+    ref.invalidate(billListProvider);
+    ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(settlementAllBillsProvider);
+    ref.invalidate(myPersonalDebtsProvider);
+    ref.invalidate(debtsSummaryProvider);
+    setState(() {
+      _feedbackMessage = joined.alreadyMember
+          ? 'Bạn đã là thành viên của nhóm ${joined.groupName}.'
+          : 'Đã tham gia nhóm ${joined.groupName}.';
+      _isErrorFeedback = false;
+    });
+    context.push('/groups/${joined.groupId}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final groupsAsync = ref.watch(groupsListProvider);
@@ -307,6 +337,17 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             message: 'Đang ngoại tuyến — hiển thị danh sách nhóm đã lưu',
           ),
           const Text('Các nhóm bạn đã tham gia.'),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('open-join-group-by-code'),
+            onPressed: _busyInvitationId != null ? null : _openJoinByCodeDialog,
+            icon: const Icon(Icons.vpn_key_outlined, size: 19),
+            label: const Text(
+              'Tham gia bằng mã mời',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
           if (_feedbackMessage != null) ...[
             const SizedBox(height: 6),
             ExmaCalloutCard(
@@ -500,5 +541,172 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
           ),
         ],
       );
+  }
+}
+
+class _JoinGroupByCodeDialog extends ConsumerStatefulWidget {
+  final String? expectedUserId;
+
+  const _JoinGroupByCodeDialog({required this.expectedUserId});
+
+  @override
+  ConsumerState<_JoinGroupByCodeDialog> createState() =>
+      _JoinGroupByCodeDialogState();
+}
+
+class _JoinGroupByCodeDialogState
+    extends ConsumerState<_JoinGroupByCodeDialog> {
+  final _codeCtrl = TextEditingController();
+  String? _dialogError;
+  String? _pendingJoinKey;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  String _formatJoinCodeError(ApiError e) {
+    if (e.statusCode == 404 || e.code == 'NOT_FOUND') {
+      return 'Mã mời nhóm không hợp lệ hoặc đã hết hạn.';
+    }
+    if (e.code == 'NETWORK_ERROR' || e.code == 'OFFLINE') {
+      return 'Không có kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.';
+    }
+    if (e.statusCode == 422 || e.code == 'VALIDATION_ERROR') {
+      return formatGroupApiError(
+        e,
+        fallback: 'Mã mời nhóm không hợp lệ.',
+      );
+    }
+    return formatGroupApiError(
+      e,
+      fallback: 'Không thể tham gia nhóm bằng mã này.',
+    );
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    final normalized = normalizeGroupInviteCode(_codeCtrl.text);
+    if (normalized.isEmpty) {
+      setState(() => _dialogError = 'Vui lòng nhập mã mời nhóm.');
+      return;
+    }
+    if (normalized.length > 32) {
+      setState(() => _dialogError = 'Mã mời nhóm không hợp lệ.');
+      return;
+    }
+    final key = _pendingJoinKey ?? const Uuid().v4();
+    setState(() {
+      _submitting = true;
+      _pendingJoinKey = key;
+      _dialogError = null;
+    });
+    try {
+      final result = await ref.read(groupRepositoryProvider).joinGroupByCode(
+            code: normalized,
+            idempotencyKey: key,
+          );
+      if (!mounted) return;
+      if (ref.read(billSessionProvider).userId != widget.expectedUserId) {
+        Navigator.of(context).pop();
+        return;
+      }
+      Navigator.of(context).pop(result);
+    } on NetworkUncertainException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _dialogError = e.message.trim().isNotEmpty
+            ? e.message
+            : 'Kết nối gián đoạn. Bấm Tham gia lại để kiểm tra với cùng khóa giao dịch.';
+      });
+    } on ApiError catch (e) {
+      if (e.code != 'IDEMPOTENCY_IN_PROGRESS' &&
+          e.code != 'NETWORK_ERROR' &&
+          e.code != 'OFFLINE') {
+        _pendingJoinKey = null;
+      }
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _dialogError = _formatJoinCodeError(e);
+      });
+    } catch (_) {
+      _pendingJoinKey = null;
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _dialogError = 'Không thể tham gia nhóm lúc này. Vui lòng thử lại.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        key: const Key('join-group-by-code-dialog'),
+        title: const Text('Tham gia bằng mã mời'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Nhập mã mời do chủ nhóm chia sẻ (ví dụ: EXMA7K9P).',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('join-group-code-input'),
+                controller: _codeCtrl,
+                enabled: !_submitting,
+                autofocus: true,
+                maxLength: 32,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) {
+                  _pendingJoinKey = null;
+                  if (_dialogError != null) {
+                    setState(() => _dialogError = null);
+                  }
+                },
+                onSubmitted: _submitting ? null : (_) => _submit(),
+                decoration: const InputDecoration(
+                  labelText: 'Mã mời nhóm',
+                  hintText: 'EXMA7K9P',
+                  counterText: '',
+                ),
+              ),
+              if (_dialogError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _dialogError!,
+                  key: const Key('join-group-code-error'),
+                  style: const TextStyle(
+                    color: ExmaColors.dangerInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel-join-group-by-code'),
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            key: const Key('submit-join-group-by-code'),
+            onPressed: _submitting ? null : _submit,
+            child: Text(_submitting ? 'Đang tham gia…' : 'Tham gia'),
+          ),
+        ],
+      ),
+    );
   }
 }
