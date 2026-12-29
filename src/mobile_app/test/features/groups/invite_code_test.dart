@@ -1676,4 +1676,233 @@ void main() {
       expect(api.calls.length, callsBefore);
     },
   );
+
+  // --- P2 Group bills refresh regressions ---
+
+  testWidgets(
+    'P2 Group Bills Refresh: creating a group bill via group-create-bill refreshes groupBillsProvider on return',
+    (t) async {
+      final billRepo = MockBillRepository(ownerId: BillFixtures.chi);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      );
+
+      await _pumpApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        location: '/groups/${BillFixtures.groupId}',
+        userId: BillFixtures.chi,
+        displayName: 'Chi',
+      );
+
+      await _tap(t, find.byKey(const Key('group-create-bill')));
+      await billRepo.createDraft(
+        CreateBillInput(
+          title: 'Trà sữa chiều',
+          purchaseDate: '2026-12-29',
+          scope: 'GROUP',
+          groupId: BillFixtures.groupId,
+          items: [
+            BillItemInput(
+              name: 'Trà sữa',
+              unit: 'ly',
+              unitPriceVnd: 35000,
+              quantity: ExactQuantity.parse('2'),
+              beneficiaryIds: const [BillFixtures.chi, BillFixtures.an],
+            ),
+          ],
+        ),
+        idempotencyKey: 'idem-p2-new-group-bill',
+      );
+      await t.pageBack();
+      await t.pumpAndSettle();
+
+      expect(find.text('Trà sữa chiều'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'P2 Group Bills Refresh: mutating/trashing a group bill and returning to GroupDetailScreen updates the list immediately',
+    (t) async {
+      final billRepo = MockBillRepository(ownerId: BillFixtures.chi);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      );
+      final created = await billRepo.createDraft(
+        CreateBillInput(
+          title: 'Bánh mì sáng',
+          purchaseDate: '2026-12-29',
+          scope: 'GROUP',
+          groupId: BillFixtures.groupId,
+          items: [
+            BillItemInput(
+              name: 'Bánh mì',
+              unit: 'ổ',
+              unitPriceVnd: 25000,
+              quantity: ExactQuantity.parse('2'),
+              beneficiaryIds: const [BillFixtures.chi, BillFixtures.an],
+            ),
+          ],
+        ),
+        idempotencyKey: 'idem-p2-trash-bill',
+      );
+
+      await _pumpApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        location: '/groups/${BillFixtures.groupId}',
+        userId: BillFixtures.chi,
+        displayName: 'Chi',
+      );
+      expect(find.byKey(Key('group-bill-card-${created.id}')), findsOneWidget);
+
+      await _tap(t, find.byKey(Key('group-bill-card-${created.id}')));
+      await billRepo.trashDraft(
+        created.id,
+        expectedVersion: created.version,
+        idempotencyKey: 'idem-p2-do-trash',
+      );
+      await t.pageBack();
+      await t.pumpAndSettle();
+
+      expect(find.byKey(Key('group-bill-card-${created.id}')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'P2 Group Bills Refresh: returning while offline preserves stale-cache notice and cached group bills',
+    (t) async {
+      final baseBills = MockBillRepository(ownerId: BillFixtures.chi);
+      final staleBills = _StaleBillListWrapper(baseBills);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      )..staleGetGroup = true;
+
+      await _pumpApp(
+        t,
+        billRepo: staleBills,
+        groupRepo: groupRepo,
+        location: '/groups/${BillFixtures.groupId}',
+        userId: BillFixtures.chi,
+        displayName: 'Chi',
+      );
+
+      expect(find.byKey(const Key('group-bills-stale-notice')), findsOneWidget);
+      expect(
+        find.byKey(Key('group-bill-card-${BillFixtures.h01.id}')),
+        findsOneWidget,
+      );
+
+      await _tap(t, find.byKey(Key('group-bill-card-${BillFixtures.h01.id}')));
+      await t.pageBack();
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const Key('group-bills-stale-notice')), findsOneWidget);
+      expect(
+        find.byKey(Key('group-bill-card-${BillFixtures.h01.id}')),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _StaleBillListWrapper implements BillRepository {
+  final MockBillRepository _inner;
+  _StaleBillListWrapper(this._inner);
+
+  @override
+  Future<DataEnvelope<List<BillSummaryDto>>> listBills(
+    BillFilterQuery query,
+  ) async {
+    final env = await _inner.listBills(query);
+    return DataEnvelope(
+      data: env.data,
+      isFromStaleCache: true,
+      fetchedAt: env.fetchedAt,
+    );
+  }
+
+  @override
+  Future<DataEnvelope<BillDetailDto>> getBillDetail(String billId) async {
+    final env = await _inner.getBillDetail(billId);
+    return DataEnvelope(
+      data: env.data,
+      isFromStaleCache: true,
+      fetchedAt: env.fetchedAt,
+    );
+  }
+
+  @override
+  Future<BillDetailDto> createDraft(
+    CreateBillInput input, {
+    required String idempotencyKey,
+  }) =>
+      _inner.createDraft(input, idempotencyKey: idempotencyKey);
+
+  @override
+  Future<BillDetailDto> updateDraft(
+    String billId,
+    UpdateBillInput input, {
+    required String idempotencyKey,
+  }) =>
+      _inner.updateDraft(billId, input, idempotencyKey: idempotencyKey);
+
+  @override
+  Future<BillDetailDto> confirmBill(
+    String billId, {
+    required int expectedVersion,
+    required String idempotencyKey,
+  }) =>
+      _inner.confirmBill(
+        billId,
+        expectedVersion: expectedVersion,
+        idempotencyKey: idempotencyKey,
+      );
+
+  @override
+  Future<BillDetailDto> trashDraft(
+    String billId, {
+    required int expectedVersion,
+    required String idempotencyKey,
+  }) =>
+      _inner.trashDraft(
+        billId,
+        expectedVersion: expectedVersion,
+        idempotencyKey: idempotencyKey,
+      );
+
+  @override
+  Future<BillDetailDto> restoreDraft(
+    String billId, {
+    required int expectedVersion,
+    required String idempotencyKey,
+  }) =>
+      _inner.restoreDraft(
+        billId,
+        expectedVersion: expectedVersion,
+        idempotencyKey: idempotencyKey,
+      );
+
+  @override
+  Future<CancelPreviewDto> getCancelPreview(String billId) =>
+      _inner.getCancelPreview(billId);
+
+  @override
+  Future<BillDetailDto> cancelBill(
+    String billId, {
+    required int expectedVersion,
+    required String reason,
+    required String idempotencyKey,
+  }) =>
+      _inner.cancelBill(
+        billId,
+        expectedVersion: expectedVersion,
+        reason: reason,
+        idempotencyKey: idempotencyKey,
+      );
 }

@@ -1178,6 +1178,23 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     );
   }
 
+  Future<void> _pushAndRefreshGroupActivity(String location) async {
+    final expectedGen = _sessionGeneration;
+    final expectedGroupId = widget.groupId;
+    await context.push(location);
+    if (!mounted ||
+        expectedGen != _sessionGeneration ||
+        widget.groupId != expectedGroupId) {
+      return;
+    }
+    final currentSession = ref.read(billSessionProvider);
+    if (!currentSession.isAuthenticated || currentSession.sessionExpired) {
+      return;
+    }
+    ref.invalidate(groupBillsProvider(expectedGroupId));
+    ref.invalidate(debtsSummaryProvider(_groupDebtsArgs));
+  }
+
   List<Widget> _buildActivityTab(
     BuildContext context,
     GroupDetailDto group, {
@@ -1192,7 +1209,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       style: exmaSecondaryPillStyle(),
       onPressed: isStale
           ? null
-          : () => context.push(
+          : () => _pushAndRefreshGroupActivity(
                 '/bills/new?scope=GROUP&groupId=${group.id}',
               ),
       icon: const Icon(Icons.post_add_rounded, size: 19),
@@ -1204,7 +1221,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     );
     final groupDebtsBtn = OutlinedButton.icon(
       key: const Key('group-open-debts'),
-      onPressed: () => context.push('/debts?scope=GROUP&groupId=${group.id}'),
+      onPressed: () => _pushAndRefreshGroupActivity(
+        '/debts?scope=GROUP&groupId=${group.id}',
+      ),
       icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
       label: const Text(
         'Công nợ nhóm',
@@ -1403,7 +1422,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                     horizontal: 16,
                     vertical: 8,
                   ),
-                  onTap: () => context.push(
+                  onTap: () => _pushAndRefreshGroupActivity(
                     b.status == BillStatus.draft && b.ownerId == currentUserId
                         ? '/bills/${b.id}/edit'
                         : '/bills/${b.id}',

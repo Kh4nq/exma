@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../groups/application/group_providers.dart';
 import '../../search_stats/application/search_stats_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
 import '../application/bill_cancel_controller.dart';
@@ -54,6 +55,7 @@ class _BillCancelScreenState extends ConsumerState<BillCancelScreen> {
   void _afterCancelled() {
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(groupBillsProvider);
     ref.invalidate(billDetailProvider(widget.billId));
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
