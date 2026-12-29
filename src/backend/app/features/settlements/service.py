@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.envelope import AppError
 from app.core.ids import uuid7_str
+from app.core.permissions import can_view_bill
 from app.core.time_utils import to_utc_iso, utc_now
 from app.features.notifications.service import qr_file_exists
 from app.features.settlements.calculator import (
@@ -24,6 +25,8 @@ from app.features.settlements.schemas import (
     CounterpartyDebtOut,
     DebtsSummaryOut,
     MemberBalanceOut,
+    PairDebtBillItemOut,
+    PairDebtDetailOut,
     ProposedTransferOut,
     QuickPairSettlementRequest,
     SettlementBatchOut,
@@ -90,7 +93,9 @@ def _select_candidate_obligations(
             )
         stmt = (
             select(ObligationLedger)
+            .join(Bill, Bill.id == ObligationLedger.bill_id)
             .where(
+                Bill.status == "CONFIRMED",
                 ObligationLedger.status == "OPEN",
                 ObligationLedger.reserved_amount_vnd < ObligationLedger.remaining_amount_vnd,
                 or_(
@@ -141,6 +146,7 @@ def _select_candidate_obligations(
             select(ObligationLedger)
             .join(Bill, Bill.id == ObligationLedger.bill_id)
             .where(
+                Bill.status == "CONFIRMED",
                 Bill.group_id == group_id,
                 ObligationLedger.status == "OPEN",
                 ObligationLedger.reserved_amount_vnd < ObligationLedger.remaining_amount_vnd,
@@ -779,6 +785,50 @@ def issue_settlement(
     return _serialize_batch(db, batch)
 
 
+def _select_pair_available_sources(
+    db: Session,
+    *,
+    current_user_id: str,
+    counterparty_id: str,
+    lock: bool = False,
+    allowed_bill_ids: set[str] | None = None,
+) -> tuple[list[ObligationLedger], list[ObligationInput], int]:
+    """Select OPEN unreserved pair sources and compute signed available_net_vnd."""
+    obligations, _ = _select_candidate_obligations(
+        db,
+        current_user_id=current_user_id,
+        scope="PAIR",
+        group_id=None,
+        counterparty_id=counterparty_id,
+        lock=lock,
+    )
+    if allowed_bill_ids is not None:
+        obligations = [ob for ob in obligations if ob.bill_id in allowed_bill_ids]
+
+    avail_inputs = [
+        ObligationInput(
+            id=ob.id,
+            bill_id=ob.bill_id,
+            debtor_id=ob.debtor_id,
+            creditor_id=ob.creditor_id,
+            remaining_amount_vnd=ob.remaining_amount_vnd - ob.reserved_amount_vnd,
+        )
+        for ob in obligations
+        if (ob.remaining_amount_vnd - ob.reserved_amount_vnd) > 0
+    ]
+    me_owes_peer = sum(
+        inp.remaining_amount_vnd
+        for inp in avail_inputs
+        if inp.debtor_id == current_user_id
+    )
+    peer_owes_me = sum(
+        inp.remaining_amount_vnd
+        for inp in avail_inputs
+        if inp.debtor_id == counterparty_id
+    )
+    return obligations, avail_inputs, peer_owes_me - me_owes_peer
+
+
 def issue_quick_pair_settlement(
     db: Session,
     *,
@@ -808,38 +858,13 @@ def issue_quick_pair_settlement(
             message="Không tìm thấy người đối ứng.",
         )
 
-    obligations, _ = _select_candidate_obligations(
+    obligations, avail_inputs, available_net_vnd = _select_pair_available_sources(
         db,
         current_user_id=current_user_id,
-        scope="PAIR",
-        group_id=None,
         counterparty_id=counterparty_id,
         lock=True,
     )
-
-    avail_inputs = [
-        ObligationInput(
-            id=ob.id,
-            bill_id=ob.bill_id,
-            debtor_id=ob.debtor_id,
-            creditor_id=ob.creditor_id,
-            remaining_amount_vnd=ob.remaining_amount_vnd - ob.reserved_amount_vnd,
-        )
-        for ob in obligations
-        if (ob.remaining_amount_vnd - ob.reserved_amount_vnd) > 0
-    ]
-
-    me_owes_peer = sum(
-        inp.remaining_amount_vnd
-        for inp in avail_inputs
-        if inp.debtor_id == current_user_id
-    )
-    peer_owes_me = sum(
-        inp.remaining_amount_vnd
-        for inp in avail_inputs
-        if inp.debtor_id == counterparty_id
-    )
-    net_pair_amount = abs(peer_owes_me - me_owes_peer)
+    net_pair_amount = abs(available_net_vnd)
 
     if net_pair_amount == 0:
         if body.amount_vnd is not None:
@@ -896,7 +921,7 @@ def issue_quick_pair_settlement(
 
     if is_partial_payment:
         assert body.amount_vnd is not None
-        if me_owes_peer > peer_owes_me:
+        if available_net_vnd < 0:
             payer_id, payee_id = current_user_id, counterparty_id
         else:
             payer_id, payee_id = counterparty_id, current_user_id
@@ -1467,8 +1492,11 @@ def list_debt_counterparties(
     - < 0: bạn nợ họ (debtor_id == current_user_id)
     - = 0: đã cân bằng
     """
-    ob_rows = db.scalars(
-        select(ObligationLedger).where(
+    ob_rows = db.execute(
+        select(ObligationLedger, Bill)
+        .join(Bill, Bill.id == ObligationLedger.bill_id)
+        .where(
+            Bill.status == "CONFIRMED",
             ObligationLedger.status.in_(["OPEN", "RESERVED", "SETTLED"]),
             or_(
                 ObligationLedger.debtor_id == current_user_id,
@@ -1481,7 +1509,9 @@ def list_debt_counterparties(
     shared_bills_by_peer: dict[str, set[str]] = {}
     open_bills_by_peer: dict[str, set[str]] = {}
 
-    for ob in ob_rows:
+    for ob, bill in ob_rows:
+        if not can_view_bill(db, bill, current_user_id):
+            continue
         if ob.creditor_id == current_user_id:
             peer_id = ob.debtor_id
             delta = ob.remaining_amount_vnd
@@ -1541,3 +1571,172 @@ def list_debt_counterparties(
         )
     )
     return [item.model_dump() for item in items]
+
+
+def get_counterparty_debt_detail(
+    db: Session,
+    *,
+    current_user_id: str,
+    counterparty_id: str,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """Chi tiết sổ nợ theo cặp (BE17): tổng ròng, khả dụng, transfer đang mở và lịch sử theo hóa đơn."""
+    not_found_err = AppError(
+        status_code=404,
+        code="NOT_FOUND",
+        message="Không tìm thấy dữ liệu công nợ với người dùng này.",
+    )
+    clean_peer_id = counterparty_id.strip()
+    if not clean_peer_id or clean_peer_id == current_user_id:
+        raise not_found_err
+
+    peer = db.get(User, clean_peer_id)
+    if peer is None:
+        raise not_found_err
+
+    rows = db.execute(
+        select(ObligationLedger, Bill)
+        .join(Bill, Bill.id == ObligationLedger.bill_id)
+        .where(
+            Bill.status == "CONFIRMED",
+            ObligationLedger.status.in_(["OPEN", "RESERVED", "SETTLED"]),
+            or_(
+                (ObligationLedger.debtor_id == current_user_id)
+                & (ObligationLedger.creditor_id == clean_peer_id),
+                (ObligationLedger.debtor_id == clean_peer_id)
+                & (ObligationLedger.creditor_id == current_user_id),
+            ),
+        )
+        .order_by(Bill.purchase_date.desc(), Bill.id.desc(), ObligationLedger.id.asc())
+    ).all()
+
+    bills_by_id: dict[str, Bill] = {}
+    obs_by_bill: dict[str, list[ObligationLedger]] = {}
+    for ob, bill in rows:
+        if bill.id not in bills_by_id:
+            if not can_view_bill(db, bill, current_user_id):
+                continue
+            bills_by_id[bill.id] = bill
+            obs_by_bill[bill.id] = []
+        obs_by_bill[bill.id].append(ob)
+
+    active_transfers_raw = list(
+        db.scalars(
+            select(TransferItem)
+            .join(SettlementBatch, SettlementBatch.id == TransferItem.batch_id)
+            .where(
+                SettlementBatch.status == "ISSUED",
+                TransferItem.status.in_(
+                    ["UNREPORTED", "PENDING_CONFIRMATION", "DISPUTED"]
+                ),
+                or_(
+                    (TransferItem.payer_id == current_user_id)
+                    & (TransferItem.payee_id == clean_peer_id),
+                    (TransferItem.payer_id == clean_peer_id)
+                    & (TransferItem.payee_id == current_user_id),
+                ),
+            )
+            .order_by(TransferItem.id.desc())
+        ).all()
+    )
+
+    if not bills_by_id and not active_transfers_raw:
+        raise not_found_err
+
+    _, _, available_net_vnd = _select_pair_available_sources(
+        db,
+        current_user_id=current_user_id,
+        counterparty_id=clean_peer_id,
+        lock=False,
+        allowed_bill_ids=set(bills_by_id.keys()),
+    )
+
+    group_ids = {b.group_id for b in bills_by_id.values() if b.group_id}
+    group_names: dict[str, str] = (
+        {
+            g.id: g.name
+            for g in db.scalars(select(Group).where(Group.id.in_(group_ids))).all()
+        }
+        if group_ids
+        else {}
+    )
+
+    sorted_bills = sorted(
+        bills_by_id.values(),
+        key=lambda b: (b.purchase_date, b.id),
+        reverse=True,
+    )
+
+    net_balance_vnd = 0
+    open_bill_count = 0
+    all_items: list[PairDebtBillItemOut] = []
+    for bill in sorted_bills:
+        bill_obs = obs_by_bill[bill.id]
+        net_orig = 0
+        net_rem = 0
+        res_total = 0
+        avail_bill_net = 0
+        has_open_or_reserved = False
+        has_unreserved_open = False
+
+        for ob in bill_obs:
+            sign = 1 if ob.creditor_id == current_user_id else -1
+            net_orig += sign * ob.original_amount_vnd
+            if ob.status in ("OPEN", "RESERVED"):
+                has_open_or_reserved = True
+                net_rem += sign * ob.remaining_amount_vnd
+                res_total += ob.reserved_amount_vnd
+                unreserved = ob.remaining_amount_vnd - ob.reserved_amount_vnd
+                if ob.status == "OPEN" and unreserved > 0:
+                    has_unreserved_open = True
+                    avail_bill_net += sign * unreserved
+
+        if not has_open_or_reserved:
+            bill_pair_status = "SETTLED"
+        elif has_unreserved_open:
+            bill_pair_status = "OPEN"
+        else:
+            bill_pair_status = "RESERVED"
+
+        if has_open_or_reserved:
+            open_bill_count += 1
+            net_balance_vnd += net_rem
+
+        all_items.append(
+            PairDebtBillItemOut(
+                bill_id=bill.id,
+                title=bill.title,
+                purchase_date=bill.purchase_date.isoformat(),
+                scope=bill.scope,
+                group_id=bill.group_id,
+                group_name=group_names.get(bill.group_id) if bill.group_id else None,
+                status=bill_pair_status,
+                net_original_vnd=net_orig,
+                net_remaining_vnd=net_rem,
+                reserved_vnd=res_total,
+                available_net_vnd=avail_bill_net,
+            )
+        )
+
+    users_map = _load_users_map(db, {current_user_id, clean_peer_id})
+    active_transfer_dtos = [
+        _serialize_transfer_item(t, users_map) for t in active_transfers_raw
+    ]
+
+    total = len(all_items)
+    paged_items = all_items[offset : offset + limit]
+
+    return PairDebtDetailOut(
+        user_id=peer.id,
+        display_name=peer.display_name,
+        net_balance_vnd=net_balance_vnd,
+        available_net_vnd=available_net_vnd,
+        open_bill_count=open_bill_count,
+        limit=limit,
+        offset=offset,
+        has_more=(offset + len(paged_items)) < total,
+        active_transfers=active_transfer_dtos,
+        total=total,
+        items=paged_items,
+    ).model_dump()

@@ -188,3 +188,31 @@ class SettlementBatchOut(BaseModel):
     created_at: str
     completed_at: str | None
     transfers: list[TransferItemOut]
+
+
+class PairDebtBillItemOut(BaseModel):
+    bill_id: str
+    title: str
+    purchase_date: str
+    scope: str
+    group_id: str | None = None
+    group_name: str | None = None
+    status: str
+    net_original_vnd: int
+    net_remaining_vnd: int
+    reserved_vnd: int
+    available_net_vnd: int
+
+
+class PairDebtDetailOut(BaseModel):
+    user_id: str
+    display_name: str
+    net_balance_vnd: int
+    available_net_vnd: int
+    open_bill_count: int
+    limit: int
+    offset: int
+    has_more: bool
+    active_transfers: list[TransferItemOut]
+    total: int
+    items: list[PairDebtBillItemOut]
