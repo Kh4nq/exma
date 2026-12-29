@@ -640,6 +640,7 @@ class BillEditorController extends ChangeNotifier {
   }
 
   bool ocrChangesExistingScope(OcrApplyPayload payload) {
+    if (payload.quickTotalOnly || payload.items.isEmpty) return false;
     final target = _resolvePreferredOcrScope(payload);
     return items.isNotEmpty &&
         target != null &&

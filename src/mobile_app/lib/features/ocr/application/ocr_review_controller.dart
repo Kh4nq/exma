@@ -221,8 +221,20 @@ class OcrReviewController extends ChangeNotifier {
 
   // Quick Split represents the amount as one unit price. A partial row sum
   // must never fill in for missing, conflicting or explicitly cleared input.
+  // Reject decimals/mixed separators (e.g. "0.500", "1,000.000") and control
+  // whitespace; accept plain digits or one consistent thousand separator.
+  static final _quickTotalFormat =
+      RegExp(r'^(?:\d+|[1-9]\d{0,2}([., ])\d{3}(?:\1\d{3})*)$');
+
   static bool validQuickTotal(int? value) =>
       value != null && value > 0 && value <= 1000000000000;
+
+  static int? parseQuickTotalVnd(String raw) {
+    final trimmed = raw.trim();
+    if (!_quickTotalFormat.hasMatch(trimmed)) return null;
+    final value = parseVndInput(trimmed);
+    return validQuickTotal(value) ? value : null;
+  }
 
   String? _editedTotal;
   String get quickTotalText =>
@@ -234,10 +246,7 @@ class OcrReviewController extends ChangeNotifier {
     notifyListeners();
   }
 
-  int? get quickTotalVnd {
-    final value = parseVndInput(quickTotalText);
-    return validQuickTotal(value) ? value : null;
-  }
+  int? get quickTotalVnd => parseQuickTotalVnd(quickTotalText);
 
   bool get canQuickTotal =>
       !_disposed && !ambiguousCurrency && quickTotalVnd != null;

@@ -248,10 +248,17 @@ class OcrReviewScreen extends StatelessWidget {
           final showQuickTotal = singleVnd &&
               (onQuickTotal != null || (allowQuickTotal && canPopRoute));
 
-          void submit(OcrApplyPayload payload) {
-            // A second press during the pop animation must not pop the draft.
-            if (c.isDisposed || ModalRoute.of(context)?.isCurrent == false)
+          void submit(
+            OcrApplyPayload Function() buildPayload, {
+            required bool quickTotal,
+          }) {
+            // A second press during the pop animation or after disposal must
+            // neither throw StateError nor pop the draft.
+            if (c.isDisposed || ModalRoute.of(context)?.isCurrent == false) {
               return;
+            }
+            if (quickTotal ? !c.canQuickTotal : !c.canApply) return;
+            final payload = buildPayload();
             _hideSnackBar(context);
             onApply?.call();
             if (payload.quickTotalOnly && onQuickTotal != null) {
@@ -308,9 +315,12 @@ class OcrReviewScreen extends StatelessWidget {
                           }
                         : null)
                     : canUseScope && c.canApply && canPopRoute
-                        ? () => submit(c.toApplyPayload(
-                              allowedParticipantIds: allowedForPayload,
-                            ))
+                        ? () => submit(
+                              () => c.toApplyPayload(
+                                allowedParticipantIds: allowedForPayload,
+                              ),
+                              quickTotal: false,
+                            )
                         : null,
                 child: Text(onSaveDraft == null
                     ? 'Xác nhận tiền VND và đưa vào nháp'
@@ -344,16 +354,23 @@ class OcrReviewScreen extends StatelessWidget {
                   if (c.items.isNotEmpty)
                     const Text(
                       'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
+                    )
+                  else if (showQuickTotal)
+                    const Text(
+                      'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra tổng tiền trước khi chia nhanh. Hóa đơn chưa được chốt.',
                     ),
                   if (accessPending)
                     const Text(
                         'Chưa xác minh được người hưởng. Hãy thử lại từ nháp hoặc chọn phạm vi Cá nhân.'),
                   if (!accessPending &&
+                      c.items.isNotEmpty &&
                       c.preferredScope == 'DIRECT' &&
                       availableParticipants.length <= 1)
                     const Text(
                         'Bạn có thể gán thêm người hưởng trong nháp sau khi kiểm tra các dòng OCR.'),
-                  if (allowScopeSelection && onSaveDraft == null) ...[
+                  if (allowScopeSelection &&
+                      onSaveDraft == null &&
+                      (showQuickTotal || c.source.items.isNotEmpty)) ...[
                     const SizedBox(height: 10),
                     _buildScopeSelector(context, c),
                   ],
@@ -393,25 +410,28 @@ class OcrReviewScreen extends StatelessWidget {
                   if (showQuickTotal ||
                       (singleVnd && c.source.items.isEmpty)) ...[
                     const SizedBox(height: 12),
-                    TextFormField(
-                      key: const Key('ocr-quick-total-input'),
-                      initialValue: c.quickTotalText,
-                      onChanged: c.editQuickTotal,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.done,
-                      decoration: InputDecoration(
-                        labelText: showQuickTotal
-                            ? 'Tổng để chia nhanh (VND)'
-                            : 'Tổng để nhập tay (VND)',
-                        helperText: c.source.printedTotalVnd == null
-                            ? 'Chưa rõ tổng in. Hãy đối chiếu với hóa đơn.'
-                            : 'Tổng in đọc được là ${formatVnd(c.source.printedTotalVnd!)}.',
-                        helperMaxLines: 2,
-                        errorText:
-                            c.quickTotalText.isNotEmpty && !c.canQuickTotal
-                                ? 'Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'
-                                : null,
-                        errorMaxLines: 2,
+                    KeyedSubtree(
+                      key: ObjectKey(c),
+                      child: TextFormField(
+                        key: const Key('ocr-quick-total-input'),
+                        initialValue: c.quickTotalText,
+                        onChanged: c.editQuickTotal,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          labelText: showQuickTotal
+                              ? 'Tổng để chia nhanh (VND)'
+                              : 'Tổng để nhập tay (VND)',
+                          helperText: c.source.printedTotalVnd == null
+                              ? 'Chưa rõ tổng in. Hãy đối chiếu với hóa đơn.'
+                              : 'Tổng in đọc được là ${formatVnd(c.source.printedTotalVnd!)}.',
+                          helperMaxLines: 2,
+                          errorText: c.quickTotalText.trim().isNotEmpty &&
+                                  !c.canQuickTotal
+                              ? 'Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'
+                              : null,
+                          errorMaxLines: 2,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -672,7 +692,10 @@ class OcrReviewScreen extends StatelessWidget {
                           OutlinedButton.icon(
                             key: const Key('ocr-quick-total'),
                             onPressed: c.canQuickTotal
-                                ? () => submit(c.toQuickTotalPayload())
+                                ? () => submit(
+                                      c.toQuickTotalPayload,
+                                      quickTotal: true,
+                                    )
                                 : null,
                             icon: const Icon(Icons.bolt_outlined, size: 18),
                             label: Text(

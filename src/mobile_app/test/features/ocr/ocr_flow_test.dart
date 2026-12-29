@@ -424,6 +424,191 @@ void main() {
       expect(c.canQuickTotal, isFalse);
       expect(c.toQuickTotalPayload, throwsStateError);
     });
+
+    test('quick total rejects leading-zero decimals, mixed separators, and tabs',
+        () {
+      final c = OcrReviewController(const OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.failedNoItems,
+        printedTotalVnd: 45000,
+        computedTotalVnd: 0,
+        items: [],
+      ));
+      addTearDown(c.dispose);
+      // Clearing a detected printed total must not fall back to source total.
+      c.editQuickTotal('');
+      expect(c.canQuickTotal, isFalse);
+      expect(c.quickTotalVnd, isNull);
+      expect(c.toQuickTotalPayload, throwsStateError);
+
+      for (final bad in [
+        '   ',
+        '0.500',
+        '0,500',
+        '01.000',
+        '00,500',
+        '1,000.000',
+        '1.000,000',
+        '1 000.000',
+        '50\t000',
+        '50\n000',
+      ]) {
+        c.editQuickTotal(bad);
+        expect(c.canQuickTotal, isFalse, reason: 'should reject "$bad"');
+        expect(c.quickTotalVnd, isNull, reason: 'should reject "$bad"');
+        expect(c.toQuickTotalPayload, throwsStateError,
+            reason: 'should reject "$bad"');
+      }
+
+      for (final (good, expected) in [
+        ('1', 1),
+        ('32.000', 32000),
+        ('26,000', 26000),
+        ('1 250 000', 1250000),
+        ('1.000.000.000.000', 1000000000000),
+      ]) {
+        c.editQuickTotal(good);
+        expect(c.canQuickTotal, isTrue, reason: 'should accept "$good"');
+        expect(c.quickTotalVnd, expected, reason: 'should accept "$good"');
+      }
+    });
+
+    testWidgets(
+        'queued submit callback after controller disposal is a safe no-op',
+        (t) async {
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final sent = <OcrApplyPayload>[];
+      var appliedCalls = 0;
+      final c = OcrReviewController(
+        const LayoutReceiptParser().parse(
+          await const _TextEngine('Tea 1 x 25000\nTổng cộng 25000')
+              .recognizeImage(''),
+        ),
+        initialScope: 'PERSONAL',
+      );
+      await t.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push<OcrApplyPayload>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => OcrReviewScreen(
+                    controller: c,
+                    onApply: () => appliedCalls++,
+                    onQuickTotal: sent.add,
+                    onCancel: () {},
+                  ),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ));
+      await tap(t, find.text('Open'));
+      final quickCb = t.widget<OutlinedButton>(quick).onPressed!;
+      final applyCb =
+          t.widget<FilledButton>(find.byKey(const Key('ocr-apply'))).onPressed!;
+      c.dispose();
+      expect(() => quickCb(), returnsNormally);
+      expect(() => applyCb(), returnsNormally);
+      expect(sent, isEmpty);
+      expect(appliedCalls, 0);
+    });
+
+    testWidgets(
+        'legacy total-only review hides unusable scope selector and keeps copyable total',
+        (t) async {
+      await start(t, photoText: 'Tổng cộng 75.000');
+      await scan(t, source: 'Chụp ảnh');
+      expect(find.byType(OcrReviewScreen), findsOneWidget);
+      expect(totalField, findsOneWidget);
+      expect(find.byKey(const Key('ocr-scope-selector')), findsNothing);
+      expect(quick, findsNothing);
+      expect(find.byKey(const Key('ocr-apply')), findsNothing);
+      await tap(t, find.text('Hủy OCR'));
+      expect(find.byType(OcrReviewScreen), findsNothing);
+    });
+
+    testWidgets(
+        'swapping OcrReviewController refreshes the quick-total field value',
+        (t) async {
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final c1 = OcrReviewController(const OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.failedNoItems,
+        printedTotalVnd: 45000,
+        computedTotalVnd: 0,
+        items: [],
+      ));
+      final c2 = OcrReviewController(const OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.failedNoItems,
+        printedTotalVnd: 99000,
+        computedTotalVnd: 0,
+        items: [],
+      ));
+      addTearDown(() {
+        c1.dispose();
+        c2.dispose();
+      });
+      final active = ValueNotifier<OcrReviewController>(c1);
+      addTearDown(active.dispose);
+      await t.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: ValueListenableBuilder<OcrReviewController>(
+            valueListenable: active,
+            builder: (_, ctrl, __) => OcrReviewScreen(
+              controller: ctrl,
+              onQuickTotal: (_) {},
+              onCancel: () {},
+            ),
+          ),
+        ),
+      ));
+      expect(find.text('45000'), findsOneWidget);
+      active.value = c2;
+      await t.pumpAndSettle();
+      expect(find.text('99000'), findsOneWidget);
+      expect(find.text('45000'), findsNothing);
+    });
+
+    test('BillEditorController.ocrChangesExistingScope ignores quickTotalOnly',
+        () {
+      final repo = SpyRepo();
+      final editor = BillEditorController(
+        repo,
+        const SessionState(mode: AppMode.authenticated, userId: 'u1'),
+        const [BillParticipant('u1', 'An')],
+        const [BillGroup('g1', 'Nhà chung', [BillParticipant('u1', 'An')])],
+      );
+      addTearDown(editor.dispose);
+      editor.items = [
+        BillItemInput(
+          name: 'Phở',
+          unit: 'tô',
+          unitPriceVnd: 50000,
+          quantity: ExactQuantity.parse('1'),
+          beneficiaryIds: const ['u1'],
+        ),
+      ];
+      const quickPayload = OcrApplyPayload(
+        items: [],
+        preferredScope: 'GROUP',
+        preferredGroupId: 'g1',
+        quickTotalOnly: true,
+        printedTotalVnd: 50000,
+      );
+      expect(editor.ocrChangesExistingScope(quickPayload), isFalse);
+      expect(editor.applyOcrPayload(quickPayload), isFalse);
+    });
   });
   test(
       'all four root-bundled fixture payloads match HD05, preserve nulls and failures',
