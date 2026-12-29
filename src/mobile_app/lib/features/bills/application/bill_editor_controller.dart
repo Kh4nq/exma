@@ -24,17 +24,15 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
         (ref, id) => _createEditor(ref, id == 'new' ? null : id));
 
 BillEditorController _createEditor(Ref ref, String? id, {bool quick = false}) {
-  // A connectivity change must not dispose a pending quick submission.
-  if (quick) {
-    ref.watch(billSessionProvider.select((s) => (s.mode, s.userId)));
-  } else {
-    ref.watch(billSessionProvider);
-  }
+  // Connectivity can change while editing or awaiting a save response.
+  ref.watch(
+      billSessionProvider.select((s) => (s.mode, s.userId, s.sessionExpired)));
   final c = BillEditorController(
     ref.read(billRepositoryProvider),
     ref.read(billSessionProvider),
     ref.read(billParticipantsProvider),
     ref.read(billGroupsProvider),
+    currentSession: () => ref.read(billSessionProvider),
     imageStore: ref.watch(localBillImageStoreProvider),
     memory: ref.watch(correctionMemoryProvider),
     loadClaims: (billId) =>
@@ -44,8 +42,11 @@ BillEditorController _createEditor(Ref ref, String? id, {bool quick = false}) {
   // The session watch above still disposes the editor on an account change.
   ref.listen<BillRepository>(billRepositoryProvider, (_, next) {
     // Keep the repository that owns this draft and its retry keys.
-    if (quick && (c.locked || c.saved != null)) return;
-    if (!c.disposed && id == null && c.saved == null && !c.locked) {
+    if (c.disposed ||
+        c.busy ||
+        c.uncertain != null ||
+        (c.saved != null && (id == null || c.hasUnsavedChanges))) return;
+    if (id == null && c.saved == null && !c.locked) {
       c._repository = next;
     } else {
       ref.invalidateSelf();
@@ -71,6 +72,17 @@ class BillEditorController extends ChangeNotifier {
   BillRepository _repository;
   BillRepository get repository => _repository;
   final SessionState session;
+  final SessionState Function()? currentSession;
+
+  // A provider may be invalidated between two awaited requests.
+  bool get _inactive {
+    if (disposed) return true;
+    final live = currentSession?.call() ?? session;
+    return live.mode != session.mode ||
+        live.userId != session.userId ||
+        live.sessionExpired != session.sessionExpired;
+  }
+
   final LocalBillImageStore? imageStore;
   final CorrectionMemory? memory;
   Map<int, LineEdit> _edits = {};
@@ -84,6 +96,7 @@ class BillEditorController extends ChangeNotifier {
     this.session,
     List<BillParticipant> initialParticipants,
     List<BillGroup> initialGroups, {
+    this.currentSession,
     this.imageStore,
     this.memory,
     this.loadClaims,
@@ -184,7 +197,17 @@ class BillEditorController extends ChangeNotifier {
   void updateGroups(List<BillGroup> next, {bool autoSelect = true}) {
     final previousGroupId = groupId;
     groups = List.of(next);
-    if (autoSelect && scope == 'GROUP' && next.isNotEmpty) {
+    // Once a draft contains data only the user may move it to another group.
+    final emptyDraft = saved == null &&
+        items.isEmpty &&
+        title.trim().isEmpty &&
+        payerId == null &&
+        discountVnd == 0 &&
+        extraFeeVnd == 0 &&
+        pendingImagePath == null &&
+        merchantName.trim().isEmpty &&
+        !purchaseDateEdited;
+    if (autoSelect && scope == 'GROUP' && next.isNotEmpty && emptyDraft) {
       if (_preferredGroupId != null &&
           next.any((g) => g.id == _preferredGroupId)) {
         groupId = _preferredGroupId;
@@ -241,20 +264,21 @@ class BillEditorController extends ChangeNotifier {
   int get total => subtotal - discountVnd + extraFeeVnd;
   int get subtotal => items.fold(0, (s, i) => s + i.lineTotalVnd);
 
+  Map<String, int> _lineShares(BillItemInput item) {
+    final mode = scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
+    return splitAmountVnd(
+      lineTotalVnd: item.lineTotalVnd,
+      beneficiaryIds: item.beneficiaryIds,
+      splitMode: mode,
+      beneficiaryWeights: mode == 'EQUAL' ? null : item.beneficiaryWeights,
+    );
+  }
+
   Map<String, int> get consumed {
     final totals = <String, int>{};
     for (final item in items) {
       if (item.beneficiaryIds.isEmpty) continue;
-      final mode = scope == 'PERSONAL' ? 'EQUAL' : item.splitMode;
-      final weights = scope == 'PERSONAL' || mode == 'EQUAL'
-          ? null
-          : item.beneficiaryWeights;
-      for (final e in splitAmountVnd(
-        lineTotalVnd: item.lineTotalVnd,
-        beneficiaryIds: item.beneficiaryIds,
-        splitMode: mode,
-        beneficiaryWeights: weights,
-      ).entries) {
+      for (final e in _lineShares(item).entries) {
         totals.update(e.key, (v) => v + e.value, ifAbsent: () => e.value);
       }
     }
@@ -325,6 +349,14 @@ class BillEditorController extends ChangeNotifier {
     return false;
   }
 
+  // Category changes must prompt on exit, but do not close claims on BE14.
+  bool get _categoriesChanged {
+    final old = saved;
+    if (old == null || old.items.length != items.length) return true;
+    return items.indexed.any(
+        (entry) => old.items[entry.$1].categoryCode != entry.$2.categoryCode);
+  }
+
   bool get hasUnsavedChanges =>
       saved == null ||
       saved!.payerId != effectivePayerId ||
@@ -337,6 +369,7 @@ class BillEditorController extends ChangeNotifier {
       (currencyCode == 'VND' ? 1 : exchangeRateToVnd) !=
           saved!.exchangeRateToVnd ||
       _contentChangedFromSaved ||
+      _categoriesChanged ||
       _allocationsChangedFromSaved;
 
   bool get hasPendingClaimSubmissions =>
@@ -431,36 +464,47 @@ class BillEditorController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final previousScope = scope;
     final previousContext = memoryScope;
-    if (previousScope != 'PERSONAL' && value == 'PERSONAL') {
-      _stashedSharedBeneficiaries = List.of(items);
-    }
-    if (scope != value || (value == "GROUP" && groupId != group))
-      payerId = null;
+    final nextGroup = value == 'GROUP' ? group ?? groups.firstOrNull?.id : null;
+    final prepared = _prepareScopeItems(value, nextGroup);
+    if (scope != value || groupId != nextGroup) payerId = null;
     scope = value;
-    if (value == 'GROUP') {
-      _preferredGroupId = group ?? _preferredGroupId;
-      groupId = group ?? groups.firstOrNull?.id;
-    } else {
-      groupId = null;
-    }
-    final allowed = allowedParticipants.map((p) => p.id).toSet();
+    groupId = nextGroup;
+    if (value == 'GROUP') _preferredGroupId = group ?? _preferredGroupId;
     if (memoryScope != previousContext) _edits.clear();
-    final splits = _stashedSharedBeneficiaries ?? items;
-    items = [
-      for (final (index, item) in items.indexed)
-        _withIds(
-          item,
-          value == 'PERSONAL'
-              ? [ownerId]
-              : splits[index].beneficiaryIds.where(allowed.contains).toList(),
-          splitSource: splits[index],
-          forceEqual: value == 'PERSONAL',
-        ),
-    ];
-    if (value != 'PERSONAL') _stashedSharedBeneficiaries = null;
+    items = prepared.items;
+    _stashedSharedBeneficiaries = prepared.shared;
     changed();
+  }
+
+  /// Prepare the ordinary scope conversion without publishing partial state.
+  ({List<BillItemInput> items, List<BillItemInput>? shared}) _prepareScopeItems(
+      String value, String? group) {
+    final shared = scope != 'PERSONAL' && value == 'PERSONAL'
+        ? List<BillItemInput>.of(items)
+        : _stashedSharedBeneficiaries;
+    final splits = shared ?? items;
+    final allowed = value == 'GROUP'
+        ? groups
+            .where((g) => g.id == group)
+            .expand((g) => g.members)
+            .map((p) => p.id)
+            .toSet()
+        : {ownerId, for (final p in participants) p.id};
+    return (
+      items: [
+        for (final (index, item) in items.indexed)
+          _withIds(
+            item,
+            value == 'PERSONAL'
+                ? [ownerId]
+                : splits[index].beneficiaryIds.where(allowed.contains).toList(),
+            splitSource: splits[index],
+            forceEqual: value == 'PERSONAL',
+          ),
+      ],
+      shared: value == 'PERSONAL' ? shared : null,
+    );
   }
 
   void assignAllItemsToAllParticipants() {
@@ -502,57 +546,240 @@ class BillEditorController extends ChangeNotifier {
     changed();
   }
 
+  Set<String> _allowedOcrBeneficiaryIds(String scope, String? groupId) {
+    if (scope == 'PERSONAL' || session.sessionExpired) {
+      return const <String>{};
+    }
+    if (scope == 'GROUP') {
+      final uid = session.userId?.trim() ?? '';
+      if (!session.isAuthenticated || uid.isEmpty || groupId == null) {
+        return const <String>{};
+      }
+      final activeGroup = groups.where((g) => g.id == groupId).firstOrNull;
+      if (activeGroup == null ||
+          !activeGroup.members.any((m) => m.id == uid)) {
+        return const <String>{};
+      }
+      return {
+        for (final m in activeGroup.members)
+          if (m.id.trim().isNotEmpty) m.id.trim(),
+      };
+    }
+    if (scope == 'DIRECT') {
+      if (!session.isAuthenticated && !session.isGuest) {
+        return const <String>{};
+      }
+      return {
+        for (final p in [BillParticipant(ownerId, ownerName), ...participants])
+          if (p.id.trim().isNotEmpty) p.id.trim(),
+      };
+    }
+    return const <String>{};
+  }
+
+  ({String scope, String? groupId})? _resolvePreferredOcrScope(
+      OcrApplyPayload payload) {
+    final rawScope = payload.preferredScope?.trim();
+    final rawGroup = payload.preferredGroupId?.trim();
+    final normalizedGroup =
+        (rawGroup == null || rawGroup.isEmpty) ? null : rawGroup;
+    if (rawScope == null || rawScope.isEmpty) {
+      if (normalizedGroup != null) return null;
+      return (scope: scope, groupId: groupId);
+    }
+    final normalizedScope = rawScope.toUpperCase();
+    if (normalizedScope == 'GROUP') {
+      final uid = session.userId?.trim() ?? '';
+      if (!session.isAuthenticated ||
+          session.sessionExpired ||
+          uid.isEmpty ||
+          normalizedGroup == null) {
+        return null;
+      }
+      final targetGroup =
+          groups.where((g) => g.id == normalizedGroup).firstOrNull;
+      if (targetGroup == null ||
+          !targetGroup.members.any((m) => m.id == uid)) {
+        return null;
+      }
+      return (scope: 'GROUP', groupId: targetGroup.id);
+    }
+    if (normalizedScope == 'PERSONAL' || normalizedScope == 'DIRECT') {
+      if (normalizedGroup != null) return null;
+      return (scope: normalizedScope, groupId: null);
+    }
+    return null;
+  }
+
+  bool _validOcrTotals(List<BillItemInput> incoming) {
+    final nextSubtotal = checkedTotalVnd([
+      ...items.map((i) => i.lineTotalVnd),
+      ...incoming.map((i) => i.lineTotalVnd),
+    ]);
+    return nextSubtotal != null &&
+        checkedTotalVnd([nextSubtotal, -discountVnd, extraFeeVnd]) != null;
+  }
+
   bool appendOcrItems(List<BillItemInput> incoming) {
     if (disposed || locked || currencyCode != 'VND' || incoming.isEmpty)
       return false;
-    if (checkedTotalVnd([total, ...incoming.map((i) => i.lineTotalVnd)]) ==
-        null) {
+    if (!_validOcrTotals(incoming)) {
       return false;
     }
-    if (scope == 'PERSONAL') {
-      // Only new OCR lines lose their automatic owner on return to sharing.
-      _stashedSharedBeneficiaries ??= List.of(items);
-      _stashedSharedBeneficiaries!
-          .addAll(incoming.map((i) => _withIds(i, const [], forceEqual: true)));
-    }
-    final appended = incoming
-        .map((i) => _withIds(i, scope == 'PERSONAL' ? [ownerId] : const []))
-        .toList();
-    items = [...items, ...appended];
+    final prepared = _prepareOcrAppend(
+      incoming,
+      scope,
+      groupId,
+      items,
+      _stashedSharedBeneficiaries,
+    );
+    items = prepared.items;
+    _stashedSharedBeneficiaries = prepared.shared;
     step = 1;
     changed();
     return true;
   }
 
+  ({List<BillItemInput> items, List<BillItemInput>? shared}) _prepareOcrAppend(
+      List<BillItemInput> incoming,
+      String targetScope,
+      String? targetGroup,
+      List<BillItemInput> existing,
+      List<BillItemInput>? shared) {
+    final allowed = _allowedOcrBeneficiaryIds(targetScope, targetGroup);
+    final appended = [
+      for (final item in incoming)
+        _withIds(
+          item,
+          targetScope == 'PERSONAL'
+              ? [ownerId]
+              : item.beneficiaryIds.isNotEmpty &&
+                      item.beneficiaryIds.every(allowed.contains)
+                  ? item.beneficiaryIds
+                  : const <String>[],
+          forceEqual: true,
+        ),
+    ];
+    return (
+      items: [...existing, ...appended],
+      shared: targetScope == 'PERSONAL'
+          ? [
+              ...(shared ?? existing),
+              for (final item in incoming)
+                _withIds(item, const [], forceEqual: true),
+            ]
+          : null,
+    );
+  }
+
+  bool ocrChangesExistingScope(OcrApplyPayload payload) {
+    if (payload.quickTotalOnly || payload.items.isEmpty) return false;
+    final target = _resolvePreferredOcrScope(payload);
+    return items.isNotEmpty &&
+        target != null &&
+        (target.scope != scope || target.groupId != groupId);
+  }
+
   bool applyOcrPayload(OcrApplyPayload payload,
-      {CorrectionScope? expectedScope}) {
+      {CorrectionScope? expectedScope, bool allowExistingScopeChange = false}) {
+    if (disposed ||
+        locked ||
+        currencyCode != 'VND' ||
+        session.sessionExpired ||
+        (!session.isAuthenticated && !session.isGuest) ||
+        payload.quickTotalOnly ||
+        payload.items.isEmpty) {
+      return false;
+    }
     if (expectedScope != null && expectedScope != memoryScope) return false;
-    final offset = items.length;
-    if (!appendOcrItems(payload.items)) return false;
-    for (final entry in payload.edits.entries) {
-      if (entry.key >= 0 && entry.key < payload.items.length) {
-        _edits[offset + entry.key] = entry.value;
-      }
+    if (!_validOcrTotals(payload.items)) {
+      return false;
     }
+    final target = _resolvePreferredOcrScope(payload);
+    if (target == null) return false;
+    final changingScope = target.scope != scope || target.groupId != groupId;
+    if (items.isNotEmpty && changingScope && !allowExistingScopeChange) {
+      return false;
+    }
+    // Compute every item, split, correction and header before touching the draft.
+    final scoped = changingScope
+        ? _prepareScopeItems(target.scope, target.groupId)
+        : (items: items, shared: _stashedSharedBeneficiaries);
+    final prepared = _prepareOcrAppend(
+      payload.items,
+      target.scope,
+      target.groupId,
+      scoped.items,
+      scoped.shared,
+    );
+    final nextEdits = <int, LineEdit>{
+      if (!changingScope) ..._edits,
+      for (final entry in payload.edits.entries)
+        if (entry.key >= 0 && entry.key < payload.items.length)
+          items.length + entry.key: entry.value,
+    };
     final guessMerchant = payload.merchantGuess?.trim();
-    if (merchantName.trim().isEmpty &&
-        guessMerchant != null &&
-        guessMerchant.isNotEmpty) {
-      merchantName = guessMerchant;
-    }
+    final nextMerchant = merchantName.trim().isEmpty &&
+            guessMerchant != null &&
+            guessMerchant.isNotEmpty
+        ? guessMerchant
+        : merchantName;
     final guessDate = payload.purchaseDateGuess?.trim();
-    if (guessDate != null &&
+    final useDate = guessDate != null &&
         _isValidIsoDate(guessDate) &&
-        (purchaseDate.trim().isEmpty ||
-            (!purchaseDateEdited && saved == null))) {
+        (purchaseDate.trim().isEmpty || (!purchaseDateEdited && saved == null));
+    final scannedPath = payload.imagePath?.trim();
+    if (changingScope) payerId = null;
+    scope = target.scope;
+    groupId = target.groupId;
+    if (changingScope && target.scope == 'GROUP')
+      _preferredGroupId = target.groupId;
+    items = prepared.items;
+    _stashedSharedBeneficiaries = prepared.shared;
+    _edits = nextEdits;
+    merchantName = nextMerchant;
+    if (useDate) {
       purchaseDate = guessDate;
       purchaseDateEdited = true;
     }
-    final scannedPath = payload.imagePath?.trim();
-    if (scannedPath != null && scannedPath.isNotEmpty) {
+    if (scannedPath != null && scannedPath.isNotEmpty)
       pendingImagePath = scannedPath;
-    }
+    step = 1;
     changed();
+    return true;
+  }
+
+  /// Seed a fresh QuickSplit editor only. The reviewed total becomes one
+  /// editable item in the view, never an adjustment or an appended OCR row.
+  bool seedQuickTotal(OcrApplyPayload payload) {
+    final amount = payload.printedTotalVnd;
+    if (disposed ||
+        locked ||
+        saved != null ||
+        items.isNotEmpty ||
+        title.isNotEmpty ||
+        currencyCode != 'VND' ||
+        session.sessionExpired ||
+        (!session.isAuthenticated && !session.isGuest) ||
+        !payload.quickTotalOnly ||
+        payload.items.isNotEmpty ||
+        payload.edits.isNotEmpty ||
+        amount == null ||
+        amount <= 0 ||
+        amount > 1000000000000) return false;
+    final target = _resolvePreferredOcrScope(payload);
+    if (target == null) return false;
+    scope = target.scope;
+    groupId = target.groupId;
+    merchantName = payload.merchantGuess?.trim() ?? '';
+    title = merchantName.isEmpty ? 'Hóa đơn mới' : merchantName;
+    final date = payload.purchaseDateGuess?.trim();
+    if (date != null && _isValidIsoDate(date)) {
+      purchaseDate = date;
+      purchaseDateEdited = true;
+    }
+    final path = payload.imagePath?.trim();
+    if (path != null && path.isNotEmpty) pendingImagePath = path;
     return true;
   }
 
@@ -609,17 +836,52 @@ class BillEditorController extends ChangeNotifier {
     }
   }
 
-  void removeItem(int index) {
-    if (!locked) {
-      _stashedSharedBeneficiaries?.removeAt(index);
-      items = [...items]..removeAt(index);
+  /// An undo belongs to the original list, scope and draft revision.
+  VoidCallback? removeItem(int index) {
+    if (locked || !items.asMap().containsKey(index)) return null;
+    final removed = items[index];
+    final shared = _stashedSharedBeneficiaries?.removeAt(index);
+    final edit = _edits[index];
+    final draft = saved;
+    final context = (scope, groupId);
+    items = [...items]..removeAt(index);
+    final remaining = items;
+    _edits = {
+      for (final entry in _edits.entries)
+        if (entry.key != index)
+          (entry.key > index ? entry.key - 1 : entry.key): entry.value,
+    };
+    changed();
+    return () {
+      if (disposed ||
+          locked ||
+          saved != draft ||
+          context != (scope, groupId) ||
+          !identical(items, remaining) ||
+          !removed.beneficiaryIds
+              .every(allowedParticipants.map((p) => p.id).toSet().contains))
+        return;
+      items = [...items]..insert(index, removed);
+      if (shared != null) _stashedSharedBeneficiaries?.insert(index, shared);
       _edits = {
         for (final entry in _edits.entries)
-          if (entry.key != index)
-            (entry.key > index ? entry.key - 1 : entry.key): entry.value,
+          (entry.key >= index ? entry.key + 1 : entry.key): entry.value,
+        if (edit != null) index: edit,
       };
       changed();
-    }
+    };
+  }
+
+  void assignEqual(int index, List<String> ids) {
+    if (disposed ||
+        locked ||
+        scope == 'PERSONAL' ||
+        !items.asMap().containsKey(index) ||
+        items[index].splitMode != 'EQUAL' ||
+        ids.toSet().length != ids.length ||
+        !ids.every(allowedParticipants.map((p) => p.id).toSet().contains))
+      return;
+    putItem(_withIds(items[index], ids), index: index);
   }
 
   Future<void> refreshClaimState() async {
@@ -782,6 +1044,11 @@ class BillEditorController extends ChangeNotifier {
                 exchangeRateToVnd: i.exchangeRateToVnd,
                 items: i.items),
             idempotencyKey: saveKey!);
+    if (result.ownerId != ownerId ||
+        result.id.trim().isEmpty ||
+        (saved != null && result.id != saved!.id)) {
+      throw StateError('Nháp trả về không khớp hóa đơn đang lưu');
+    }
     // An unrelated response must never receive the current receipt's photo.
     if (_batchCreate) {
       if (result.id.trim().isEmpty ||
@@ -825,13 +1092,24 @@ class BillEditorController extends ChangeNotifier {
         b.items.fold<int>(0, (s, i) => s + i.lineTotalVnd) != subtotal) {
       throw StateError('Tổng hóa đơn chưa khớp');
     }
+    // Equal-priced lines can exchange recipients without changing net debts.
+    if (_contentChangedFromSaved ||
+        _allocationsChangedFromSaved ||
+        b.currencyCode != currencyCode ||
+        b.exchangeRateToVnd != input.exchangeRateToVnd) {
+      throw StateError('Món hoặc phần chia trong nháp khác với bản xem trước.');
+    }
     final raw = <String, int>{};
-    for (final item in b.items) {
-      if (item.quantity.lineTotalVnd(item.unitPriceVnd) != item.lineTotalVnd ||
-          item.allocations.isEmpty ||
-          item.allocations.fold<int>(0, (s, a) => s + a.shareAmountVnd) !=
-              item.lineTotalVnd) {
-        throw StateError('Phần chia chưa khớp');
+    for (final (index, item) in b.items.indexed) {
+      final expected = _lineShares(items[index]);
+      final actual = {
+        for (final share in item.allocations)
+          share.beneficiaryId: share.shareAmountVnd,
+      };
+      if (item.lineTotalVnd != items[index].lineTotalVnd ||
+          actual.length != item.allocations.length ||
+          !mapEquals(actual, expected)) {
+        throw StateError('Phần chia món ${index + 1} chưa khớp.');
       }
       for (final share in item.allocations) {
         final id = share.beneficiaryId;
@@ -858,8 +1136,35 @@ class BillEditorController extends ChangeNotifier {
     }
   }
 
+  Future<void> _saveAndMaybeConfirm() async {
+    final draft = await _sendSave();
+    if (_inactive) return;
+    saved = draft;
+    saveKey = null;
+    _saveSnapshot = null;
+    await _persistPendingImage();
+    if (_inactive) return;
+    await _syncCorrections();
+    if (_inactive) return;
+    await refreshClaimState();
+    if (_inactive || !_confirmRequested) return;
+    await _confirmDraft();
+  }
+
+  Future<void> _confirmDraft() async {
+    if (_inactive) return;
+    _validateSavedTotals();
+    confirmKey ??= const Uuid().v4();
+    _confirmVersion ??= saved!.version;
+    final result = await repository.confirmBill(saved!.id,
+        expectedVersion: _confirmVersion!, idempotencyKey: confirmKey!);
+    if (_inactive) return;
+    saved = confirmed = result;
+    confirmKey = null;
+  }
+
   Future<void> submit({required bool confirm, String? draftKey}) async {
-    if (locked) return;
+    if (_inactive || locked) return;
     if (session.mode == AppMode.unauthenticated) {
       error = 'Cần đăng nhập hoặc chọn chế độ Khách';
       notifyListeners();
@@ -893,6 +1198,14 @@ class BillEditorController extends ChangeNotifier {
         error = 'Ngày mua phải theo dạng dd/MM/yyyy';
       } else if (scope == 'GROUP' && (groupId == null || groupId!.isEmpty)) {
         error = 'Cần chọn nhóm cho hóa đơn nhóm';
+      } else if (total < 0) {
+        error = 'Giảm giá vượt quá tổng tiền và phí.';
+      } else if (scope == 'DIRECT' &&
+          effectivePayerId != ownerId &&
+          !items
+              .any((item) => item.beneficiaryIds.contains(effectivePayerId))) {
+        error =
+            'Khi chia trực tiếp, người ứng phải là chủ hóa đơn hoặc có phần hưởng.';
       } else if (confirm && items.isEmpty) {
         error = 'Hóa đơn phải có ít nhất một món trước khi chốt';
       } else {
@@ -912,22 +1225,8 @@ class BillEditorController extends ChangeNotifier {
       _saveVersion = saved?.version;
       _batchCreate = saved == null && draftKey != null;
       saveKey = _batchCreate ? draftKey : const Uuid().v4();
-      saved = await _sendSave();
-      saveKey = null;
-      _saveSnapshot = null;
-      await _persistPendingImage();
-      await _syncCorrections();
-      await refreshClaimState();
-      if (confirm) {
-        _validateSavedTotals();
-        confirmKey = const Uuid().v4();
-        _confirmVersion = saved!.version;
-        confirmed = await repository.confirmBill(saved!.id,
-            expectedVersion: _confirmVersion!, idempotencyKey: confirmKey!);
-        saved = confirmed;
-        confirmKey = null;
-        await _syncCorrections();
-      }
+      await _saveAndMaybeConfirm();
+      if (!_inactive && confirmed != null) await _syncCorrections();
     } on NetworkUncertainException catch (e) {
       uncertain = e;
     } catch (e, st) {
@@ -978,46 +1277,38 @@ class BillEditorController extends ChangeNotifier {
 
   /// GET is authoritative only when online. Retry retains original key/payload/version.
   Future<void> checkStatus() async {
-    if (busy || uncertain == null) return;
+    if (_inactive || busy || uncertain == null) return;
     busy = true;
     error = null;
     notifyListeners();
     try {
       if (confirmKey != null) {
         final fetched = await repository.getBillDetail(saved!.id);
+        if (_inactive) return;
         if (fetched.isFromStaleCache) {
           throw const ApiError(
             code: 'OFFLINE',
             message: 'Đang ngoại tuyến, chưa thể kiểm tra kết quả',
           );
         }
-        if (fetched.data.status == BillStatus.confirmed) {
-          confirmed = fetched.data;
-          saved = confirmed;
-        } else if (fetched.data.status == BillStatus.draft) {
-          confirmed = await repository.confirmBill(saved!.id,
-              expectedVersion: _confirmVersion!, idempotencyKey: confirmKey!);
-          saved = confirmed;
+        final bill = fetched.data;
+        if (bill.id != saved!.id || bill.ownerId != ownerId) {
+          throw StateError('Hóa đơn trả về không khớp nháp đang kiểm tra.');
+        }
+        if (bill.status == BillStatus.confirmed) {
+          saved = confirmed = bill;
+          confirmKey = null;
+        } else if (bill.status == BillStatus.draft &&
+            bill.version == _confirmVersion) {
+          saved = bill;
+          await _confirmDraft();
         } else {
           throw StateError('Trạng thái đã thay đổi. Hãy tải lại hóa đơn.');
         }
-        confirmKey = null;
       } else {
-        saved = await _sendSave();
-        saveKey = null;
-        _saveSnapshot = null;
-        await _persistPendingImage();
-        await _syncCorrections();
-        if (_confirmRequested) {
-          _validateSavedTotals();
-          confirmKey = const Uuid().v4();
-          _confirmVersion = saved!.version;
-          confirmed = await repository.confirmBill(saved!.id,
-              expectedVersion: _confirmVersion!, idempotencyKey: confirmKey!);
-          saved = confirmed;
-          confirmKey = null;
-        }
+        await _saveAndMaybeConfirm();
       }
+      if (_inactive) return;
       if (confirmed != null) await _syncCorrections();
       uncertain = null;
       hasVersionConflict = false;

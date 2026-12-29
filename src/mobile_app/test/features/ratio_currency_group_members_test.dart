@@ -245,6 +245,7 @@ void main() {
     await _tapVisible(t, find.text(scopeLabel('DIRECT')));
 
     // Select USD currency and set exchange rate = 25000
+    await _tapVisible(t, find.byKey(const Key('currency-options')));
     await _tapVisible(t, find.byKey(const Key('bill-currency')));
     await _tapVisible(t, find.textContaining('USD').last);
     expect(find.byKey(const Key('bill-exchange-rate')), findsOneWidget);

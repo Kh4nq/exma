@@ -170,6 +170,7 @@ GoRouter createBillRouter({
           path: '/bills/quick',
           builder: (_, s) => QuickSplitScreen(
             initialScope: s.uri.queryParameters['scope'],
+            ocr: s.extra is QuickOcrInput ? s.extra as QuickOcrInput : null,
           ),
         ),
         GoRoute(
