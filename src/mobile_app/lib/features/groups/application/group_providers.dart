@@ -7,6 +7,7 @@ import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../notifications/application/notification_controller.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../data/mock_group_repository.dart';
 import '../data/remote_group_repository.dart';
 import '../domain/group_models.dart';
@@ -199,9 +200,31 @@ final incomingInvitationsProvider = FutureProvider.autoDispose<
   return ref.watch(groupRepositoryProvider).listIncomingInvitations();
 });
 
+void _invalidateAfterMembershipRevocation(
+  Ref ref,
+  String groupId, {
+  bool invalidateGroupBills = true,
+}) {
+  ref.invalidate(groupsListProvider);
+  if (invalidateGroupBills) {
+    ref.invalidate(groupBillsProvider(groupId));
+  }
+  ref.invalidate(billListProvider);
+  ref.invalidate(unfilteredBillListProvider);
+  ref.invalidate(debtsSummaryProvider);
+  ref.invalidate(myPersonalDebtsProvider);
+}
+
 final groupDetailProvider = FutureProvider.autoDispose
     .family<DataEnvelope<GroupDetailDto>, String>((ref, groupId) async {
-  return ref.watch(groupRepositoryProvider).getGroup(groupId);
+  try {
+    return await ref.watch(groupRepositoryProvider).getGroup(groupId);
+  } on ApiError catch (e) {
+    if (e.statusCode == 403 || e.statusCode == 404) {
+      _invalidateAfterMembershipRevocation(ref, groupId);
+    }
+    rethrow;
+  }
 });
 
 final groupBillsProvider = FutureProvider.autoDispose
@@ -214,14 +237,25 @@ final groupBillsProvider = FutureProvider.autoDispose
       fetchedAt: DateTime.now().toUtc(),
     );
   }
-  return ref.watch(billRepositoryProvider).listBills(
-        BillFilterQuery(
-          view: 'VAULT',
-          scope: 'GROUP',
-          groupId: groupId,
-          limit: 100,
-        ),
+  try {
+    return await ref.watch(billRepositoryProvider).listBills(
+          BillFilterQuery(
+            view: 'VAULT',
+            scope: 'GROUP',
+            groupId: groupId,
+            limit: 100,
+          ),
+        );
+  } on ApiError catch (e) {
+    if (e.statusCode == 403 || e.statusCode == 404) {
+      _invalidateAfterMembershipRevocation(
+        ref,
+        groupId,
+        invalidateGroupBills: false,
       );
+    }
+    rethrow;
+  }
 });
 
 final billClaimsContextProvider = FutureProvider.autoDispose

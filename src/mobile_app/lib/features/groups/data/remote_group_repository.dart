@@ -55,8 +55,12 @@ class RemoteGroupRepository implements GroupRepository {
 
   @override
   Future<DataEnvelope<List<GroupDetailDto>>> listGroups() async {
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
     try {
       final res = await _client.get('/groups');
+      if (_activeUserId != null) _ensureSessionActive();
       final raw = (res.data['items'] as List?) ?? const [];
       final groups = raw
           .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
@@ -64,35 +68,12 @@ class RemoteGroupRepository implements GroupRepository {
           .toList();
       if (_canUseCache) {
         try {
-          final existingList = await _cacheStore!.get(
+          await _cacheStore!.putGroupListSnapshot(
             userId: _userId!,
-            entityType: 'GROUP_LIST',
-            entityId: 'my_groups',
+            groups: groups.map((g) => g.toJson()).toList(),
+            fetchedAt: res.serverTime,
+            expectedEpoch: startEpoch,
           );
-          final existingVersion = (existingList?['version'] as int?) ?? 1;
-          final existingFetched = existingList?['fetched_at'] as DateTime?;
-          final effectiveFetched = existingFetched != null &&
-                  res.serverTime.isBefore(existingFetched)
-              ? existingFetched
-              : res.serverTime;
-          await _cacheStore.put(
-            userId: _userId,
-            entityType: 'GROUP_LIST',
-            entityId: 'my_groups',
-            payload: {'items': groups.map((g) => g.toJson()).toList()},
-            version: existingVersion,
-            fetchedAt: effectiveFetched,
-          );
-          for (final g in groups) {
-            await _cacheStore.put(
-              userId: _userId,
-              entityType: 'GROUP',
-              entityId: g.id,
-              payload: g.toJson(),
-              version: g.version,
-              fetchedAt: res.serverTime,
-            );
-          }
         } catch (_) {}
       }
       return DataEnvelope(data: groups, fetchedAt: res.serverTime);
@@ -123,8 +104,12 @@ class RemoteGroupRepository implements GroupRepository {
 
   @override
   Future<DataEnvelope<GroupDetailDto>> getGroup(String groupId) async {
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
     try {
       final res = await _client.get('/groups/$groupId');
+      if (_activeUserId != null) _ensureSessionActive();
       final group = GroupDetailDto.fromJson(res.data);
       if (group.id != groupId) {
         throw const ApiError(
@@ -134,13 +119,11 @@ class RemoteGroupRepository implements GroupRepository {
       }
       if (_canUseCache) {
         try {
-          await _cacheStore!.put(
+          await _cacheStore!.putGroupSnapshot(
             userId: _userId!,
-            entityType: 'GROUP',
-            entityId: group.id,
-            payload: group.toJson(),
-            version: group.version,
+            groupJson: group.toJson(),
             fetchedAt: res.serverTime,
+            expectedEpoch: startEpoch,
           );
         } catch (_) {}
       }
@@ -191,6 +174,7 @@ class RemoteGroupRepository implements GroupRepository {
     String? description,
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     final trimmedDesc = description?.trim();
     final res = await _client.post(
       '/groups',
@@ -201,6 +185,7 @@ class RemoteGroupRepository implements GroupRepository {
           'description': trimmedDesc,
       },
     );
+    _ensureSessionActive();
     return GroupDetailDto.fromJson(res.data);
   }
 
@@ -212,6 +197,7 @@ class RemoteGroupRepository implements GroupRepository {
     String? description,
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     final res = await _client.patch(
       '/groups/$groupId',
       idempotencyKey: idempotencyKey,
@@ -221,6 +207,7 @@ class RemoteGroupRepository implements GroupRepository {
         'description': description?.trim(),
       },
     );
+    _ensureSessionActive();
     return GroupDetailDto.fromJson(res.data);
   }
 
@@ -230,11 +217,13 @@ class RemoteGroupRepository implements GroupRepository {
     required String email,
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     final res = await _client.post(
       '/groups/$groupId/invitations',
       idempotencyKey: idempotencyKey,
       body: {'email': email.trim().toLowerCase()},
     );
+    _ensureSessionActive();
     return GroupInvitationDto.fromJson(res.data);
   }
 
@@ -254,11 +243,13 @@ class RemoteGroupRepository implements GroupRepository {
     required String action,
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     final res = await _client.post(
       '/invitations/$invitationId/respond',
       idempotencyKey: idempotencyKey,
       body: {'action': action.toUpperCase()},
     );
+    _ensureSessionActive();
     return GroupInvitationDto.fromJson(res.data);
   }
 
@@ -366,36 +357,6 @@ class RemoteGroupRepository implements GroupRepository {
     return ProposalReviewResultDto.fromJson(res.data);
   }
 
-  Future<void> _pruneGroupFromListCache(String groupId) async {
-    if (!_canUseCache) return;
-    try {
-      final cachedList = await _cacheStore!.get(
-        userId: _userId!,
-        entityType: 'GROUP_LIST',
-        entityId: 'my_groups',
-      );
-      if (cachedList == null) return;
-      final payload = cachedList['payload'] as Map<String, dynamic>;
-      final rawItems = (payload['items'] as List?) ?? const [];
-      final remaining = rawItems
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .where((item) => item['id'] != groupId)
-          .toList();
-      if (remaining.length == rawItems.length) return;
-      final existingVersion = (cachedList['version'] as int?) ?? 1;
-      final existingFetched = cachedList['fetched_at'] as DateTime?;
-      await _cacheStore.put(
-        userId: _userId,
-        entityType: 'GROUP_LIST',
-        entityId: 'my_groups',
-        payload: {'items': remaining},
-        version: existingVersion,
-        fetchedAt: existingFetched ?? DateTime.now().toUtc(),
-      );
-    } catch (_) {}
-  }
-
   Future<void> _invalidateGroupCache(
     String groupId, {
     bool invalidateGroupList = false,
@@ -404,26 +365,13 @@ class RemoteGroupRepository implements GroupRepository {
   }) async {
     if (!_canUseCache) return;
     try {
-      await _cacheStore!.delete(
+      await _cacheStore!.evictGroupMembershipCache(
         userId: _userId!,
-        entityType: 'GROUP',
-        entityId: groupId,
+        groupId: groupId,
+        invalidateGroupList: invalidateGroupList,
+        pruneGroupList: pruneGroupList,
+        includeBills: includeBills,
       );
-      if (invalidateGroupList) {
-        await _cacheStore.delete(
-          userId: _userId,
-          entityType: 'GROUP_LIST',
-          entityId: 'my_groups',
-        );
-      } else if (pruneGroupList) {
-        await _pruneGroupFromListCache(groupId);
-      }
-      if (includeBills) {
-        await _cacheStore.deleteBillsForScope(
-          userId: _userId,
-          groupId: groupId,
-        );
-      }
     } catch (_) {}
   }
 
@@ -520,41 +468,10 @@ class RemoteGroupRepository implements GroupRepository {
     }
     if (_canUseCache && !result.group.isArchived) {
       try {
-        await _cacheStore!.put(
+        await _cacheStore!.upsertJoinedGroupCache(
           userId: _userId!,
-          entityType: 'GROUP',
-          entityId: result.group.id,
-          payload: result.group.toJson(),
-          version: result.group.version,
+          groupJson: result.group.toJson(),
           fetchedAt: res.serverTime,
-        );
-        final cachedList = await _cacheStore.get(
-          userId: _userId,
-          entityType: 'GROUP_LIST',
-          entityId: 'my_groups',
-        );
-        final existing = cachedList == null
-            ? const <GroupDetailDto>[]
-            : (((cachedList['payload'] as Map<String, dynamic>)['items']
-                        as List?) ??
-                    const [])
-                .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
-                .where((g) => g.id != result.group.id && !g.isArchived)
-                .toList();
-        final updated = [result.group, ...existing];
-        final existingVersion = (cachedList?['version'] as int?) ?? 1;
-        final existingFetched = cachedList?['fetched_at'] as DateTime?;
-        final effectiveFetched =
-            existingFetched != null && res.serverTime.isBefore(existingFetched)
-                ? existingFetched
-                : res.serverTime;
-        await _cacheStore.put(
-          userId: _userId,
-          entityType: 'GROUP_LIST',
-          entityId: 'my_groups',
-          payload: {'items': updated.map((g) => g.toJson()).toList()},
-          version: existingVersion,
-          fetchedAt: effectiveFetched,
         );
       } catch (_) {}
     }

@@ -279,6 +279,17 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (!_shouldRetainIdempotencyKey(e)) {
         _pendingInviteCodeKey = null;
       }
+      if (e.statusCode == 404) {
+        ref.invalidate(groupsListProvider);
+        ref.invalidate(groupDetailProvider(expectedGroupId));
+        ref.invalidate(groupBillsProvider(expectedGroupId));
+        ref.invalidate(billListProvider);
+        ref.invalidate(unfilteredBillListProvider);
+        ref.invalidate(debtsSummaryProvider);
+        ref.invalidate(myPersonalDebtsProvider);
+      } else if (e.statusCode == 403) {
+        ref.invalidate(groupDetailProvider(expectedGroupId));
+      }
       final msg = _formatInviteCodeError(e);
       setState(() {
         _generatingInviteCode = false;

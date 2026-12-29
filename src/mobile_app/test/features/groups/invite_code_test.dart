@@ -34,10 +34,13 @@ class _FakeInviteApiClient implements ApiClient {
   bool offline = false;
   Object? nextThrow;
   Map<String, dynamic> nextData = const {};
-  final DateTime serverTime = DateTime.utc(2026, 12, 29, 10, 0);
+  DateTime serverTime = DateTime.utc(2026, 12, 29, 10, 0);
+  Future<ApiResponse<Map<String, dynamic>>> Function(_Call call)? handler;
 
   Future<ApiResponse<Map<String, dynamic>>> _handle(_Call call) async {
     calls.add(call);
+    final custom = handler;
+    if (custom != null) return custom(call);
     final err = nextThrow;
     if (err != null) {
       nextThrow = null;
@@ -1300,6 +1303,377 @@ void main() {
       expect(find.byKey(const Key('group-invite-code-value')), findsNothing);
       expect(find.byKey(const Key('copy-invite-code-button')), findsNothing);
       expect(find.textContaining('LIVE7788'), findsNothing);
+    },
+  );
+
+  // --- Deterministic cache ordering & revocation provider refresh regressions ---
+
+  test(
+    'P1 Cache Ordering: delayed listGroups (older OR equal serverTime) after join never wipes newly joined group',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+
+      for (final staleListTime in [
+        DateTime.utc(2026, 12, 29, 10, 0), // T1 < T2
+        DateTime.utc(2026, 12, 29, 10, 5), // T1 == T2 (protected by epoch)
+      ]) {
+        await cache.clearForUser(MockGroupRepository.maiId);
+        final api = _FakeInviteApiClient();
+        final repo = RemoteGroupRepository(
+          api,
+          cacheStore: cache,
+          userId: MockGroupRepository.maiId,
+        );
+        final listCompleter = Completer<ApiResponse<Map<String, dynamic>>>();
+        api.handler = (call) async {
+          if (call.method == 'GET' && call.path == '/groups') {
+            return listCompleter.future;
+          }
+          if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+            return ApiResponse(
+              data: JoinGroupByCodeResultDto(
+                groupId: g1.id,
+                groupName: g1.name,
+                role: 'MEMBER',
+                alreadyMember: false,
+                group: g1,
+              ).toJson(),
+              requestId: 'req_join',
+              serverTime: DateTime.utc(2026, 12, 29, 10, 5),
+            );
+          }
+          throw StateError('Unexpected ${call.method} ${call.path}');
+        };
+
+        final delayedList = repo.listGroups();
+        await repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'k1');
+        listCompleter.complete(
+          ApiResponse(
+            data: const {'items': []},
+            requestId: 'req_old_list',
+            serverTime: staleListTime,
+          ),
+        );
+        await delayedList;
+
+        api.handler = null;
+        api.offline = true;
+        final cached = await repo.listGroups();
+        expect(cached.isFromStaleCache, isTrue);
+        expect(cached.data.map((g) => g.id).toList(), [g1.id]);
+      }
+    },
+  );
+
+  test(
+    'P1 Cache Ordering: delayed listGroups or getGroup(200) started before 403/404 revocation never restores revoked group (warm & cold cache), while post-revocation listGroups succeeds',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      const g2 = GroupDetailDto(
+        id: '01930000-0000-7000-8100-000000000088',
+        name: 'Nhóm Du Lịch',
+        ownerId: BillFixtures.chi,
+        version: 1,
+        createdAt: '2026-12-01T08:00:00Z',
+        members: [
+          GroupMemberDto(
+            userId: BillFixtures.chi,
+            displayName: 'Chi',
+            email: 'chi@example.com',
+            role: 'OWNER',
+            joinedAt: '2026-12-01T08:00:00Z',
+          ),
+        ],
+      );
+
+      for (final warmCache in [false, true]) {
+        for (final status in [403, 404]) {
+          await cache.clearForUser(BillFixtures.an);
+          final api = _FakeInviteApiClient();
+          final repo = RemoteGroupRepository(
+            api,
+            cacheStore: cache,
+            userId: BillFixtures.an,
+          );
+          if (warmCache) {
+            api.serverTime = DateTime.utc(2026, 12, 29, 9, 55);
+            api.nextData = {
+              'items': [g1.toJson(), g2.toJson()],
+            };
+            expect((await repo.listGroups()).data.length, 2);
+          }
+
+          final staleList = Completer<ApiResponse<Map<String, dynamic>>>();
+          final staleDetail = Completer<ApiResponse<Map<String, dynamic>>>();
+          var detailCallCount = 0;
+          api.handler = (call) async {
+            if (call.method == 'GET' && call.path == '/groups') {
+              return staleList.future;
+            }
+            if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+              detailCallCount++;
+              if (detailCallCount == 1) return staleDetail.future;
+              throw ApiError(
+                statusCode: status,
+                code: status == 403 ? 'FORBIDDEN' : 'NOT_FOUND',
+                message: 'revoked',
+              );
+            }
+            throw StateError('Unexpected ${call.method} ${call.path}');
+          };
+
+          final inflightList = repo.listGroups();
+          final inflightDetail = repo.getGroup(g1.id);
+          await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+
+          // Complete both stale responses AFTER revocation with newer serverTime
+          staleList.complete(
+            ApiResponse(
+              data: {
+                'items': [g1.toJson(), g2.toJson()],
+              },
+              requestId: 'stale_list',
+              serverTime: DateTime.utc(2026, 12, 29, 10, 10),
+            ),
+          );
+          staleDetail.complete(
+            ApiResponse(
+              data: g1.toJson(),
+              requestId: 'stale_detail',
+              serverTime: DateTime.utc(2026, 12, 29, 10, 10),
+            ),
+          );
+          await inflightList;
+          await inflightDetail;
+
+          api.handler = null;
+          api.offline = true;
+          await expectLater(repo.getGroup(g1.id), throwsA(isA<ApiError>()));
+          if (warmCache) {
+            expect(
+              (await repo.listGroups()).data.map((g) => g.id).toList(),
+              [g2.id],
+            );
+          } else {
+            await expectLater(repo.listGroups(), throwsA(isA<ApiError>()));
+          }
+
+          // A fresh listGroups started AFTER revocation writes cleanly
+          api.offline = false;
+          api.serverTime = DateTime.utc(2026, 12, 29, 10, 15);
+          api.nextData = {
+            'items': [g2.toJson()],
+          };
+          expect((await repo.listGroups()).data.map((g) => g.id).toList(), [g2.id]);
+        }
+      }
+    },
+  );
+
+  test(
+    'P1 Cache Ordering: out-of-order listGroups and delayed join never overwrite newer cache or promote timestamps',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+      );
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      final t1 = DateTime.utc(2026, 12, 29, 10, 0);
+      final t2 = DateTime.utc(2026, 12, 29, 10, 10);
+
+      // 1) Overlapping listGroups: T2 completes first ([]), T1 completes second ([G1]) -> stays [] with fetched_at == T2
+      final listT1 = Completer<ApiResponse<Map<String, dynamic>>>();
+      final listT2 = Completer<ApiResponse<Map<String, dynamic>>>();
+      var listCalls = 0;
+      api.handler = (call) async {
+        if (call.method == 'GET' && call.path == '/groups') {
+          listCalls++;
+          return listCalls == 1 ? listT1.future : listT2.future;
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+      final f1 = repo.listGroups();
+      final f2 = repo.listGroups();
+      listT2.complete(
+        ApiResponse(data: const {'items': []}, requestId: 't2', serverTime: t2),
+      );
+      await f2;
+      listT1.complete(
+        ApiResponse(
+          data: {
+            'items': [g1.toJson()],
+          },
+          requestId: 't1',
+          serverTime: t1,
+        ),
+      );
+      await f1;
+
+      final rowAfterLists = await cache.get(
+        userId: MockGroupRepository.maiId,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+      );
+      expect(rowAfterLists?['fetched_at'], t2);
+      expect((rowAfterLists?['payload'] as Map)['items'], isEmpty);
+
+      // 2) Delayed join with T1 < T2 does not resurrect G1 into newer GROUP_LIST(T2, [])
+      api.handler = (call) async {
+        if (call.method == 'POST' && call.path == '/groups/join-by-code') {
+          return ApiResponse(
+            data: JoinGroupByCodeResultDto(
+              groupId: g1.id,
+              groupName: g1.name,
+              role: 'MEMBER',
+              alreadyMember: false,
+              group: g1,
+            ).toJson(),
+            requestId: 'old_join',
+            serverTime: t1,
+          );
+        }
+        throw StateError('Unexpected ${call.method} ${call.path}');
+      };
+      await repo.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'old-join');
+      api.handler = null;
+      api.offline = true;
+      expect((await repo.listGroups()).data, isEmpty);
+    },
+  );
+
+  test(
+    'P1 Revocation Provider Refresh & Defense-in-depth: groupDetailProvider 403/404 invalidates groupsListProvider/billGroupsProvider/groupBillsProvider and stale repo rejects writes/reads',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      final g1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      var revoked = false;
+      var revokeStatus = 403;
+      String? activeUser = BillFixtures.an;
+      final repo = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: BillFixtures.an,
+        activeUserId: () => activeUser,
+      );
+      api.handler = (call) async {
+        if (call.method == 'GET' && call.path == '/groups') {
+          return ApiResponse(
+            data: {
+              'items': revoked ? [] : [g1.toJson()],
+            },
+            requestId: 'req_list',
+            serverTime: DateTime.utc(2026, 12, 29, 10, revoked ? 5 : 0),
+          );
+        }
+        if (call.method == 'GET' && call.path == '/groups/${g1.id}') {
+          if (revoked) {
+            throw ApiError(
+              statusCode: revokeStatus,
+              code: revokeStatus == 403 ? 'FORBIDDEN' : 'NOT_FOUND',
+              message: 'revoked',
+            );
+          }
+          return ApiResponse(
+            data: g1.toJson(),
+            requestId: 'req_detail',
+            serverTime: DateTime.utc(2026, 12, 29, 10, 0),
+          );
+        }
+        return ApiResponse(
+          data: g1.toJson(),
+          requestId: 'req_other',
+          serverTime: DateTime.utc(2026, 12, 29, 10, 0),
+        );
+      };
+
+      final container = ProviderContainer(
+        overrides: [
+          groupRepositoryProvider.overrideWithValue(repo),
+          billRepositoryProvider
+              .overrideWithValue(MockBillRepository(ownerId: BillFixtures.an)),
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final subGroups = container.listen(groupsListProvider, (_, __) {});
+      addTearDown(subGroups.close);
+      expect((await container.read(groupsListProvider.future)).data.length, 1);
+      expect(container.read(billGroupsProvider).length, 1);
+
+      revoked = true;
+      revokeStatus = 403;
+      await expectLater(
+        container.read(groupDetailProvider(g1.id).future),
+        throwsA(isA<ApiError>()),
+      );
+      expect((await container.read(groupsListProvider.future)).data, isEmpty);
+      expect(container.read(billGroupsProvider), isEmpty);
+
+      // Re-seed and verify 404 also refreshes groupsListProvider
+      revoked = false;
+      container.invalidate(groupsListProvider);
+      expect((await container.read(groupsListProvider.future)).data.length, 1);
+      revoked = true;
+      revokeStatus = 404;
+      await expectLater(
+        container.read(groupDetailProvider(g1.id).future),
+        throwsA(isA<ApiError>()),
+      );
+      expect((await container.read(groupsListProvider.future)).data, isEmpty);
+
+      // Defense-in-depth: stale repo refuses mutations & post-await read cache writes after session switch
+      activeUser = BillFixtures.chi;
+      final callsBefore = api.calls.length;
+      await expectLater(
+        repo.createGroup(name: 'Blocked', idempotencyKey: 'k1'),
+        throwsA(isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
+      );
+      await expectLater(
+        repo.updateGroup(g1.id, expectedVersion: 1, name: 'X', idempotencyKey: 'k2'),
+        throwsA(isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
+      );
+      await expectLater(
+        repo.inviteMember(g1.id, email: 'a@b.com', idempotencyKey: 'k3'),
+        throwsA(isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
+      );
+      await expectLater(
+        repo.respondInvitation('inv-1', action: 'ACCEPT', idempotencyKey: 'k4'),
+        throwsA(isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
+      );
+      expect(api.calls.length, callsBefore);
     },
   );
 }
