@@ -3445,6 +3445,43 @@ Xin cảm ơn quý khách
       expect(api.calls, isEmpty);
     });
 
+    test('Manual and OCR scope changes reset payer only on a real change', () {
+      final e = BillEditorController(
+          SpyRepo(), authSession, [an, binh, chi], [g1, g2]);
+      addTearDown(e.dispose);
+      e.setScope('GROUP', group: g1.id);
+      e.payerId = BillFixtures.binh;
+      e.setScope('GROUP', group: g1.id);
+      expect(e.payerId, BillFixtures.binh);
+      e.setScope('GROUP', group: g2.id);
+      expect(e.payerId, isNull);
+      e.payerId = BillFixtures.chi;
+      e.discountVnd = 5000;
+      e.extraFeeVnd = 2000;
+      expect(e.applyOcrPayload(OcrApplyPayload(items: [itemInput('A')])), isTrue);
+      expect(e.payerId, BillFixtures.chi);
+      final payload = OcrApplyPayload(
+          items: [itemInput('B')], preferredScope: 'PERSONAL');
+      expect(e.applyOcrPayload(payload), isFalse);
+      expect(e.payerId, BillFixtures.chi);
+      expect(e.applyOcrPayload(payload, allowExistingScopeChange: true), isTrue);
+      expect(e.payerId, isNull);
+      expect(e.total, 97000);
+    });
+
+    test('An OCR discount cannot hide an overflowing subtotal', () {
+      final e = BillEditorController(
+          SpyRepo(), authSession, [an, binh, chi], [g1, g2]);
+      addTearDown(e.dispose);
+      e.putItem(itemInput('Existing'));
+      e.discountVnd = 50000;
+      final incoming = [itemInput('Overflow', price: 9223372036854775807)];
+      expect(e.appendOcrItems(incoming), isFalse);
+      expect(e.applyOcrPayload(OcrApplyPayload(items: incoming)), isFalse);
+      expect(e.items.single.name, 'Existing');
+      expect(e.discountVnd, 50000);
+    });
+
     test(
         'OCR scope change publishes one complete state and rejects overflow unchanged',
         () {
