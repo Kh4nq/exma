@@ -86,6 +86,10 @@ abstract class TokenStore {
   /// Monotonically increases whenever the active session changes (login/logout/expire).
   int get sessionEpoch;
 
+  /// Synchronously advances [sessionEpoch] without deleting stored tokens yet,
+  /// so in-flight refreshes are invalidated the instant logout begins.
+  void invalidateSessionEpoch();
+
   Future<String?> readAccessToken();
   Future<void> writeAccessToken(String token);
   Future<String?> readRefreshToken();
@@ -127,6 +131,11 @@ class InMemoryTokenStore implements TokenStore {
 
   @override
   int get sessionEpoch => _sessionEpoch;
+
+  @override
+  void invalidateSessionEpoch() {
+    _sessionEpoch++;
+  }
 
   @override
   Future<String?> readAccessToken() async => _token;

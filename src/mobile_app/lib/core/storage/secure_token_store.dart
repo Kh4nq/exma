@@ -16,6 +16,7 @@ class SecureTokenStore implements TokenStore {
   final Uuid _uuid;
   int _sessionEpoch = 0;
   String? _cachedDeviceId;
+  Future<void> _opQueue = Future<void>.value();
 
   SecureTokenStore({
     FlutterSecureStorage storage = const FlutterSecureStorage(
@@ -25,51 +26,57 @@ class SecureTokenStore implements TokenStore {
   })  : _storage = storage,
         _uuid = uuid;
 
+  /// Serializes mutating secure storage operations so writes/deletes never interleave.
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final next = _opQueue.then((_) => action());
+    _opQueue = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
   @override
   int get sessionEpoch => _sessionEpoch;
+
+  @override
+  void invalidateSessionEpoch() {
+    _sessionEpoch++;
+  }
 
   @override
   Future<String?> readAccessToken() => _storage.read(key: _accessTokenKey);
 
   @override
   Future<void> writeAccessToken(String token) =>
-      _storage.write(key: _accessTokenKey, value: token);
+      _serialized(() => _storage.write(key: _accessTokenKey, value: token));
 
   @override
   Future<String?> readRefreshToken() => _storage.read(key: _refreshTokenKey);
 
   @override
   Future<void> writeRefreshToken(String token) =>
-      _storage.write(key: _refreshTokenKey, value: token);
+      _serialized(() => _storage.write(key: _refreshTokenKey, value: token));
 
   @override
   Future<bool> writeTokenPair({
     required String accessToken,
     required String refreshToken,
     int? expectedEpoch,
-  }) async {
+  }) {
     final int targetEpoch;
     if (expectedEpoch != null) {
-      if (_sessionEpoch != expectedEpoch) return false;
+      if (_sessionEpoch != expectedEpoch) return Future.value(false);
       targetEpoch = expectedEpoch;
     } else {
       _sessionEpoch++;
       targetEpoch = _sessionEpoch;
     }
 
-    await _storage.write(key: _accessTokenKey, value: accessToken);
-    if (_sessionEpoch != targetEpoch) {
-      await _storage.delete(key: _accessTokenKey);
-      await _storage.delete(key: _refreshTokenKey);
-      return false;
-    }
-    await _storage.write(key: _refreshTokenKey, value: refreshToken);
-    if (_sessionEpoch != targetEpoch) {
-      await _storage.delete(key: _accessTokenKey);
-      await _storage.delete(key: _refreshTokenKey);
-      return false;
-    }
-    return true;
+    return _serialized(() async {
+      if (_sessionEpoch != targetEpoch) return false;
+      await _storage.write(key: _accessTokenKey, value: accessToken);
+      if (_sessionEpoch != targetEpoch) return false;
+      await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      return _sessionEpoch == targetEpoch;
+    });
   }
 
   @override
@@ -102,12 +109,14 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<void> clearAccessToken() async {
+  Future<void> clearAccessToken() {
     // Advance epoch synchronously so any in-flight refresh cannot restore tokens.
     _sessionEpoch++;
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _refreshTokenKey);
-    await _storage.delete(key: _cachedUserKey);
+    return _serialized(() async {
+      await _storage.delete(key: _accessTokenKey);
+      await _storage.delete(key: _refreshTokenKey);
+      await _storage.delete(key: _cachedUserKey);
+    });
   }
 
   @override
@@ -122,11 +131,14 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<void> writeCachedUser(CachedSessionUser user) => _storage.write(
-        key: _cachedUserKey,
-        value: jsonEncode(user.toJson()),
+  Future<void> writeCachedUser(CachedSessionUser user) => _serialized(
+        () => _storage.write(
+          key: _cachedUserKey,
+          value: jsonEncode(user.toJson()),
+        ),
       );
 
   @override
-  Future<void> clearCachedUser() => _storage.delete(key: _cachedUserKey);
+  Future<void> clearCachedUser() =>
+      _serialized(() => _storage.delete(key: _cachedUserKey));
 }

@@ -815,4 +815,112 @@ void main() {
       'ch_resent',
     );
   });
+
+  test(
+      'logout invalidates in-flight refresh immediately even while POST /auth/logout is pending',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    final refreshStarted = Completer<void>();
+    final refreshGate = Completer<void>();
+    final logoutStarted = Completer<void>();
+    final logoutGate = Completer<void>();
+    var unauthorizedCalls = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/refresh') {
+        if (!refreshStarted.isCompleted) refreshStarted.complete();
+        await refreshGate.future;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_zombie',
+            refreshToken: 'refresh_zombie',
+          ),
+        );
+      }
+      if (options.path == '/auth/logout') {
+        if (!logoutStarted.isCompleted) logoutStarted.complete();
+        await logoutGate.future;
+        return _okEnvelope({'logged_out': true, 'user_id': 'u_an'});
+      }
+      return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_old',
+          refreshToken: 'refresh_old',
+        );
+
+    final client = DioApiClient(
+      dio: buildDio(adapter),
+      tokenStore: tokenStore,
+      onUnauthorized: () async => unauthorizedCalls++,
+    );
+
+    final pendingReq = client.get('/debts');
+    await refreshStarted.future;
+
+    // Start logout and wait until /auth/logout is pending (clearAccessToken not yet called).
+    final pendingLogout = container.read(authControllerProvider.notifier).logout();
+    await logoutStarted.future;
+
+    // Refresh finishes while /auth/logout is still in flight -> must be rejected by epoch bump.
+    refreshGate.complete();
+    await expectLater(
+      pendingReq,
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+    expect(await tokenStore.readAccessToken(), isNot('access_zombie'));
+    expect(await tokenStore.readRefreshToken(), isNot('refresh_zombie'));
+
+    logoutGate.complete();
+    await pendingLogout;
+
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(await tokenStore.readRefreshToken(), isNull);
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+    expect(container.read(sessionProvider).sessionExpired, isFalse);
+    expect(unauthorizedCalls, 0);
+  });
+
+  test(
+      'restoreSession does not authenticate if logout happens while GET /users/me is in flight',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    final meStarted = Completer<void>();
+    final meGate = Completer<void>();
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/users/me') {
+        if (!meStarted.isCompleted) meStarted.complete();
+        await meGate.future;
+        return _okEnvelope(_userJson());
+      }
+      if (options.path == '/auth/logout') {
+        return _okEnvelope({'logged_out': true, 'user_id': 'u_an'});
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_boot',
+      refreshToken: 'refresh_boot',
+    );
+
+    final auth = container.read(authControllerProvider.notifier);
+    final pendingRestore = auth.restoreSession();
+    await meStarted.future;
+
+    await auth.logout();
+    meGate.complete();
+
+    expect(await pendingRestore, isFalse);
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(await tokenStore.readRefreshToken(), isNull);
+  });
 }

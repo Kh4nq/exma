@@ -322,13 +322,19 @@ class AuthController extends StateNotifier<AuthState> {
     }
     if (token == null || token.isEmpty) return false;
 
+    final epochAtStart = tokenStore.sessionEpoch;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final user = await _repo.getCurrentUser();
+      if (tokenStore.sessionEpoch != epochAtStart) {
+        return false;
+      }
       // Re-read the latest token pair in case DioApiClient auto-refreshed during getCurrentUser().
       final latestAccess = await tokenStore.readAccessToken();
       final latestRefresh = await tokenStore.readRefreshToken();
-      if (latestAccess == null || latestAccess.isEmpty) {
+      if (tokenStore.sessionEpoch != epochAtStart ||
+          latestAccess == null ||
+          latestAccess.isEmpty) {
         return false;
       }
       await _session.setAuthenticated(
@@ -448,6 +454,8 @@ class AuthController extends StateNotifier<AuthState> {
   /// without touching `guest_*` local data (HD02 §3 & HD04 §1.2).
   Future<void> logout() async {
     final prevUserId = _ref.read(sessionProvider).userId;
+    // Invalidate any in-flight refresh immediately while keeping tokens readable for /auth/logout.
+    _ref.read(tokenStoreProvider).invalidateSessionEpoch();
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       try {

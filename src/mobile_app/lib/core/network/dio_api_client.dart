@@ -325,23 +325,8 @@ class DioApiClient implements ApiClient {
             allowRefreshRetry: false,
           );
         }
-        if (refresh.status == _RefreshStatus.sessionChanged) {
-          throw _toApiError(e);
-        }
-        if (refresh.status == _RefreshStatus.networkError) {
-          throw const ApiError(
-            code: 'NETWORK_ERROR',
-            message:
-                'Không thể kết nối tới máy chủ để làm mới phiên đăng nhập. Vui lòng kiểm tra mạng và thử lại.',
-          );
-        }
-        if (refresh.status == _RefreshStatus.serverError) {
-          throw refresh.error ??
-              const ApiError(
-                statusCode: 503,
-                code: 'HTTP_ERROR',
-                message: 'Máy chủ tạm thời không phản hồi. Vui lòng thử lại.',
-              );
+        if (refresh.status != _RefreshStatus.unauthorized) {
+          _throwForFailedRefresh(refresh, e);
         }
       }
       await _handleDioException(
@@ -455,23 +440,8 @@ class DioApiClient implements ApiClient {
             allowRefreshRetry: false,
           );
         }
-        if (refresh.status == _RefreshStatus.sessionChanged) {
-          throw _toApiError(e);
-        }
-        if (refresh.status == _RefreshStatus.networkError) {
-          throw const ApiError(
-            code: 'NETWORK_ERROR',
-            message:
-                'Không thể kết nối tới máy chủ để làm mới phiên đăng nhập. Vui lòng kiểm tra mạng và thử lại.',
-          );
-        }
-        if (refresh.status == _RefreshStatus.serverError) {
-          throw refresh.error ??
-              const ApiError(
-                statusCode: 503,
-                code: 'HTTP_ERROR',
-                message: 'Máy chủ tạm thời không phản hồi. Vui lòng thử lại.',
-              );
+        if (refresh.status != _RefreshStatus.unauthorized) {
+          _throwForFailedRefresh(refresh, e);
         }
       }
       await _handleDioException(
@@ -507,10 +477,32 @@ class DioApiClient implements ApiClient {
 
   bool _isTokenExpired401(DioException e) {
     if (e.response?.statusCode != 401) return false;
-    final data = _decodeErrorBody(e.response?.data);
+    final data = _decodeJsonMap(e.response?.data);
     if (data == null || data['error'] is! Map<String, dynamic>) return false;
     final err = data['error'] as Map<String, dynamic>;
     return err['code'] == 'TOKEN_EXPIRED';
+  }
+
+  Never _throwForFailedRefresh(
+    _RefreshResult refresh,
+    DioException originalError,
+  ) {
+    if (refresh.status == _RefreshStatus.sessionChanged) {
+      throw _toApiError(originalError);
+    }
+    if (refresh.status == _RefreshStatus.networkError) {
+      throw const ApiError(
+        code: 'NETWORK_ERROR',
+        message:
+            'Không thể kết nối tới máy chủ để làm mới phiên đăng nhập. Vui lòng kiểm tra mạng và thử lại.',
+      );
+    }
+    throw refresh.error ??
+        const ApiError(
+          statusCode: 503,
+          code: 'HTTP_ERROR',
+          message: 'Máy chủ tạm thời không phản hồi. Vui lòng thử lại.',
+        );
   }
 
   bool _isTimeoutOrNetworkError(DioException e) =>
@@ -585,9 +577,8 @@ class DioApiClient implements ApiClient {
         return const _RefreshResult(_RefreshStatus.sessionChanged);
       }
 
-      final payload = response.data;
-      if (payload is! Map<String, dynamic> ||
-          payload['data'] is! Map<String, dynamic>) {
+      final payload = _decodeJsonMap(response.data);
+      if (payload == null || payload['data'] is! Map<String, dynamic>) {
         return const _RefreshResult(_RefreshStatus.unauthorized);
       }
       final data = payload['data'] as Map<String, dynamic>;
@@ -636,7 +627,7 @@ class DioApiClient implements ApiClient {
   ApiError _toApiError(DioException e) {
     final isTimeoutOrNetwork = _isTimeoutOrNetworkError(e);
     final statusCode = e.response?.statusCode;
-    final data = _decodeErrorBody(e.response?.data);
+    final data = _decodeJsonMap(e.response?.data);
     if (data != null && data['error'] is Map<String, dynamic>) {
       final err = data['error'] as Map<String, dynamic>;
       return ApiError(
@@ -690,8 +681,8 @@ class DioApiClient implements ApiClient {
     throw _toApiError(e);
   }
 
-  /// Decodes JSON error bodies even when [ResponseType.bytes] is used.
-  Map<String, dynamic>? _decodeErrorBody(Object? raw) {
+  /// Decodes JSON map bodies even when [ResponseType.bytes] or raw JSON strings are used.
+  Map<String, dynamic>? _decodeJsonMap(Object? raw) {
     if (raw is Map<String, dynamic>) return raw;
     if (raw is List<int>) {
       try {
