@@ -1,0 +1,818 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:exma_mobile/core/network/api_error.dart';
+import 'package:exma_mobile/core/network/dio_api_client.dart';
+import 'package:exma_mobile/core/network/network_providers.dart';
+import 'package:exma_mobile/core/session/session_state.dart';
+import 'package:exma_mobile/features/auth/application/auth_controller.dart';
+import 'package:exma_mobile/features/auth/presentation/login_screen.dart';
+import 'package:exma_mobile/features/auth/presentation/verify_otp_screen.dart';
+import 'package:exma_mobile/features/bills/application/bill_providers.dart';
+
+typedef _RecordedRequest = ({
+  RequestOptions options,
+  Uint8List bodyBytes,
+});
+
+typedef _AdapterHandler = Future<ResponseBody> Function(
+  RequestOptions options,
+  Uint8List bodyBytes,
+);
+
+class _RecordingAdapter implements HttpClientAdapter {
+  final _AdapterHandler handler;
+  final List<_RecordedRequest> requests = [];
+
+  _RecordingAdapter(this.handler);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    if (requestStream != null) {
+      await for (final chunk in requestStream) {
+        builder.add(chunk);
+      }
+    }
+    final bytes = builder.takeBytes();
+    requests.add((options: options, bodyBytes: bytes));
+    return handler(options, bytes);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonResponse(
+  Map<String, dynamic> body, {
+  int statusCode = 200,
+}) {
+  return ResponseBody.fromString(
+    jsonEncode(body),
+    statusCode,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+}
+
+ResponseBody _okEnvelope(
+  Map<String, dynamic> data, {
+  int statusCode = 200,
+}) =>
+    _jsonResponse(
+      {
+        'data': data,
+        'meta': {
+          'request_id': 'req_dp15a',
+          'server_time': '2026-12-29T12:00:00Z',
+        },
+      },
+      statusCode: statusCode,
+    );
+
+ResponseBody _errEnvelope(
+  int statusCode,
+  String code,
+  String message,
+) =>
+    _jsonResponse(
+      {
+        'error': {
+          'code': code,
+          'message': message,
+        },
+      },
+      statusCode: statusCode,
+    );
+
+Map<String, dynamic> _decodeJsonBody(
+  RequestOptions options,
+  Uint8List bodyBytes,
+) {
+  if (bodyBytes.isNotEmpty) {
+    return jsonDecode(utf8.decode(bodyBytes)) as Map<String, dynamic>;
+  }
+  final data = options.data;
+  if (data is Map<String, dynamic>) return data;
+  if (data is String && data.isNotEmpty) {
+    return jsonDecode(data) as Map<String, dynamic>;
+  }
+  return const {};
+}
+
+Map<String, dynamic> _userJson({
+  String id = 'u_an',
+  String email = 'an@example.com',
+  String displayName = 'An',
+}) =>
+    {
+      'id': id,
+      'email': email,
+      'display_name': displayName,
+    };
+
+Map<String, dynamic> _tokenPayload({
+  required String accessToken,
+  required String refreshToken,
+  String id = 'u_an',
+  String email = 'an@example.com',
+  String displayName = 'An',
+  bool includeOtpFalse = false,
+}) =>
+    {
+      if (includeOtpFalse) 'otp_required': false,
+      'access_token': accessToken,
+      'refresh_token': refreshToken,
+      'token_type': 'Bearer',
+      'expires_at': '2027-01-28T12:00:00Z',
+      'user': _userJson(id: id, email: email, displayName: displayName),
+    };
+
+void main() {
+  Dio buildDio(_RecordingAdapter adapter) =>
+      Dio(BaseOptions(baseUrl: 'http://10.0.2.2:8000/api/v1'))
+        ..httpClientAdapter = adapter;
+
+  ProviderContainer buildContainer({
+    required InMemoryTokenStore tokenStore,
+    required _RecordingAdapter adapter,
+  }) {
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        tokenStoreProvider.overrideWithValue(tokenStore),
+        dioProvider.overrideWithValue(buildDio(adapter)),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  test(
+      'new device requires OTP, logout revokes refresh token & keeps device_id, trusted login skips OTP',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    var loginAttempt = 0;
+    String? verifiedDeviceId;
+    String? logoutRefreshToken;
+    String? trustedLoginDeviceId;
+
+    final adapter = _RecordingAdapter((options, bytes) async {
+      final body = _decodeJsonBody(options, bytes);
+      if (options.path == '/auth/login') {
+        loginAttempt++;
+        if (loginAttempt == 1) {
+          expect(body['device_id'], isA<String>());
+          expect((body['device_id'] as String).isNotEmpty, isTrue);
+          return _okEnvelope({
+            'otp_required': true,
+            'challenge': {
+              'challenge_id': 'ch_new_dev',
+              'purpose': 'LOGIN',
+              'masked_email': 'an***@example.com',
+              'expires_in_seconds': 300,
+              'resend_after_seconds': 60,
+            },
+          });
+        }
+        trustedLoginDeviceId = body['device_id'] as String?;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_trusted_2',
+            refreshToken: 'refresh_trusted_2',
+            includeOtpFalse: true,
+          ),
+        );
+      }
+      if (options.path == '/auth/verify-otp') {
+        verifiedDeviceId = body['device_id'] as String?;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_1',
+            refreshToken: 'refresh_1',
+          ),
+        );
+      }
+      if (options.path == '/auth/logout') {
+        logoutRefreshToken = body['refresh_token'] as String?;
+        return _okEnvelope({'logged_out': true, 'user_id': 'u_an'});
+      }
+      throw StateError('Unexpected path: ${options.method} ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    final auth = container.read(authControllerProvider.notifier);
+
+    // 1. First login on new device requires OTP.
+    expect(
+      await auth.login(email: 'an@example.com', password: 'Password123!'),
+      isTrue,
+    );
+    expect(container.read(sessionProvider).isAuthenticated, isFalse);
+    expect(
+      container.read(authControllerProvider).pendingChallenge?.challengeId,
+      'ch_new_dev',
+    );
+    final originalDeviceId = await tokenStore.readOrCreateDeviceId();
+
+    // 2. Verify OTP attaches same device_id and stores both access & refresh tokens.
+    expect(await auth.verifyOtp('123456'), isTrue);
+    expect(verifiedDeviceId, originalDeviceId);
+    expect(await tokenStore.readAccessToken(), 'access_1');
+    expect(await tokenStore.readRefreshToken(), 'refresh_1');
+    expect(container.read(sessionProvider).isAuthenticated, isTrue);
+
+    // 3. Logout sends refresh_token to revoke device session but preserves device_id.
+    await auth.logout();
+    expect(logoutRefreshToken, 'refresh_1');
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(await tokenStore.readRefreshToken(), isNull);
+    expect(await tokenStore.readOrCreateDeviceId(), originalDeviceId);
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+
+    // 4. Subsequent login on trusted device skips OTP completely.
+    expect(
+      await auth.login(email: 'an@example.com', password: 'Password123!'),
+      isTrue,
+    );
+    expect(trustedLoginDeviceId, originalDeviceId);
+    expect(container.read(authControllerProvider).pendingChallenge, isNull);
+    expect(container.read(sessionProvider).isAuthenticated, isTrue);
+    expect(await tokenStore.readAccessToken(), 'access_trusted_2');
+    expect(await tokenStore.readRefreshToken(), 'refresh_trusted_2');
+  });
+
+  testWidgets(
+      'LoginScreen navigates straight to /home when trusted device returns otp_required=false',
+      (t) async {
+    final tokenStore = InMemoryTokenStore(initialDeviceId: 'dev-trusted-ui');
+    final adapter = _RecordingAdapter((options, bytes) async {
+      if (options.path == '/auth/login') {
+        final body = _decodeJsonBody(options, bytes);
+        expect(body['device_id'], 'dev-trusted-ui');
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_ui',
+            refreshToken: 'refresh_ui',
+            includeOtpFalse: true,
+          ),
+        );
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final router = GoRouter(
+      initialLocation: '/login',
+      routes: [
+        GoRoute(
+          path: '/login',
+          builder: (_, __) => const LoginScreen(),
+        ),
+        GoRoute(
+          path: '/verify-otp',
+          builder: (_, __) => const Scaffold(body: Text('OTP_SCREEN')),
+        ),
+        GoRoute(
+          path: '/home',
+          builder: (_, __) => const Scaffold(body: Text('HOME_SCREEN')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          dioProvider.overrideWithValue(buildDio(adapter)),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    await t.enterText(find.byKey(const Key('login-email')), 'an@example.com');
+    await t.enterText(
+        find.byKey(const Key('login-password')), 'Password123!');
+    await t.tap(find.byKey(const Key('login-submit')));
+    await t.pumpAndSettle();
+
+    expect(find.text('HOME_SCREEN'), findsOneWidget);
+    expect(find.text('OTP_SCREEN'), findsNothing);
+    expect(await tokenStore.readAccessToken(), 'access_ui');
+    expect(await tokenStore.readRefreshToken(), 'refresh_ui');
+  });
+
+  test(
+      '401 TOKEN_EXPIRED refreshes once preserving Idempotency-Key and restoreSession keeps rotated tokens',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_expired_1',
+      refreshToken: 'refresh_1',
+    );
+    var refreshCalls = 0;
+
+    final adapter = _RecordingAdapter((options, bytes) async {
+      final authHeader = options.headers['Authorization'];
+      if (options.path == '/auth/refresh') {
+        expect(authHeader, isNull);
+        refreshCalls++;
+        final body = _decodeJsonBody(options, bytes);
+        if (refreshCalls == 1) {
+          expect(body['refresh_token'], 'refresh_1');
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_2',
+              refreshToken: 'refresh_2',
+            ),
+          );
+        }
+        expect(body['refresh_token'], 'refresh_2');
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_3',
+            refreshToken: 'refresh_3',
+          ),
+        );
+      }
+      if (options.path == '/bills') {
+        if (authHeader == 'Bearer access_expired_1') {
+          return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+        }
+        expect(authHeader, 'Bearer access_2');
+        expect(options.headers['Idempotency-Key'], 'idem-bill-1');
+        return _okEnvelope({'id': 'bill_ok'});
+      }
+      if (options.path == '/users/me') {
+        if (authHeader == 'Bearer access_2') {
+          return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+        }
+        expect(authHeader, 'Bearer access_3');
+        return _okEnvelope(_userJson());
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    final apiClient = container.read(apiClientProvider);
+
+    final billRes = await apiClient.post(
+      '/bills',
+      body: {'title': 'Lẩu'},
+      idempotencyKey: 'idem-bill-1',
+    );
+    expect(billRes.data['id'], 'bill_ok');
+    expect(refreshCalls, 1);
+    expect(await tokenStore.readAccessToken(), 'access_2');
+    expect(await tokenStore.readRefreshToken(), 'refresh_2');
+
+    // restoreSession() must keep newly rotated tokens rather than overwriting with stale access_2.
+    final restored =
+        await container.read(authControllerProvider.notifier).restoreSession();
+    expect(restored, isTrue);
+    expect(refreshCalls, 2);
+    expect(await tokenStore.readAccessToken(), 'access_3');
+    expect(await tokenStore.readRefreshToken(), 'refresh_3');
+    expect(container.read(sessionProvider).isAuthenticated, isTrue);
+  });
+
+  test(
+      'three concurrent 401 TOKEN_EXPIRED requests share one refresh and retry at most once',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_old',
+      refreshToken: 'refresh_old',
+    );
+    final refreshGate = Completer<void>();
+    var refreshCalls = 0;
+
+    final adapter = _RecordingAdapter((options, bytes) async {
+      final authHeader = options.headers['Authorization'];
+      if (options.path == '/auth/refresh') {
+        refreshCalls++;
+        await refreshGate.future;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_new',
+            refreshToken: 'refresh_new',
+          ),
+        );
+      }
+      if (authHeader == 'Bearer access_old') {
+        return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+      }
+      expect(authHeader, 'Bearer access_new');
+      return _okEnvelope({'path': options.path});
+    });
+
+    final client = DioApiClient(dio: buildDio(adapter), tokenStore: tokenStore);
+    final f1 = client.get('/debts');
+    final f2 = client.post(
+      '/bills',
+      body: {'title': 'B1'},
+      idempotencyKey: 'idem-p1',
+    );
+    final f3 = client.put(
+      '/bills/1',
+      body: {'title': 'B1-upd'},
+      idempotencyKey: 'idem-p2',
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(refreshCalls, 1);
+    refreshGate.complete();
+
+    final results = await Future.wait([f1, f2, f3]);
+    expect(results.map((r) => r.data['path']).toList(), [
+      '/debts',
+      '/bills',
+      '/bills/1',
+    ]);
+    expect(refreshCalls, 1);
+    expect(await tokenStore.readAccessToken(), 'access_new');
+    expect(await tokenStore.readRefreshToken(), 'refresh_new');
+
+    final billPostRetries = adapter.requests
+        .where((r) =>
+            r.options.path == '/bills' &&
+            r.options.headers['Authorization'] == 'Bearer access_new')
+        .toList();
+    expect(billPostRetries.single.options.headers['Idempotency-Key'], 'idem-p1');
+
+    final billPutRetries = adapter.requests
+        .where((r) =>
+            r.options.path == '/bills/1' &&
+            r.options.headers['Authorization'] == 'Bearer access_new')
+        .toList();
+    expect(billPutRetries.single.options.headers['Idempotency-Key'], 'idem-p2');
+
+    // If retry STILL returns 401 TOKEN_EXPIRED, stop after 1 retry (no loop).
+    var loopRefreshCalls = 0;
+    var unauthorizedCalls = 0;
+    final loopAdapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/refresh') {
+        loopRefreshCalls++;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_still_bad',
+            refreshToken: 'refresh_still_bad',
+          ),
+        );
+      }
+      return _errEnvelope(401, 'TOKEN_EXPIRED', 'Still expired');
+    });
+    final loopClient = DioApiClient(
+      dio: buildDio(loopAdapter),
+      tokenStore: tokenStore,
+      onUnauthorized: () async => unauthorizedCalls++,
+    );
+    await expectLater(
+      () => loopClient.get('/debts'),
+      throwsA(
+        isA<ApiError>()
+            .having((e) => e.statusCode, 'statusCode', 401)
+            .having((e) => e.code, 'code', 'TOKEN_EXPIRED'),
+      ),
+    );
+    expect(loopRefreshCalls, 1);
+    expect(unauthorizedCalls, 1);
+  });
+
+  test('logout during in-flight refresh never resurrects logged-out account',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_old',
+      refreshToken: 'refresh_old',
+    );
+    final refreshGate = Completer<void>();
+    final refreshStarted = Completer<void>();
+    var unauthorizedCalls = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/refresh') {
+        if (!refreshStarted.isCompleted) refreshStarted.complete();
+        await refreshGate.future;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_zombie',
+            refreshToken: 'refresh_zombie',
+          ),
+        );
+      }
+      if (options.path == '/auth/logout') {
+        return _okEnvelope({'logged_out': true, 'user_id': 'u_an'});
+      }
+      return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_old',
+          refreshToken: 'refresh_old',
+        );
+
+    final client = DioApiClient(
+      dio: buildDio(adapter),
+      tokenStore: tokenStore,
+      onUnauthorized: () async => unauthorizedCalls++,
+    );
+
+    final pendingReq = client.get('/users/me');
+    await refreshStarted.future;
+
+    // User logs out while /auth/refresh is still pending.
+    await container.read(authControllerProvider.notifier).logout();
+    refreshGate.complete();
+
+    await expectLater(
+      pendingReq,
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(await tokenStore.readRefreshToken(), isNull);
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+    expect(container.read(sessionProvider).sessionExpired, isFalse);
+    expect(unauthorizedCalls, 0);
+  });
+
+  test('revoked refresh token expires session and /auth/refresh never self-refreshes',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_old',
+      refreshToken: 'refresh_revoked',
+    );
+    var refreshCalls = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/refresh') {
+        refreshCalls++;
+        return _errEnvelope(
+          401,
+          'REFRESH_TOKEN_REVOKED',
+          'Refresh token revoked',
+        );
+      }
+      return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_old',
+          refreshToken: 'refresh_revoked',
+        );
+
+    await expectLater(
+      () => container.read(apiClientProvider).get('/bills'),
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+    expect(refreshCalls, 1);
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(await tokenStore.readRefreshToken(), isNull);
+    expect(container.read(sessionProvider).sessionExpired, isTrue);
+
+    // Direct call to /auth/refresh returning 401 TOKEN_EXPIRED must never self-refresh.
+    var directUnauthorized = 0;
+    var directRefreshCalls = 0;
+    final directAdapter = _RecordingAdapter((options, _) async {
+      directRefreshCalls++;
+      return _errEnvelope(401, 'TOKEN_EXPIRED', 'Expired');
+    });
+    final directClient = DioApiClient(
+      dio: buildDio(directAdapter),
+      tokenStore: tokenStore,
+      onUnauthorized: () async => directUnauthorized++,
+    );
+    await expectLater(
+      () => directClient.post(
+        '/auth/refresh',
+        body: {'refresh_token': 'bad'},
+        includeAuth: false,
+      ),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'TOKEN_EXPIRED')),
+    );
+    expect(directRefreshCalls, 1);
+    expect(directUnauthorized, 0);
+  });
+
+  test('network error during refresh keeps tokens and does not expire session',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_old',
+      refreshToken: 'refresh_valid',
+    );
+    var unauthorizedCalls = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/refresh') {
+        throw DioException.connectionError(
+          reason: 'No internet',
+          requestOptions: options,
+        );
+      }
+      return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+    });
+
+    final client = DioApiClient(
+      dio: buildDio(adapter),
+      tokenStore: tokenStore,
+      onUnauthorized: () async => unauthorizedCalls++,
+    );
+
+    await expectLater(
+      () => client.get('/debts'),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'NETWORK_ERROR')),
+    );
+    expect(unauthorizedCalls, 0);
+    expect(await tokenStore.readAccessToken(), 'access_old');
+    expect(await tokenStore.readRefreshToken(), 'refresh_valid');
+  });
+
+  test('multipart QR upload and binary QR download retry cleanly after 401 refresh',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeTokenPair(
+      accessToken: 'access_expired',
+      refreshToken: 'refresh_ok',
+    );
+    final pngBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
+    var refreshCalls = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      final authHeader = options.headers['Authorization'];
+      if (options.path == '/auth/refresh') {
+        refreshCalls++;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_refreshed',
+            refreshToken: 'refresh_rotated',
+          ),
+        );
+      }
+      if (authHeader == 'Bearer access_expired') {
+        return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+      }
+      expect(authHeader, 'Bearer access_refreshed');
+      if (options.path == '/users/me/payment-profile/qr') {
+        expect(options.headers['Idempotency-Key'], 'qr-idem-99');
+        return _okEnvelope({'has_qr': true});
+      }
+      if (options.path == '/transfers/tr_1/recipient-qr') {
+        return ResponseBody.fromBytes(
+          pngBytes,
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['image/png'],
+          },
+        );
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final client = DioApiClient(dio: buildDio(adapter), tokenStore: tokenStore);
+
+    final uploadRes = await client.postMultipart(
+      '/users/me/payment-profile/qr',
+      fileField: 'file',
+      filePath: 'qr.png',
+      fileBytes: pngBytes,
+      fileName: 'qr.png',
+      idempotencyKey: 'qr-idem-99',
+    );
+    expect(uploadRes.data['has_qr'], isTrue);
+    expect(refreshCalls, 1);
+
+    final uploadAttempts = adapter.requests
+        .where((r) => r.options.path == '/users/me/payment-profile/qr')
+        .toList();
+    expect(uploadAttempts.length, 2);
+    expect(uploadAttempts[0].bodyBytes.isNotEmpty, isTrue);
+    expect(uploadAttempts[1].bodyBytes.isNotEmpty, isTrue);
+    expect(
+      uploadAttempts[1].options.headers['Idempotency-Key'],
+      'qr-idem-99',
+    );
+    expect(
+      utf8.decode(uploadAttempts[1].bodyBytes, allowMalformed: true),
+      contains('qr.png'),
+    );
+
+    // Expire access token again to verify binary getBytes() also refreshes & retries.
+    await tokenStore.writeAccessToken('access_expired');
+    final downloaded = await client.getBytes('/transfers/tr_1/recipient-qr');
+    expect(downloaded, pngBytes);
+    expect(refreshCalls, 2);
+  });
+
+  testWidgets(
+      '503 EMAIL_DELIVERY_FAILED displays Vietnamese message and allows immediate OTP resend',
+      (t) async {
+    final tokenStore = InMemoryTokenStore();
+    var resendAttempts = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/login') {
+        return _okEnvelope({
+          'otp_required': true,
+          'challenge': {
+            'challenge_id': 'ch_initial',
+            'purpose': 'LOGIN',
+            'masked_email': 'an***@example.com',
+            'expires_in_seconds': 300,
+            'resend_after_seconds': 0,
+          },
+        });
+      }
+      if (options.path == '/auth/resend-otp') {
+        resendAttempts++;
+        if (resendAttempts == 1) {
+          return _errEnvelope(
+            503,
+            'EMAIL_DELIVERY_FAILED',
+            'Không thể gửi mã xác minh lúc này.',
+          );
+        }
+        return _okEnvelope({
+          'challenge_id': 'ch_resent',
+          'purpose': 'LOGIN',
+          'masked_email': 'an***@example.com',
+          'expires_in_seconds': 300,
+          'resend_after_seconds': 60,
+        });
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final router = GoRouter(
+      initialLocation: '/login',
+      routes: [
+        GoRoute(
+          path: '/login',
+          builder: (_, __) => const LoginScreen(),
+        ),
+        GoRoute(
+          path: '/verify-otp',
+          builder: (_, __) => const VerifyOtpScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    await t.enterText(find.byKey(const Key('login-email')), 'an@example.com');
+    await t.enterText(
+        find.byKey(const Key('login-password')), 'Password123!');
+    await t.tap(find.byKey(const Key('login-submit')));
+    await t.pumpAndSettle();
+
+    // First resend returns 503 EMAIL_DELIVERY_FAILED -> button stays immediately enabled.
+    await t.tap(find.byKey(const Key('otp-resend')));
+    await t.pumpAndSettle();
+    expect(resendAttempts, 1);
+    expect(
+      find.text(
+        'Không thể gửi mã xác minh qua email lúc này. Bạn có thể bấm gửi lại ngay.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Gửi lại mã'), findsOneWidget);
+
+    // Immediate retry succeeds and updates challenge_id.
+    await t.tap(find.byKey(const Key('otp-resend')));
+    await t.pumpAndSettle();
+    expect(resendAttempts, 2);
+    expect(
+      container.read(authControllerProvider).pendingChallenge?.challengeId,
+      'ch_resent',
+    );
+  });
+}
