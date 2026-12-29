@@ -39,6 +39,7 @@ class OcrReviewScreen extends StatelessWidget {
   final CorrectionScope? Function(String? scope, String? groupId)?
       resolveMemoryScope;
   final ValueChanged<OcrApplyPayload>? onQuickTotal;
+  final bool allowQuickTotal;
 
   const OcrReviewScreen({
     super.key,
@@ -56,6 +57,7 @@ class OcrReviewScreen extends StatelessWidget {
     this.beneficiaryAccessPending = false,
     this.resolveMemoryScope,
     this.onQuickTotal,
+    this.allowQuickTotal = false,
   });
 
   Future<void> _editLine(
@@ -201,7 +203,7 @@ class OcrReviewScreen extends StatelessWidget {
         listenable: controller,
         builder: (context, _) {
           final c = controller;
-          final discrepancy = c.discrepancyVnd;
+          final discrepancy = c.items.isEmpty ? null : c.discrepancyVnd;
           final hasImagePath =
               c.imagePath != null && c.imagePath!.trim().isNotEmpty;
           final selectedGroup = c.preferredScope == 'GROUP'
@@ -240,13 +242,26 @@ class OcrReviewScreen extends StatelessWidget {
               (c.preferredScope == 'DIRECT' || c.preferredScope == 'GROUP') &&
               (effectiveNamespace ?? '').trim().isNotEmpty &&
               scopedParticipants.isNotEmpty;
-          final showQuickTotal = scopeValid &&
-              onQuickTotal != null &&
-              onSaveDraft == null &&
-              c.canQuickTotal;
-
           final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
               Navigator.of(context).canPop();
+          final singleVnd = onSaveDraft == null && !c.ambiguousCurrency;
+          final showQuickTotal = singleVnd &&
+              (onQuickTotal != null || (allowQuickTotal && canPopRoute));
+
+          void submit(OcrApplyPayload payload) {
+            // A second press during the pop animation must not pop the draft.
+            if (c.isDisposed || ModalRoute.of(context)?.isCurrent == false)
+              return;
+            _hideSnackBar(context);
+            onApply?.call();
+            if (payload.quickTotalOnly && onQuickTotal != null) {
+              onQuickTotal!(payload);
+            } else if (GoRouter.maybeOf(context) != null) {
+              context.pop<OcrApplyPayload>(payload);
+            } else {
+              Navigator.of(context).pop<OcrApplyPayload>(payload);
+            }
+          }
 
           return OcrBeneficiaryBatchScope(
             enabled: batchEnabled,
@@ -293,19 +308,9 @@ class OcrReviewScreen extends StatelessWidget {
                           }
                         : null)
                     : canUseScope && c.canApply && canPopRoute
-                        ? () {
-                            _hideSnackBar(context);
-                            final payload = c.toApplyPayload(
+                        ? () => submit(c.toApplyPayload(
                               allowedParticipantIds: allowedForPayload,
-                            );
-                            onApply?.call();
-                            if (GoRouter.maybeOf(context) != null) {
-                              context.pop<OcrApplyPayload>(payload);
-                            } else {
-                              Navigator.of(context)
-                                  .pop<OcrApplyPayload>(payload);
-                            }
-                          }
+                            ))
                         : null,
                 child: Text(onSaveDraft == null
                     ? 'Xác nhận tiền VND và đưa vào nháp'
@@ -336,9 +341,10 @@ class OcrReviewScreen extends StatelessWidget {
                         'Có ký hiệu chưa rõ loại tiền. Đối chiếu số tiền với bản gốc. Nếu là ngoại tệ, hãy hủy OCR và nhập tay.',
                       ),
                     ),
-                  const Text(
-                    'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
-                  ),
+                  if (c.items.isNotEmpty)
+                    const Text(
+                      'Chỉ áp dụng nếu tiền trên hóa đơn là VND. Kiểm tra từng dòng trước khi đưa vào nháp. Hóa đơn chưa được chốt.',
+                    ),
                   if (accessPending)
                     const Text(
                         'Chưa xác minh được người hưởng. Hãy thử lại từ nháp hoặc chọn phạm vi Cá nhân.'),
@@ -383,6 +389,32 @@ class OcrReviewScreen extends StatelessWidget {
                           ),
                       ],
                     ),
+                  ],
+                  if (showQuickTotal ||
+                      (singleVnd && c.source.items.isEmpty)) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('ocr-quick-total-input'),
+                      initialValue: c.quickTotalText,
+                      onChanged: c.editQuickTotal,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: showQuickTotal
+                            ? 'Tổng để chia nhanh (VND)'
+                            : 'Tổng để nhập tay (VND)',
+                        helperText: c.source.printedTotalVnd == null
+                            ? 'Chưa rõ tổng in. Hãy đối chiếu với hóa đơn.'
+                            : 'Tổng in đọc được là ${formatVnd(c.source.printedTotalVnd!)}.',
+                        helperMaxLines: 2,
+                        errorText:
+                            c.quickTotalText.isNotEmpty && !c.canQuickTotal
+                                ? 'Nhập số nguyên từ 1 đến 1.000.000.000.000 đ.'
+                                : null,
+                        errorMaxLines: 2,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                   ],
                   if (discrepancy != null && discrepancy != 0)
                     ExmaCalloutCard(
@@ -614,18 +646,20 @@ class OcrReviewScreen extends StatelessWidget {
                         );
                       },
                     ),
-                  if (c.checkedTotal == null)
+                  if (c.items.isEmpty)
+                    Text(showQuickTotal
+                        ? 'Không có dòng hàng. Kiểm tra tổng tiền trước khi chia nhanh.'
+                        : c.source.items.isEmpty
+                            ? 'Chưa đọc được món nào. Bạn có thể sao chép tổng rồi hủy OCR để nhập tay.'
+                            : 'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.')
+                  else if (c.checkedTotal == null)
                     const Text(
                         'Tổng vượt giới hạn. Hãy kiểm tra lại số lượng và đơn giá.')
                   else
                     ExmaCalloutCard(
                       child: amountRow('Tổng dòng đã đọc', c.computedTotalVnd),
                     ),
-                  if (c.items.isEmpty)
-                    const Text(
-                      'Không còn dòng hàng. Quay lại để chọn ảnh khác hoặc nhập tay.',
-                    ),
-                  if (!c.canApply)
+                  if (c.items.isNotEmpty && !c.canApply)
                     const Text(
                       'Sửa hoặc xóa các dòng Cần kiểm tra trước khi áp dụng.',
                     ),
@@ -637,22 +671,25 @@ class OcrReviewScreen extends StatelessWidget {
                         children: [
                           OutlinedButton.icon(
                             key: const Key('ocr-quick-total'),
-                            onPressed: () {
-                              _hideSnackBar(context);
-                              final payload = c.toQuickTotalPayload();
-                              onApply?.call();
-                              onQuickTotal!(payload);
-                            },
+                            onPressed: c.canQuickTotal
+                                ? () => submit(c.toQuickTotalPayload())
+                                : null,
                             icon: const Icon(Icons.bolt_outlined, size: 18),
                             label: Text(
-                              'Dùng tổng hóa đơn để chia nhanh (${formatVnd(c.quickTotalVnd!)})',
+                              c.canQuickTotal
+                                  ? 'Chia nhanh ${formatVnd(c.quickTotalVnd!)}'
+                                  : 'Nhập tổng để chia nhanh',
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          applyButton,
+                          if (c.items.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            applyButton,
+                          ],
                         ],
                       )
-                    : applyButton,
+                    : c.source.items.isEmpty
+                        ? null
+                        : applyButton,
               );
             },
           );

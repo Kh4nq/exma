@@ -22,7 +22,11 @@ import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart'
 import 'package:exma_mobile/features/ocr/data/mock_ocr_service.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
+import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
+import 'package:exma_mobile/features/ocr/presentation/ocr_scan_screen.dart';
 import 'package:exma_mobile/features/ocr/presentation/receipt_image_screen.dart';
+import 'package:exma_mobile/features/smart_ai/image/correcting_receipt_image_picker.dart';
+import 'package:exma_mobile/features/smart_ai/receipt/vietnamese_receipt_parser.dart';
 
 const _writeTestScreenshots = bool.fromEnvironment(
   'EXMA_WRITE_TEST_SCREENSHOTS',
@@ -49,6 +53,38 @@ class FakePicker implements ReceiptImagePicker {
     if (error != null) throw error!;
     return path;
   }
+}
+
+class _PreviewPicker extends CorrectingReceiptImagePicker {
+  _PreviewPicker() : super(sourcePicker: FakePicker());
+  final kept = <bool>[];
+
+  @override
+  ReceiptImageSelection get lastSelection =>
+      (originalPath: 'original.jpg', ocrPath: 'corrected.jpg', corrected: true);
+
+  @override
+  Future<String> pickImage(ImageSource source) async => lastSelection.ocrPath;
+
+  @override
+  Future<void> discard(ReceiptImageSelection selection,
+      {bool keepOriginal = false}) async {
+    kept.add(keepOriginal);
+  }
+}
+
+class _TextEngine implements OcrEngine {
+  final String text;
+  const _TextEngine(this.text);
+
+  @override
+  Future<OcrRawResult> recognizeImage(String localFilePath) async =>
+      OcrRawResult(
+        success: true,
+        fullText: text,
+        lines: text.split('\n'),
+        elapsedMs: 1,
+      );
 }
 
 class SpyRepo extends MockBillRepository {
@@ -79,6 +115,7 @@ class SpyRepo extends MockBillRepository {
 Future<ProviderContainer> start(WidgetTester t,
     {MockOcrScenario scenario = MockOcrScenario.totalMismatch,
     FakePicker? picker,
+    String? photoText,
     SpyRepo? repo,
     String? draftId}) async {
   t.view.physicalSize = const Size(480, 1100);
@@ -111,6 +148,10 @@ Future<ProviderContainer> start(WidgetTester t,
     mockOcrServiceProvider.overrideWith((ref) => MockOcrService(
         scenario: ref.watch(mockOcrScenarioProvider), bundle: FixtureBundle())),
     receiptImagePickerProvider.overrideWithValue(picker ?? FakePicker()),
+    if (photoText != null) ...[
+      ocrEngineProvider.overrideWithValue(_TextEngine(photoText)),
+      receiptParserProvider.overrideWithValue(const LayoutReceiptParser()),
+    ],
   ], child: const RepaintBoundary(key: Key('ocr-preview'), child: BillsApp())));
   await t.pumpAndSettle();
   final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
@@ -158,6 +199,232 @@ Future<void> scan(WidgetTester t, {String source = 'Dùng ảnh mẫu'}) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  group('AI13-A', () {
+    final totalField = find.byKey(const Key('ocr-quick-total-input'));
+    final quick = find.byKey(const Key('ocr-quick-total'));
+    for (final accept in [true, false]) {
+      testWidgets(
+          'opt-in scan transfers the original only on acceptance ($accept)',
+          (t) async {
+        final picker = _PreviewPicker();
+        final results = <OcrApplyPayload?>[];
+        await t.pumpWidget(ProviderScope(
+          overrides: [
+            billSessionProvider.overrideWithValue(
+                const SessionState(mode: AppMode.guestOffline)),
+            receiptImagePickerProvider.overrideWithValue(picker),
+            ocrEngineProvider.overrideWithValue(
+                const _TextEngine('Ngày: 07/11/2026\nTổng cộng 45000')),
+            receiptParserProvider
+                .overrideWithValue(const LayoutReceiptParser()),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  results.add(await Navigator.push<OcrApplyPayload>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const OcrScanScreen(allowQuickTotal: true),
+                    ),
+                  ));
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ));
+        await tap(t, find.text('Open'));
+        await tap(t, find.text('Chụp ảnh'));
+        await t.enterText(totalField, '46000');
+        await t.pumpAndSettle();
+        expect(picker.kept, isEmpty);
+        if (accept) {
+          final submit = t.widget<OutlinedButton>(quick).onPressed!;
+          await t.tap(quick);
+          submit(); // Simulate a queued second press during the pop transition.
+          await t.pumpAndSettle();
+          final p = results.single!;
+          expect(p.quickTotalOnly, isTrue);
+          expect(p.items, isEmpty);
+          expect(p.printedTotalVnd, 46000);
+          expect(p.purchaseDateGuess, '2026-11-07');
+          expect(p.imagePath, 'original.jpg');
+        } else {
+          await tap(t, find.byKey(const Key('ocr-retake')));
+          expect(results, isEmpty);
+          expect(find.byType(OcrReviewScreen), findsNothing);
+        }
+        expect(picker.kept, [accept]);
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    for (final photo in [true, false]) {
+      testWidgets(
+          'total-only ${photo ? "photo" : "paste"} reaches review and cancels safely',
+          (t) async {
+        const text = 'Tổng cộng 125.000';
+        final repo = SpyRepo();
+        final container = await start(t, repo: repo, photoText: text);
+        final draft = container.read(billEditorProvider('new'));
+        draft.pendingImagePath = 'existing.jpg';
+        final before = jsonEncode(draft.input.toJson());
+        if (photo) {
+          await scan(t, source: 'Chụp ảnh');
+        } else {
+          await tap(t, find.byKey(const Key('scan-receipt')));
+          await tap(t, find.byKey(const Key('ocr-toggle-paste-text')));
+          await t.enterText(
+              find.byKey(const Key('ocr-paste-text-field')), text);
+          await tap(t, find.byKey(const Key('ocr-parse-text-submit')));
+        }
+        expect(find.byType(OcrReviewScreen), findsOneWidget);
+        final c =
+            t.widget<OcrReviewScreen>(find.byType(OcrReviewScreen)).controller;
+        expect(c.items, isEmpty);
+        expect(c.canApply, isFalse);
+        expect(c.quickTotalVnd, 125000);
+        expect(c.imagePath, photo ? 'local-receipt.jpg' : null);
+        expect(find.byKey(const Key('ocr-discrepancy')), findsNothing);
+        expect(quick, findsNothing,
+            reason: 'The current editor only accepts rows');
+        await t.enterText(totalField, '120.000');
+        await t.pump();
+        expect(c.toQuickTotalPayload().printedTotalVnd, 120000);
+        await tap(t, find.text('Hủy OCR'));
+        expect(jsonEncode(draft.input.toJson()), before);
+        expect(draft.pendingImagePath, 'existing.jpg');
+        expect([repo.creates, repo.updates, repo.confirms], [0, 0, 0]);
+      });
+    }
+
+    Future<OcrReviewController> openReview(
+        WidgetTester t, String text, List<OcrApplyPayload> sent) async {
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final c = OcrReviewController(
+        const LayoutReceiptParser()
+            .parse(await _TextEngine(text).recognizeImage('')),
+        imagePath: 'original.jpg',
+        initialScope: 'PERSONAL',
+      );
+      addTearDown(c.dispose);
+      await t.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: OcrReviewScreen(
+            controller: c,
+            onQuickTotal: sent.add,
+            onCancel: () {},
+            allowScopeSelection: true,
+            availableGroups: const [
+              BillGroup('g', 'Nhà chung', [BillParticipant('u', 'An')]),
+            ],
+          ),
+        ),
+      ));
+      await t.pumpAndSettle();
+      return c;
+    }
+
+    testWidgets(
+        'missing total requires explicit valid VND, never the sum of rows',
+        (t) async {
+      final sent = <OcrApplyPayload>[];
+      final c = await openReview(t, 'Tea 1 x 25000', sent);
+      expect(c.computedTotalVnd, 25000);
+      expect(c.quickTotalVnd, isNull);
+      expect(totalField, findsOneWidget);
+      await t.enterText(totalField, '50000');
+      await t.pump();
+      expect(c.canQuickTotal, isTrue);
+      for (final value in ['', '0', '-1', '20.50', '1e6', '1000000000001']) {
+        await t.enterText(totalField, value);
+        await t.pump();
+        expect(c.canQuickTotal, isFalse, reason: value);
+        expect(c.toQuickTotalPayload, throwsStateError);
+        expect(t.widget<OutlinedButton>(quick).onPressed, isNull);
+        expect(c.canApply, isTrue);
+      }
+      await t.enterText(totalField, '32.000');
+      await tap(t, quick);
+      expect(sent.single.printedTotalVnd, 32000);
+      expect(sent.single.items, isEmpty);
+      expect(c.toApplyPayload().printedTotalVnd, isNull);
+    });
+
+    testWidgets(
+        'an edited total survives group change and Undo without adding a row',
+        (t) async {
+      final sent = <OcrApplyPayload>[];
+      final c = await openReview(t, 'Tea 1 x 25000\nTổng cộng 28000', sent);
+      expect(c.discrepancyVnd, 3000);
+      expect(totalField, findsOneWidget);
+      await t.enterText(totalField, '26,000');
+      await tap(t, find.byKey(const Key('ocr-scope-group')));
+      await tap(t, find.byTooltip('Xóa dòng OCR 1'));
+      await tap(t, find.text('Hoàn tác'));
+      expect(c.discrepancyVnd, 3000);
+      expect(find.byKey(const Key('ocr-discrepancy')), findsOneWidget);
+      expect(sent, isEmpty);
+      await tap(t, quick);
+      final p = sent.single;
+      expect(p.quickTotalOnly, isTrue);
+      expect(p.printedTotalVnd, 26000);
+      expect(p.preferredGroupId, 'g');
+      expect(p.imagePath, 'original.jpg');
+      expect(p.items, isEmpty);
+      expect(p.edits, isEmpty);
+      expect(c.source.printedTotalVnd, 28000);
+      expect(c.toApplyPayload().items.single.lineTotalVnd, 25000);
+      expect(c.toApplyPayload().printedTotalVnd, 28000);
+    });
+
+    testWidgets(
+        'conflicting printed totals stay unresolved after clearing an edit',
+        (t) async {
+      final c = await openReview(
+          t, 'Tea 1 x 25000\nTổng cộng 25000\nTổng cộng 28000', []);
+      expect(c.source.printedTotalVnd, isNull);
+      expect(c.canQuickTotal, isFalse);
+      await t.enterText(totalField, '28000');
+      await t.enterText(totalField, '');
+      await t.pump();
+      expect(c.canQuickTotal, isFalse);
+      expect(c.toQuickTotalPayload, throwsStateError);
+    });
+
+    testWidgets('ambiguous currency cannot unlock a total-only scan',
+        (t) async {
+      // Put the uncertain marker in the footer so it cannot be parsed as a row.
+      const text = 'Tổng cộng 45000\nUSD ?';
+      final parsed = const LayoutReceiptParser()
+          .parse(await const _TextEngine(text).recognizeImage(''));
+      expect(parsed.items, isEmpty);
+      expect(parsed.printedTotalVnd, 45000);
+      await start(t, photoText: text);
+      await scan(t, source: 'Chụp ảnh');
+      expect(find.byType(OcrReviewScreen), findsNothing);
+      expect(
+          find.textContaining('Không xác định được dòng hàng'), findsOneWidget);
+    });
+
+    test('oversized printed total cannot become a Quick Split price', () {
+      final c = OcrReviewController(const OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.failedNoItems,
+        printedTotalVnd: 1000000000001,
+        computedTotalVnd: 0,
+        items: [],
+      ));
+      addTearDown(c.dispose);
+      expect(c.canQuickTotal, isFalse);
+      expect(c.toQuickTotalPayload, throwsStateError);
+    });
+  });
   test(
       'all four root-bundled fixture payloads match HD05, preserve nulls and failures',
       () async {

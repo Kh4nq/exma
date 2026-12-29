@@ -25,9 +25,17 @@ import 'ocr_review_screen.dart';
 import 'receipt_image_screen.dart';
 
 class OcrScanScreen extends ConsumerStatefulWidget {
-  const OcrScanScreen({super.key, this.memoryScope, this.allowBatch = false});
+  const OcrScanScreen({
+    super.key,
+    this.memoryScope,
+    this.allowBatch = false,
+    this.allowQuickTotal = false,
+  });
   final CorrectionScope? memoryScope;
   final bool allowBatch;
+
+  /// Only callers that can consume a total-only result may opt in.
+  final bool allowQuickTotal;
   @override
   ConsumerState<OcrScanScreen> createState() => _OcrScanScreenState();
 }
@@ -243,23 +251,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         return;
       }
       final result = parser.parse(raw);
-      if (result.status == OcrParseStatus.failedNoItems ||
-          result.items.isEmpty) {
-        setState(() => error = 'Không xác định được dòng hàng để rà soát. '
-            'Hãy chụp rõ một hóa đơn hoặc chuyển sang nhập tay.');
-        return;
-      }
-      final initialScope = _initialScopeFromMemoryScope();
-      setState(() {
-        review?.dispose();
-        review = OcrReviewController(
-          result,
-          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
-          imagePath: source == null ? null : (_selection?.originalPath ?? path),
-          initialScope: initialScope.scope,
-          initialGroupId: initialScope.groupId,
-        );
-      });
+      _openReview(result, currency,
+          emptyMessage: 'Không xác định được dòng hàng để rà soát. '
+              'Hãy chụp rõ một hóa đơn hoặc chuyển sang nhập tay.');
     } on PlatformException catch (e) {
       if (mounted) {
         setState(
@@ -315,12 +309,21 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     final parser = LayoutReceiptParser(
       classifier: ref.read(categoryClassifierProvider),
     );
-    final result = parser.parse(raw);
-    if (result.status == OcrParseStatus.failedNoItems || result.items.isEmpty) {
-      setState(
-        () => error =
-            'Chưa nhận diện được dòng món nào từ văn bản này. Bạn có thể ghi theo dạng "Tên món 2 x 30000 60000" hoặc chuyển sang nhập tay.',
-      );
+    _openReview(parser.parse(raw), currency,
+        emptyMessage: 'Chưa nhận diện được dòng món nào từ văn bản này. '
+            'Bạn có thể ghi theo dạng "Tên món 2 x 30000 60000" hoặc chuyển sang nhập tay.');
+  }
+
+  void _openReview(OcrParseResult result, ReceiptCurrency currency,
+      {required String emptyMessage}) {
+    // failedNoItems describes row extraction, not the printed total.
+    final hasRows = result.status != OcrParseStatus.failedNoItems &&
+        result.items.isNotEmpty;
+    final totalOnly = result.items.isEmpty &&
+        currency == ReceiptCurrency.unmarked &&
+        OcrReviewController.validQuickTotal(result.printedTotalVnd);
+    if (!hasRows && !totalOnly) {
+      setState(() => error = emptyMessage);
       return;
     }
     final initialScope = _initialScopeFromMemoryScope();
@@ -443,6 +446,7 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
                 onCancel: cancel,
                 onRetake: retake,
                 onApply: () => _applied = true,
+                allowQuickTotal: widget.allowQuickTotal && activeSession,
               );
             },
           ),

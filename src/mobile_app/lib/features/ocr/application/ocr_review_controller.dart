@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
+import '../../../shared/vnd_format.dart' show parseVndInput;
 import '../../bills/domain/bill_repository.dart';
 import '../../smart_ai/corrections/correction_memory.dart';
 import '../domain/ocr_contracts.dart';
@@ -18,7 +19,7 @@ typedef RemovedOcrLine = ({
 });
 
 /// Validated OCR output including line items, header guesses, local image path,
-/// and Sprint 4 v2.1 scope / quick-total hints.
+/// and Sprint 4 scope / quick-total hints.
 class OcrApplyPayload {
   final List<BillItemInput> items;
   final Map<int, LineEdit> edits;
@@ -28,6 +29,9 @@ class OcrApplyPayload {
   final String? preferredScope;
   final String? preferredGroupId;
   final bool quickTotalOnly;
+
+  /// For Quick Total this is the reviewed amount, never an extra line.
+  /// For itemized drafts this remains the original OCR observation.
   final int? printedTotalVnd;
 
   const OcrApplyPayload({
@@ -215,13 +219,28 @@ class OcrReviewController extends ChangeNotifier {
         : source.printedTotalVnd! - total;
   }
 
-  /// OCR may miss entire rows even when every detected item is valid.
-  int? get quickTotalVnd {
-    final printed = source.printedTotalVnd;
-    return printed != null && printed > 0 ? printed : null;
+  // Quick Split represents the amount as one unit price. A partial row sum
+  // must never fill in for missing, conflicting or explicitly cleared input.
+  static bool validQuickTotal(int? value) =>
+      value != null && value > 0 && value <= 1000000000000;
+
+  String? _editedTotal;
+  String get quickTotalText =>
+      _editedTotal ?? source.printedTotalVnd?.toString() ?? '';
+
+  void editQuickTotal(String value) {
+    if (_disposed || ambiguousCurrency || value == _editedTotal) return;
+    _editedTotal = value;
+    notifyListeners();
   }
 
-  bool get canQuickTotal => !ambiguousCurrency && quickTotalVnd != null;
+  int? get quickTotalVnd {
+    final value = parseVndInput(quickTotalText);
+    return validQuickTotal(value) ? value : null;
+  }
+
+  bool get canQuickTotal =>
+      !_disposed && !ambiguousCurrency && quickTotalVnd != null;
 
   BillItemInput? validatedItem(
     ParsedReceiptItem i, {
@@ -317,7 +336,7 @@ class OcrReviewController extends ChangeNotifier {
 
   OcrApplyPayload toQuickTotalPayload() {
     final total = quickTotalVnd;
-    if (ambiguousCurrency || total == null || total <= 0) {
+    if (_disposed || ambiguousCurrency || total == null) {
       throw StateError('Chưa có tổng tiền VND hợp lệ để chia nhanh');
     }
     return OcrApplyPayload(
