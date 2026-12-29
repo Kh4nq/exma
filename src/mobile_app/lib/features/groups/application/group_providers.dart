@@ -87,6 +87,9 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
       ref.invalidate(unfilteredBillListProvider);
       ref.invalidate(billListProvider);
       ref.invalidate(billDetailProvider(updated.id));
+      if (updated.groupId != null && updated.groupId!.isNotEmpty) {
+        ref.invalidate(groupBillsProvider(updated.groupId!));
+      }
     };
     void billListener(BillDetail b) => repo.syncFromBillMutation(b);
     billRepo.addBillChangedListener(billListener);
@@ -136,6 +139,11 @@ final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
     ref.watch(apiClientProvider),
     cacheStore: ref.watch(accountReadCacheProvider),
     userId: session.userId,
+    activeUserId: () {
+      final current = ref.read(billSessionProvider);
+      if (!current.isAuthenticated || current.sessionExpired) return null;
+      return current.userId;
+    },
   );
 });
 
@@ -194,6 +202,26 @@ final incomingInvitationsProvider = FutureProvider.autoDispose<
 final groupDetailProvider = FutureProvider.autoDispose
     .family<DataEnvelope<GroupDetailDto>, String>((ref, groupId) async {
   return ref.watch(groupRepositoryProvider).getGroup(groupId);
+});
+
+final groupBillsProvider = FutureProvider.autoDispose
+    .family<DataEnvelope<List<BillSummaryDto>>, String>((ref, groupId) async {
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode != AppMode.authenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  return ref.watch(billRepositoryProvider).listBills(
+        BillFilterQuery(
+          view: 'VAULT',
+          scope: 'GROUP',
+          groupId: groupId,
+          limit: 100,
+        ),
+      );
 });
 
 final billClaimsContextProvider = FutureProvider.autoDispose

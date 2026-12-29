@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,7 @@ import 'package:exma_mobile/features/groups/data/mock_group_repository.dart';
 import 'package:exma_mobile/features/groups/data/remote_group_repository.dart';
 import 'package:exma_mobile/features/groups/domain/group_models.dart';
 import 'package:exma_mobile/features/groups/domain/group_repository.dart';
+import 'package:exma_mobile/features/groups/presentation/group_detail_screen.dart';
 
 class _Call {
   final String method;
@@ -127,6 +129,8 @@ class _TrackingGroupRepository extends MockGroupRepository {
   final List<({String groupId, String idempotencyKey})> generateCalls = [];
   Object? nextJoinError;
   Object? nextGenerateError;
+  GroupInviteCodeDto? nextGenerateOverride;
+  Completer<GroupInviteCodeDto>? pendingGenerateCompleter;
   bool staleGetGroup = false;
 
   @override
@@ -148,10 +152,20 @@ class _TrackingGroupRepository extends MockGroupRepository {
     required String idempotencyKey,
   }) async {
     generateCalls.add((groupId: groupId, idempotencyKey: idempotencyKey));
+    final completer = pendingGenerateCompleter;
+    if (completer != null) {
+      pendingGenerateCompleter = null;
+      return completer.future;
+    }
     final err = nextGenerateError;
     if (err != null) {
       nextGenerateError = null;
       throw err;
+    }
+    final override = nextGenerateOverride;
+    if (override != null) {
+      nextGenerateOverride = null;
+      return override;
     }
     return super.getOrCreateInviteCode(
       groupId,
@@ -431,12 +445,18 @@ void main() {
       expect(generatedCode.length, 8);
       expect(RegExp(r'^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$').hasMatch(generatedCode), isTrue);
 
-      // Copy invite code to clipboard
+      // Copy invite code to clipboard — status banner and SnackBar do NOT leak raw code
       await _tap(t, find.byKey(const Key('copy-invite-code-button')));
       expect(copiedText, generatedCode);
       expect(
-        find.text('Đã sao chép mã mời $generatedCode.'),
+        find.text('Đã sao chép mã mời nhóm.'),
         findsWidgets,
+      );
+      // Only the dedicated owner SelectableText shows the raw code — never status banner or SnackBar.
+      expect(find.textContaining(generatedCode), findsOneWidget);
+      expect(
+        find.byKey(const Key('group-invite-code-value')),
+        findsOneWidget,
       );
 
       // Re-requesting while active returns the same code
@@ -757,6 +777,529 @@ void main() {
         find.byKey(const Key('member-menu-${BillFixtures.an}')),
         findsNothing,
       );
+    },
+  );
+
+  // --- Audit remediation regression tests (P1 & P2) ---
+
+  testWidgets(
+    'P1-1: account switch from owner to non-owner clears invite-code state, status banner, SnackBar, and ignores stale async responses',
+    (t) async {
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => null,
+      );
+      addTearDown(() {
+        binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final actorProvider = StateProvider<String>((ref) => BillFixtures.chi);
+      t.view.physicalSize = const Size(480, 1150);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      final router =
+          createBillRouter(initialLocation: '/groups/${BillFixtures.groupId}');
+      addTearDown(router.dispose);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      )..seedInviteCode(BillFixtures.groupId, code: 'EXMA7K9P');
+      final billRepo = MockBillRepository(ownerId: BillFixtures.chi);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            groupRepositoryProvider.overrideWithValue(groupRepo),
+            billRouterProvider.overrideWithValue(router),
+            billSessionProvider.overrideWith(
+              (ref) => SessionState(
+                mode: AppMode.authenticated,
+                userId: ref.watch(actorProvider),
+                displayName: 'Test',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+
+      // Generate & copy as owner Chi
+      await _tap(t, find.byKey(const Key('group-tab-members')));
+      await _tap(t, find.byKey(const Key('generate-invite-code-button')));
+      expect(find.text('EXMA7K9P'), findsOneWidget);
+      await _tap(t, find.byKey(const Key('copy-invite-code-button')));
+
+      // Switch to non-owner An: card, banner, SnackBar, and raw code must all vanish
+      groupRepo.currentUserId = BillFixtures.an;
+      container.read(actorProvider.notifier).state = BillFixtures.an;
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const Key('group-invite-code-card')), findsNothing);
+      expect(find.byKey(const Key('group-detail-status-banner')), findsNothing);
+      expect(find.textContaining('EXMA7K9P'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Switch back to Chi, trigger in-flight invite-code fetch, then switch to An before response completes
+      groupRepo.currentUserId = BillFixtures.chi;
+      container.read(actorProvider.notifier).state = BillFixtures.chi;
+      await t.pumpAndSettle();
+
+      final completer = Completer<GroupInviteCodeDto>();
+      groupRepo.pendingGenerateCompleter = completer;
+      await t.ensureVisible(find.byKey(const Key('generate-invite-code-button')));
+      await t.pump();
+      await t.tap(find.byKey(const Key('generate-invite-code-button')));
+      await t.pump();
+
+      groupRepo.currentUserId = BillFixtures.an;
+      container.read(actorProvider.notifier).state = BillFixtures.an;
+      await t.pumpAndSettle();
+
+      completer.complete(
+        GroupInviteCodeDto(
+          code: 'LATE8888',
+          expiresAt: DateTime.now()
+              .toUtc()
+              .add(const Duration(days: 7))
+              .toIso8601String(),
+          groupId: BillFixtures.groupId,
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const Key('group-invite-code-card')), findsNothing);
+      expect(find.byKey(const Key('group-detail-status-banner')), findsNothing);
+      expect(find.textContaining('LATE8888'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'P1-2: join-by-code dialog opened by account A auto-dismisses on account switch and never enrolls account B',
+    (t) async {
+      final actorProvider = StateProvider<String>((ref) => BillFixtures.chi);
+      t.view.physicalSize = const Size(480, 1150);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      final router = createBillRouter(initialLocation: '/groups');
+      addTearDown(router.dispose);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      )..seedInviteCode(BillFixtures.groupId, code: 'EXMA7K9P');
+      final billRepo = MockBillRepository(ownerId: BillFixtures.chi);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            groupRepositoryProvider.overrideWithValue(groupRepo),
+            billRouterProvider.overrideWithValue(router),
+            billSessionProvider.overrideWith(
+              (ref) => SessionState(
+                mode: AppMode.authenticated,
+                userId: ref.watch(actorProvider),
+                displayName: 'Test',
+              ),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+
+      await _tap(t, find.byKey(const Key('open-join-group-by-code')));
+      await t.enterText(
+        find.byKey(const Key('join-group-code-input')),
+        'EXMA7K9P',
+      );
+      await t.pumpAndSettle();
+
+      // Switch session from Chi to Mai while dialog is open
+      groupRepo.currentUserId = MockGroupRepository.maiId;
+      container.read(actorProvider.notifier).state = MockGroupRepository.maiId;
+      await t.pumpAndSettle();
+
+      // Dialog must be dismissed and Mai must NOT be enrolled
+      expect(find.byKey(const Key('join-group-by-code-dialog')), findsNothing);
+      expect(groupRepo.joinCalls, isEmpty);
+      expect((await groupRepo.listGroups()).data, isEmpty);
+    },
+  );
+
+  test(
+    'P1-2 & P1-3 & P2-1 & P2-4: RemoteGroupRepository guards active session, caches cold-cache joins, prunes revoked groups on 403/404, and rejects mismatched group responses',
+    () async {
+      final db = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      final cache = AccountReadCacheStore(db);
+      final api = _FakeInviteApiClient();
+      String? activeUser = MockGroupRepository.maiId;
+      final repoMai = RemoteGroupRepository(
+        api,
+        cacheStore: cache,
+        userId: MockGroupRepository.maiId,
+        activeUserId: () => activeUser,
+      );
+
+      final group1 = (await MockGroupRepository().getGroup(BillFixtures.groupId)).data;
+      const group2 = GroupDetailDto(
+        id: '01930000-0000-7000-8100-000000000088',
+        name: 'Nhóm Du Lịch',
+        ownerId: BillFixtures.chi,
+        version: 1,
+        createdAt: '2026-12-01T08:00:00Z',
+        members: [
+          GroupMemberDto(
+            userId: BillFixtures.chi,
+            displayName: 'Chi',
+            email: 'chi@example.com',
+            role: 'OWNER',
+            joinedAt: '2026-12-01T08:00:00Z',
+          ),
+          GroupMemberDto(
+            userId: MockGroupRepository.maiId,
+            displayName: 'Mai',
+            email: 'mai@example.com',
+            role: 'MEMBER',
+            joinedAt: '2026-12-02T08:00:00Z',
+          ),
+        ],
+      );
+
+      // P2-1: Cold-cache join (no prior listGroups call) persists to GROUP_LIST for offline selectors
+      api.nextData = JoinGroupByCodeResultDto(
+        groupId: group1.id,
+        groupName: group1.name,
+        role: 'MEMBER',
+        alreadyMember: false,
+        group: group1,
+      ).toJson();
+      await repoMai.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'cold-1');
+      api.offline = true;
+      final offlineAfterColdJoin = await repoMai.listGroups();
+      expect(offlineAfterColdJoin.isFromStaleCache, isTrue);
+      expect(offlineAfterColdJoin.data.map((g) => g.id), [group1.id]);
+
+      // Add a second group online, then revoke group1 via 403 -> group1 pruned, group2 kept
+      api.offline = false;
+      api.nextData = {
+        'items': [group1.toJson(), group2.toJson()],
+      };
+      expect((await repoMai.listGroups()).data.length, 2);
+
+      api.nextThrow = const ApiError(
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'revoked',
+      );
+      await expectLater(repoMai.getGroup(group1.id), throwsA(isA<ApiError>()));
+      api.offline = true;
+      final offlineAfter403 = await repoMai.listGroups();
+      expect(offlineAfter403.data.map((g) => g.id), [group2.id]);
+      await expectLater(repoMai.getGroup(group1.id), throwsA(isA<ApiError>()));
+
+      // Revoke remaining group2 via 404 -> offline GROUP_LIST becomes empty []
+      api.offline = false;
+      api.nextThrow = const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'not found',
+      );
+      await expectLater(repoMai.getGroup(group2.id), throwsA(isA<ApiError>()));
+      api.offline = true;
+      final offlineAfter404 = await repoMai.listGroups();
+      expect(offlineAfter404.data, isEmpty);
+
+      // P2-4: Reject mismatched groupId on getGroup, getOrCreateInviteCode, and joinGroupByCode
+      api.offline = false;
+      api.nextData = group2.toJson();
+      await expectLater(
+        repoMai.getGroup(group1.id),
+        throwsA(
+          isA<ApiError>().having((e) => e.code, 'code', 'INVALID_RESPONSE'),
+        ),
+      );
+      api.nextData = {
+        'code': 'EXMA7K9P',
+        'expires_at': '2027-01-05T10:00:00Z',
+        'group_id': group2.id,
+      };
+      await expectLater(
+        repoMai.getOrCreateInviteCode(group1.id, idempotencyKey: 'ic-bad'),
+        throwsA(
+          isA<ApiError>().having((e) => e.code, 'code', 'INVALID_RESPONSE'),
+        ),
+      );
+      api.nextData = {
+        'group_id': group1.id,
+        'group_name': group1.name,
+        'role': 'MEMBER',
+        'already_member': false,
+        'group': group2.toJson(),
+      };
+      await expectLater(
+        repoMai.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'join-bad'),
+        throwsA(
+          isA<ApiError>().having((e) => e.code, 'code', 'INVALID_RESPONSE'),
+        ),
+      );
+
+      // P1-2: Repository bound to Mai refuses mutations once active session switches to Chi (0 API calls)
+      activeUser = BillFixtures.chi;
+      final callsBefore = api.calls.length;
+      await expectLater(
+        repoMai.joinGroupByCode(code: 'EXMA7K9P', idempotencyKey: 'stale-sess'),
+        throwsA(
+          isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+        ),
+      );
+      await expectLater(
+        repoMai.getOrCreateInviteCode(group1.id, idempotencyKey: 'stale-ic'),
+        throwsA(
+          isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+        ),
+      );
+      expect(api.calls.length, callsBefore);
+    },
+  );
+
+  testWidgets(
+    'P2-2: GroupDetailScreen loads group bills directly beyond 100 global bills and labels offline stale empty state accurately',
+    (t) async {
+      // Build 105 personal bills BEFORE the single group bill so an unfiltered limit=100 query would drop the group bill!
+      final personalBills = List<BillDetail>.generate(105, (i) {
+        final suffix = (i + 1).toString().padLeft(12, '0');
+        final json = BillFixtures.h01.toJson()
+          ..['id'] = '01930000-0000-7000-8999-$suffix'
+          ..['title'] = 'Personal Bill #$i'
+          ..['scope'] = 'PERSONAL'
+          ..['group_id'] = null;
+        return BillDetail.fromJson(json);
+      });
+      final billRepo = MockBillRepository(
+        ownerId: BillFixtures.chi,
+        fixtures: [...personalBills, BillFixtures.h01],
+      );
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      );
+
+      await _pumpApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        location: '/groups/${BillFixtures.groupId}',
+        userId: BillFixtures.chi,
+        displayName: 'Chi',
+      );
+
+      // Group bill H01 MUST be visible even though >100 personal bills precede it
+      expect(
+        find.byKey(Key('group-bill-card-${BillFixtures.h01.id}')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('group-bills-empty')), findsNothing);
+
+      // Offline stale empty group bills must NOT claim the group has no bills
+      final emptyOfflineBillRepo = MockBillRepository(
+        ownerId: BillFixtures.chi,
+        fixtures: const [],
+        state: MockBillState.offline,
+      );
+      groupRepo.staleGetGroup = true;
+      await _pumpApp(
+        t,
+        billRepo: emptyOfflineBillRepo,
+        groupRepo: groupRepo,
+        location: '/groups/${BillFixtures.groupId}',
+        userId: BillFixtures.chi,
+        displayName: 'Chi',
+      );
+      expect(
+        find.text('Chưa có hóa đơn nhóm nào được lưu tạm ngoại tuyến.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Chưa có hóa đơn nào trong nhóm này'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'P2-3: Join-by-code preserves Idempotency-Key across equivalent normalized input and 503/408 errors, and resets on different code',
+    (t) async {
+      final billRepo = MockBillRepository(ownerId: MockGroupRepository.maiId);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: MockGroupRepository.maiId,
+        currentDisplayName: 'Mai',
+      )..seedInviteCode(BillFixtures.groupId, code: 'EXMA7K9P');
+
+      await _pumpApp(
+        t,
+        billRepo: billRepo,
+        groupRepo: groupRepo,
+        location: '/groups',
+        userId: MockGroupRepository.maiId,
+        displayName: 'Mai',
+      );
+
+      await _tap(t, find.byKey(const Key('open-join-group-by-code')));
+
+      // First attempt fails with gateway 503 -> key retained
+      groupRepo.nextJoinError = const ApiError(
+        statusCode: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Gateway timeout',
+      );
+      await t.enterText(
+        find.byKey(const Key('join-group-code-input')),
+        'exma7k9p',
+      );
+      await _tap(t, find.byKey(const Key('submit-join-group-by-code')));
+      expect(groupRepo.joinCalls.length, 1);
+      final firstKey = groupRepo.joinCalls.last.idempotencyKey;
+
+      // Equivalent normalized edit (spaces + uppercase) followed by 408 -> SAME key retained
+      groupRepo.nextJoinError = const ApiError(
+        statusCode: 408,
+        code: 'REQUEST_TIMEOUT',
+        message: 'Timeout',
+      );
+      await t.enterText(
+        find.byKey(const Key('join-group-code-input')),
+        '  EXMA 7k9p  ',
+      );
+      await _tap(t, find.byKey(const Key('submit-join-group-by-code')));
+      expect(groupRepo.joinCalls.length, 2);
+      expect(groupRepo.joinCalls.last.idempotencyKey, firstKey);
+
+      // Retry with same normalized code succeeds using SAME key
+      await _tap(t, find.byKey(const Key('submit-join-group-by-code')));
+      expect(groupRepo.joinCalls.length, 3);
+      expect(groupRepo.joinCalls.last.idempotencyKey, firstKey);
+
+      // Returning and changing to a DIFFERENT code uses a NEW key
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const Key('open-join-group-by-code')));
+      groupRepo.nextJoinError = const ApiError(
+        statusCode: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Retry',
+      );
+      await t.enterText(
+        find.byKey(const Key('join-group-code-input')),
+        'EXMA7K9P',
+      );
+      await _tap(t, find.byKey(const Key('submit-join-group-by-code')));
+      final secondSessionKey = groupRepo.joinCalls.last.idempotencyKey;
+      await t.enterText(
+        find.byKey(const Key('join-group-code-input')),
+        'DIFF9999',
+      );
+      await _tap(t, find.byKey(const Key('submit-join-group-by-code')));
+      expect(groupRepo.joinCalls.last.idempotencyKey, isNot(secondSessionKey));
+    },
+  );
+
+  testWidgets(
+    'P2-4: GroupDetailScreen rejects expired invite codes and prevents displaying or copying codes after expiry',
+    (t) async {
+      String? copiedText;
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(() {
+        binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      var fakeNow = DateTime.utc(2026, 12, 29, 10, 0);
+      final billRepo = MockBillRepository(ownerId: BillFixtures.chi);
+      final groupRepo = _TrackingGroupRepository(
+        currentUserId: BillFixtures.chi,
+        currentDisplayName: 'Chi',
+      );
+
+      t.view.physicalSize = const Size(480, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRepositoryProvider.overrideWithValue(billRepo),
+            groupRepositoryProvider.overrideWithValue(groupRepo),
+            billSessionProvider.overrideWithValue(
+              const SessionState(
+                mode: AppMode.authenticated,
+                userId: BillFixtures.chi,
+                displayName: 'Chi',
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: GroupDetailScreen(
+              groupId: BillFixtures.groupId,
+              nowProvider: () => fakeNow,
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      await _tap(t, find.byKey(const Key('group-tab-members')));
+
+      // 1) Already-expired code returned by backend is rejected and never rendered
+      groupRepo.nextGenerateOverride = GroupInviteCodeDto(
+        code: 'OLD12345',
+        expiresAt:
+            fakeNow.subtract(const Duration(seconds: 1)).toIso8601String(),
+        groupId: BillFixtures.groupId,
+      );
+      await _tap(t, find.byKey(const Key('generate-invite-code-button')));
+      expect(find.byKey(const Key('group-invite-code-value')), findsNothing);
+      expect(find.byKey(const Key('copy-invite-code-button')), findsNothing);
+      expect(find.textContaining('OLD12345'), findsNothing);
+
+      // 2) Valid code is shown, then expires right before tapping copy -> clipboard NOT written and code hidden
+      groupRepo.nextGenerateOverride = GroupInviteCodeDto(
+        code: 'LIVE7788',
+        expiresAt: fakeNow.add(const Duration(minutes: 5)).toIso8601String(),
+        groupId: BillFixtures.groupId,
+      );
+      await _tap(t, find.byKey(const Key('generate-invite-code-button')));
+      expect(find.text('LIVE7788'), findsOneWidget);
+
+      // Advance clock past expiry without rebuilding yet, then tap copy
+      fakeNow = fakeNow.add(const Duration(minutes: 6));
+      await _tap(t, find.byKey(const Key('copy-invite-code-button')));
+
+      expect(copiedText, isNull);
+      expect(find.byKey(const Key('group-invite-code-value')), findsNothing);
+      expect(find.byKey(const Key('copy-invite-code-button')), findsNothing);
+      expect(find.textContaining('LIVE7788'), findsNothing);
     },
   );
 }

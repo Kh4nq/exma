@@ -21,7 +21,12 @@ import '../domain/group_models.dart';
 ///   and non-owner `Rời nhóm`.
 class GroupDetailScreen extends ConsumerStatefulWidget {
   final String groupId;
-  const GroupDetailScreen({super.key, required this.groupId});
+  final DateTime Function()? nowProvider;
+  const GroupDetailScreen({
+    super.key,
+    required this.groupId,
+    this.nowProvider,
+  });
 
   @override
   ConsumerState<GroupDetailScreen> createState() => _GroupDetailScreenState();
@@ -32,6 +37,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   final Map<String, String> _invitedEmailsByInvId = {};
   final Map<String, String> _invitedEmailsByUserId = {};
   int _selectedTab = 0; // 0 = Chi tiêu & Công nợ, 1 = Thành viên
+  int _sessionGeneration = 0;
+  int _inviteCodeRequestSeq = 0;
   bool _sendingInvite = false;
   bool _savingInfo = false;
   bool _leavingGroup = false;
@@ -47,7 +54,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   final _editNameCtrl = TextEditingController();
   final _editDescCtrl = TextEditingController();
   String? _statusMessage;
+  String? _statusOwnerId;
   bool _isError = false;
+
+  DateTime _nowUtc() => (widget.nowProvider?.call() ?? DateTime.now()).toUtc();
 
   bool get _anyBusy =>
       _sendingInvite ||
@@ -59,20 +69,52 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   bool _shouldRetainIdempotencyKey(ApiError e) =>
       e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
       e.code == 'NETWORK_ERROR' ||
-      e.code == 'OFFLINE';
+      e.code == 'OFFLINE' ||
+      e.statusCode == 408 ||
+      (e.statusCode != null && e.statusCode! >= 500);
+
+  bool _didSessionChange(SessionState? prev, SessionState next) {
+    if (prev == null) return false;
+    return prev.mode != next.mode ||
+        prev.userId != next.userId ||
+        prev.scopeNamespace != next.scopeNamespace ||
+        prev.sessionExpired != next.sessionExpired;
+  }
+
+  void _resetSessionScopedState({bool resetTab = false}) {
+    _sessionGeneration++;
+    _inviteCodeRequestSeq++;
+    if (resetTab) _selectedTab = 0;
+    _sendingInvite = false;
+    _savingInfo = false;
+    _leavingGroup = false;
+    _generatingInviteCode = false;
+    _removingMemberId = null;
+    _showEditForm = false;
+    _pendingInviteKey = null;
+    _pendingSaveInfoKey = null;
+    _pendingInviteCodeKey = null;
+    _inviteCode = null;
+    _inviteCodeOwnerId = null;
+    _inviteCodeError = null;
+    _statusMessage = null;
+    _statusOwnerId = null;
+    _isError = false;
+    _invitedEmailsByInvId.clear();
+    _invitedEmailsByUserId.clear();
+    _inviteEmailCtrl.clear();
+    _editNameCtrl.clear();
+    _editDescCtrl.clear();
+    if (mounted) {
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    }
+  }
 
   @override
   void didUpdateWidget(covariant GroupDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.groupId != widget.groupId) {
-      _selectedTab = 0;
-      _inviteCode = null;
-      _inviteCodeOwnerId = null;
-      _inviteCodeError = null;
-      _pendingInviteCodeKey = null;
-      _showEditForm = false;
-      _statusMessage = null;
-      _isError = false;
+      _resetSessionScopedState(resetTab: true);
     }
   }
 
@@ -92,6 +134,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
 
   Future<void> _refreshGroup() async {
     ref.invalidate(groupDetailProvider(widget.groupId));
+    ref.invalidate(groupBillsProvider(widget.groupId));
     ref.invalidate(groupsListProvider);
     ref.invalidate(unfilteredBillListProvider);
     ref.invalidate(debtsSummaryProvider(_groupDebtsArgs));
@@ -118,112 +161,226 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
 
   Future<void> _generateInviteCode(GroupDetailDto group) async {
     if (_anyBusy) return;
-    final sessionUserId = ref.read(billSessionProvider).userId;
-    if (sessionUserId != group.ownerId) {
+    final session = ref.read(billSessionProvider);
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null ||
+        session.userId!.isEmpty ||
+        group.id != widget.groupId) {
+      return;
+    }
+    if (session.userId != group.ownerId) {
       setState(() {
         _inviteCodeError = 'Chỉ chủ nhóm mới có quyền tạo mã mời nhóm.';
         _statusMessage = _inviteCodeError;
+        _statusOwnerId = session.userId;
         _isError = true;
       });
       return;
     }
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    final expectedGen = _sessionGeneration;
+    final expectedSeq = ++_inviteCodeRequestSeq;
+    final expectedUserId = session.userId!;
+    final expectedNamespace = session.scopeNamespace;
+    final expectedGroupId = group.id;
     final key = _pendingInviteCodeKey ?? const Uuid().v4();
     setState(() {
       _generatingInviteCode = true;
       _pendingInviteCodeKey = key;
       _inviteCodeError = null;
       _statusMessage = null;
+      _statusOwnerId = null;
       _isError = false;
     });
     try {
       final result =
           await ref.read(groupRepositoryProvider).getOrCreateInviteCode(
-                group.id,
+                expectedGroupId,
                 idempotencyKey: key,
               );
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          expectedSeq != _inviteCodeRequestSeq ||
+          widget.groupId != expectedGroupId) {
+        return;
+      }
       _pendingInviteCodeKey = null;
-      if (!mounted) return;
-      final currentUserId = ref.read(billSessionProvider).userId;
-      if (currentUserId != group.ownerId) {
+      final currentSession = ref.read(billSessionProvider);
+      if (!currentSession.isAuthenticated ||
+          currentSession.sessionExpired ||
+          currentSession.userId != expectedUserId ||
+          currentSession.scopeNamespace != expectedNamespace ||
+          currentSession.userId != group.ownerId) {
         setState(() {
           _generatingInviteCode = false;
           _inviteCode = null;
           _inviteCodeOwnerId = null;
           _inviteCodeError = null;
+          _statusMessage = null;
+          _statusOwnerId = null;
+        });
+        return;
+      }
+      if (result.groupId != expectedGroupId || result.code.isEmpty) {
+        setState(() {
+          _generatingInviteCode = false;
+          _inviteCode = null;
+          _inviteCodeOwnerId = null;
+          _inviteCodeError = 'Mã mời nhóm trả về không khớp. Vui lòng thử lại.';
+          _statusMessage = _inviteCodeError;
+          _statusOwnerId = expectedUserId;
+          _isError = true;
+        });
+        return;
+      }
+      if (result.isExpiredAt(_nowUtc())) {
+        setState(() {
+          _generatingInviteCode = false;
+          _inviteCode = null;
+          _inviteCodeOwnerId = null;
+          _inviteCodeError = 'Mã mời nhóm đã hết hạn. Vui lòng tạo mã mới.';
+          _statusMessage = _inviteCodeError;
+          _statusOwnerId = expectedUserId;
+          _isError = true;
         });
         return;
       }
       setState(() {
         _generatingInviteCode = false;
         _inviteCode = result;
-        _inviteCodeOwnerId = currentUserId;
+        _inviteCodeOwnerId = expectedUserId;
         _inviteCodeError = null;
-        _statusMessage = 'Đã sẵn sàng mã mời nhóm ${result.code}.';
+        _statusMessage = 'Đã sẵn sàng mã mời nhóm.';
+        _statusOwnerId = expectedUserId;
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          expectedSeq != _inviteCodeRequestSeq ||
+          widget.groupId != expectedGroupId) {
+        return;
+      }
       setState(() {
         _generatingInviteCode = false;
         _inviteCodeError = e.message;
         _statusMessage = e.message;
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     } on ApiError catch (e) {
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          expectedSeq != _inviteCodeRequestSeq ||
+          widget.groupId != expectedGroupId) {
+        return;
+      }
       if (!_shouldRetainIdempotencyKey(e)) {
         _pendingInviteCodeKey = null;
       }
-      if (!mounted) return;
       final msg = _formatInviteCodeError(e);
       setState(() {
         _generatingInviteCode = false;
         _inviteCodeError = msg;
         _statusMessage = msg;
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     } catch (_) {
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          expectedSeq != _inviteCodeRequestSeq ||
+          widget.groupId != expectedGroupId) {
+        return;
+      }
       _pendingInviteCodeKey = null;
-      if (!mounted) return;
       const msg = 'Không thể tạo mã mời nhóm lúc này.';
       setState(() {
         _generatingInviteCode = false;
         _inviteCodeError = msg;
         _statusMessage = msg;
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     }
   }
 
-  Future<void> _copyInviteCode(GroupInviteCodeDto inviteCode) async {
+  Future<void> _copyInviteCode(
+    GroupDetailDto group,
+    GroupInviteCodeDto inviteCode,
+  ) async {
+    final session = ref.read(billSessionProvider);
+    final expectedGen = _sessionGeneration;
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null ||
+        session.userId != group.ownerId ||
+        _inviteCodeOwnerId != session.userId ||
+        inviteCode.groupId != widget.groupId) {
+      setState(() {
+        _inviteCode = null;
+        _inviteCodeOwnerId = null;
+      });
+      return;
+    }
+    if (inviteCode.isExpiredAt(_nowUtc())) {
+      setState(() {
+        _inviteCode = null;
+        _inviteCodeOwnerId = null;
+        _inviteCodeError = 'Mã mời nhóm đã hết hạn. Vui lòng tạo mã mới.';
+        _statusMessage = _inviteCodeError;
+        _statusOwnerId = session.userId;
+        _isError = true;
+      });
+      return;
+    }
     await Clipboard.setData(ClipboardData(text: inviteCode.code));
-    if (!mounted) return;
+    if (!mounted || expectedGen != _sessionGeneration) return;
+    final currentSession = ref.read(billSessionProvider);
+    if (!currentSession.isAuthenticated ||
+        currentSession.sessionExpired ||
+        currentSession.userId != session.userId) {
+      return;
+    }
     setState(() {
-      _statusMessage = 'Đã sao chép mã mời ${inviteCode.code}.';
+      _statusMessage = 'Đã sao chép mã mời nhóm.';
+      _statusOwnerId = currentSession.userId;
       _isError = false;
     });
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     messenger?.showSnackBar(
-      SnackBar(content: Text('Đã sao chép mã mời ${inviteCode.code}.')),
+      const SnackBar(content: Text('Đã sao chép mã mời nhóm.')),
     );
   }
 
   Future<void> _sendInvitation(GroupDetailDto group) async {
     if (_anyBusy) return;
+    final session = ref.read(billSessionProvider);
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null ||
+        session.userId != group.ownerId) {
+      return;
+    }
     final email = _inviteEmailCtrl.text.trim();
     if (email.isEmpty || !email.contains('@')) {
       setState(() {
         _statusMessage = 'Vui lòng nhập email hợp lệ để gửi lời mời.';
+        _statusOwnerId = session.userId;
         _isError = true;
       });
       return;
     }
+    final expectedGen = _sessionGeneration;
+    final expectedUserId = session.userId!;
     final key = _pendingInviteKey ?? const Uuid().v4();
     setState(() {
       _sendingInvite = true;
       _pendingInviteKey = key;
       _statusMessage = null;
+      _statusOwnerId = null;
       _isError = false;
     });
     try {
@@ -232,8 +389,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             email: email,
             idempotencyKey: key,
           );
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _pendingInviteKey = null;
-      if (!mounted) return;
       final normalized = email.toLowerCase();
       _invitedEmailsByInvId[createdInv.id] = normalized;
       _invitedEmailsByUserId[createdInv.inviteeUserId] = normalized;
@@ -243,20 +400,22 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _sendingInvite = false;
         _statusMessage =
             'Đã gửi lời mời tới $email. Người nhận cần chấp nhận để trở thành thành viên.';
+        _statusOwnerId = expectedUserId;
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _sendingInvite = false;
         _statusMessage = e.message;
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     } on ApiError catch (e) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       if (!_shouldRetainIdempotencyKey(e)) {
         _pendingInviteKey = null;
       }
-      if (!mounted) return;
       setState(() {
         _sendingInvite = false;
         _statusMessage = formatGroupApiError(
@@ -264,14 +423,16 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
           forInvite: true,
           fallback: 'Không thể gửi lời mời lúc này.',
         );
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     } catch (_) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _pendingInviteKey = null;
-      if (!mounted) return;
       setState(() {
         _sendingInvite = false;
         _statusMessage = 'Không thể gửi lời mời lúc này.';
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     }
@@ -279,19 +440,30 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
 
   Future<void> _saveGroupInfo(GroupDetailDto group) async {
     if (_anyBusy) return;
+    final session = ref.read(billSessionProvider);
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null ||
+        session.userId != group.ownerId) {
+      return;
+    }
     final name = _editNameCtrl.text.trim();
     if (name.isEmpty) {
       setState(() {
         _statusMessage = 'Tên nhóm không được để trống.';
+        _statusOwnerId = session.userId;
         _isError = true;
       });
       return;
     }
+    final expectedGen = _sessionGeneration;
+    final expectedUserId = session.userId!;
     final key = _pendingSaveInfoKey ?? const Uuid().v4();
     setState(() {
       _savingInfo = true;
       _pendingSaveInfoKey = key;
       _statusMessage = null;
+      _statusOwnerId = null;
       _isError = false;
     });
     try {
@@ -302,9 +474,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             description: _editDescCtrl.text,
             idempotencyKey: key,
           );
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _pendingSaveInfoKey = null;
-      if (!mounted) return;
       ref.invalidate(groupDetailProvider(widget.groupId));
+      ref.invalidate(groupBillsProvider(widget.groupId));
       ref.invalidate(groupsListProvider);
       ref.invalidate(billListProvider);
       ref.invalidate(unfilteredBillListProvider);
@@ -314,20 +487,22 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _savingInfo = false;
         _showEditForm = false;
         _statusMessage = 'Đã cập nhật thông tin nhóm.';
+        _statusOwnerId = expectedUserId;
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _savingInfo = false;
         _statusMessage = e.message;
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     } on ApiError catch (e) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       if (!_shouldRetainIdempotencyKey(e)) {
         _pendingSaveInfoKey = null;
       }
-      if (!mounted) return;
       if (e.code == 'VERSION_CONFLICT') {
         ref.invalidate(groupDetailProvider(widget.groupId));
         ref.invalidate(groupsListProvider);
@@ -338,14 +513,16 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
           e,
           fallback: 'Không thể cập nhật thông tin nhóm.',
         );
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     } catch (_) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _pendingSaveInfoKey = null;
-      if (!mounted) return;
       setState(() {
         _savingInfo = false;
         _statusMessage = 'Không thể cập nhật thông tin nhóm.';
+        _statusOwnerId = expectedUserId;
         _isError = true;
       });
     }
@@ -375,6 +552,14 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     GroupMemberDto member,
   ) async {
     if (_anyBusy) return;
+    final session = ref.read(billSessionProvider);
+    final expectedGen = _sessionGeneration;
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null ||
+        session.userId != group.ownerId) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -395,10 +580,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || expectedGen != _sessionGeneration) {
+      return;
+    }
+    final currentSession = ref.read(billSessionProvider);
+    if (!currentSession.isAuthenticated ||
+        currentSession.sessionExpired ||
+        currentSession.userId != session.userId) {
+      return;
+    }
     setState(() {
       _removingMemberId = member.userId;
       _statusMessage = null;
+      _statusOwnerId = null;
       _isError = false;
     });
     try {
@@ -407,8 +601,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             member.userId,
             idempotencyKey: const Uuid().v4(),
           );
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       ref.invalidate(groupDetailProvider(widget.groupId));
+      ref.invalidate(groupBillsProvider(widget.groupId));
       ref.invalidate(groupsListProvider);
       ref.invalidate(billListProvider);
       ref.invalidate(unfilteredBillListProvider);
@@ -417,17 +612,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       setState(() {
         _removingMemberId = null;
         _statusMessage = 'Đã gỡ ${member.displayName} khỏi nhóm.';
+        _statusOwnerId = session.userId;
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _removingMemberId = null;
         _statusMessage = e.message;
+        _statusOwnerId = session.userId;
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _removingMemberId = null;
         _statusMessage = e.message.trim().isNotEmpty
@@ -436,13 +633,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 e,
                 fallback: 'Không thể gỡ thành viên lúc này.',
               );
+        _statusOwnerId = session.userId;
         _isError = true;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _removingMemberId = null;
         _statusMessage = 'Không thể gỡ thành viên lúc này.';
+        _statusOwnerId = session.userId;
         _isError = true;
       });
     }
@@ -450,6 +649,13 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
 
   Future<void> _confirmLeaveGroup(GroupDetailDto group) async {
     if (_anyBusy) return;
+    final session = ref.read(billSessionProvider);
+    final expectedGen = _sessionGeneration;
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -470,10 +676,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || expectedGen != _sessionGeneration) {
+      return;
+    }
+    final currentSession = ref.read(billSessionProvider);
+    if (!currentSession.isAuthenticated ||
+        currentSession.sessionExpired ||
+        currentSession.userId != session.userId) {
+      return;
+    }
     setState(() {
       _leavingGroup = true;
       _statusMessage = null;
+      _statusOwnerId = null;
       _isError = false;
     });
     try {
@@ -481,9 +696,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             group.id,
             idempotencyKey: const Uuid().v4(),
           );
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       ref.invalidate(groupsListProvider);
       ref.invalidate(groupDetailProvider(widget.groupId));
+      ref.invalidate(groupBillsProvider(widget.groupId));
       ref.invalidate(billListProvider);
       ref.invalidate(unfilteredBillListProvider);
       ref.invalidate(debtsSummaryProvider);
@@ -494,14 +710,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         context.go('/groups');
       }
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _leavingGroup = false;
         _statusMessage = e.message;
+        _statusOwnerId = session.userId;
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _leavingGroup = false;
         _statusMessage = e.message.trim().isNotEmpty
@@ -510,13 +727,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 e,
                 fallback: 'Không thể rời nhóm lúc này.',
               );
+        _statusOwnerId = session.userId;
         _isError = true;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _leavingGroup = false;
         _statusMessage = 'Không thể rời nhóm lúc này.';
+        _statusOwnerId = session.userId;
         _isError = true;
       });
     }
@@ -599,11 +818,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     required bool isOffline,
     required String? currentUserId,
   }) {
-    final activeCode = _inviteCode != null &&
+    final matchingCode = _inviteCode != null &&
             _inviteCode!.groupId == group.id &&
             _inviteCodeOwnerId == currentUserId
         ? _inviteCode
         : null;
+    final isExpiredCode =
+        matchingCode != null && matchingCode.isExpiredAt(_nowUtc());
+    final activeCode =
+        matchingCode != null && !isExpiredCode ? matchingCode : null;
     final expiresLabel = activeCode != null && activeCode.expiresAt.isNotEmpty
         ? formatDateTimeVi(activeCode.expiresAt)
         : null;
@@ -684,7 +907,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                     key: const Key('copy-invite-code-button'),
                     onPressed: _anyBusy
                         ? null
-                        : () => _copyInviteCode(activeCode),
+                        : () => _copyInviteCode(group, activeCode),
                     icon: const Icon(Icons.copy_rounded, size: 18),
                     label: const Text(
                       'Sao chép mã',
@@ -723,17 +946,31 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                   );
                 },
               ),
-            ] else
+            ] else ...[
+              if (isExpiredCode) ...[
+                const Text(
+                  'Mã mời nhóm trước đó đã hết hạn. Hãy tạo mã mới.',
+                  key: Key('group-invite-code-expired'),
+                  style: TextStyle(
+                    color: ExmaColors.dangerInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               FilledButton.icon(
                 key: const Key('generate-invite-code-button'),
                 onPressed: _anyBusy ? null : () => _generateInviteCode(group),
                 icon: const Icon(Icons.add_link_rounded, size: 19),
                 label: Text(
-                  _generatingInviteCode ? 'Đang tạo mã…' : 'Tạo mã mời nhóm',
+                  _generatingInviteCode
+                      ? 'Đang tạo mã…'
+                      : (isExpiredCode ? 'Tạo mã mời mới' : 'Tạo mã mời nhóm'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+            ],
             if (!isOffline && _inviteCodeError != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -937,7 +1174,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     required String? currentUserId,
   }) {
     final debtsAsync = ref.watch(debtsSummaryProvider(_groupDebtsArgs));
-    final billsAsync = ref.watch(unfilteredBillListProvider);
+    final billsAsync = ref.watch(groupBillsProvider(group.id));
 
     final createBillBtn = FilledButton.icon(
       key: const Key('group-create-bill'),
@@ -1100,7 +1337,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                   child: Text('Không tải được danh sách hóa đơn nhóm.'),
                 ),
                 TextButton(
-                  onPressed: () => ref.invalidate(unfilteredBillListProvider),
+                  onPressed: () => ref.invalidate(groupBillsProvider(group.id)),
                   child: const Text('Thử lại'),
                 ),
               ],
@@ -1117,16 +1354,36 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
               )
               .toList();
           if (groupBills.isEmpty) {
-            return const [
+            return [
               ExmaCalloutCard(
-                key: Key('group-bills-empty'),
+                key: const Key('group-bills-empty'),
                 child: Text(
-                  'Chưa có hóa đơn nào trong nhóm này. Bấm "Tạo hóa đơn nhóm" để thêm khoản chi đầu tiên.',
+                  billsEnv.isFromStaleCache || isStale
+                      ? 'Chưa có hóa đơn nhóm nào được lưu tạm ngoại tuyến.'
+                      : 'Chưa có hóa đơn nào trong nhóm này. Bấm "Tạo hóa đơn nhóm" để thêm khoản chi đầu tiên.',
                 ),
               ),
             ];
           }
           return [
+            if (billsEnv.isFromStaleCache)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Danh sách hóa đơn hiển thị từ dữ liệu đã lưu tạm.',
+                  key: Key('group-bills-stale-notice'),
+                  style: TextStyle(color: ExmaColors.mutedInk),
+                ),
+              ),
+            if (billsEnv.data.length >= 100)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Đang hiển thị 100 hóa đơn gần nhất của nhóm.',
+                  key: Key('group-bills-limit-notice'),
+                  style: TextStyle(color: ExmaColors.mutedInk),
+                ),
+              ),
             for (final b in groupBills)
               Card(
                 key: Key('group-bill-card-${b.id}'),
@@ -1283,6 +1540,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<SessionState>(billSessionProvider, (prev, next) {
+      if (_didSessionChange(prev, next)) {
+        setState(() => _resetSessionScopedState());
+      }
+    });
     final session = ref.watch(billSessionProvider);
     final detailAsync = ref.watch(groupDetailProvider(widget.groupId));
     final canPop = Navigator.of(context).canPop();
@@ -1324,7 +1586,29 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       ),
       data: (env) {
         final group = env.data;
-        final isOwnerAccount = session.userId == group.ownerId;
+        if (group.id != widget.groupId) {
+          return BillPage(
+            title: 'Chi tiết nhóm',
+            children: [
+              const Text('Dữ liệu nhóm không khớp. Vui lòng tải lại.'),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () =>
+                    ref.invalidate(groupDetailProvider(widget.groupId)),
+                child: const Text('Thử lại'),
+              ),
+            ],
+          );
+        }
+        final isOwnerAccount = session.isAuthenticated &&
+            !session.sessionExpired &&
+            session.userId == group.ownerId;
+        final visibleStatusMessage = _statusMessage != null &&
+                session.isAuthenticated &&
+                !session.sessionExpired &&
+                _statusOwnerId == session.userId
+            ? _statusMessage
+            : null;
 
         return BillPage(
           title: group.name,
@@ -1364,7 +1648,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             ],
             const SizedBox(height: 12),
             _buildTabBar(),
-            if (_statusMessage != null) ...[
+            if (visibleStatusMessage != null) ...[
               const SizedBox(height: 12),
               Container(
                 key: const Key('group-detail-status-banner'),
@@ -1374,7 +1658,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Text(
-                  _statusMessage!,
+                  visibleStatusMessage,
                   style: TextStyle(
                     color: _isError
                         ? ExmaColors.dangerInk

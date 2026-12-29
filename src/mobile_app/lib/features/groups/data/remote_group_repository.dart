@@ -11,16 +11,38 @@ class RemoteGroupRepository implements GroupRepository {
   final ApiClient _client;
   final AccountReadCacheStore? _cacheStore;
   final String? _userId;
+  final String? Function()? _activeUserId;
 
   const RemoteGroupRepository(
     this._client, {
     AccountReadCacheStore? cacheStore,
     String? userId,
+    String? Function()? activeUserId,
   })  : _cacheStore = cacheStore,
-        _userId = userId;
+        _userId = userId,
+        _activeUserId = activeUserId;
+
+  bool get _isSessionActive {
+    final resolver = _activeUserId;
+    if (resolver == null) return true;
+    return _userId != null && _userId.isNotEmpty && resolver() == _userId;
+  }
+
+  void _ensureSessionActive() {
+    if (!_isSessionActive) {
+      throw const ApiError(
+        statusCode: 401,
+        code: 'SESSION_CHANGED',
+        message: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.',
+      );
+    }
+  }
 
   bool get _canUseCache =>
-      _cacheStore != null && _userId != null && _userId.isNotEmpty;
+      _cacheStore != null &&
+      _userId != null &&
+      _userId.isNotEmpty &&
+      _isSessionActive;
 
   bool _isOfflineError(Object error) {
     if (error is SocketException) return true;
@@ -42,13 +64,24 @@ class RemoteGroupRepository implements GroupRepository {
           .toList();
       if (_canUseCache) {
         try {
-          await _cacheStore!.put(
+          final existingList = await _cacheStore!.get(
             userId: _userId!,
             entityType: 'GROUP_LIST',
             entityId: 'my_groups',
+          );
+          final existingVersion = (existingList?['version'] as int?) ?? 1;
+          final existingFetched = existingList?['fetched_at'] as DateTime?;
+          final effectiveFetched = existingFetched != null &&
+                  res.serverTime.isBefore(existingFetched)
+              ? existingFetched
+              : res.serverTime;
+          await _cacheStore.put(
+            userId: _userId,
+            entityType: 'GROUP_LIST',
+            entityId: 'my_groups',
             payload: {'items': groups.map((g) => g.toJson()).toList()},
-            version: 1,
-            fetchedAt: res.serverTime,
+            version: existingVersion,
+            fetchedAt: effectiveFetched,
           );
           for (final g in groups) {
             await _cacheStore.put(
@@ -93,6 +126,12 @@ class RemoteGroupRepository implements GroupRepository {
     try {
       final res = await _client.get('/groups/$groupId');
       final group = GroupDetailDto.fromJson(res.data);
+      if (group.id != groupId) {
+        throw const ApiError(
+          code: 'INVALID_RESPONSE',
+          message: 'Dữ liệu nhóm trả về không khớp. Vui lòng thử lại.',
+        );
+      }
       if (_canUseCache) {
         try {
           await _cacheStore!.put(
@@ -108,7 +147,11 @@ class RemoteGroupRepository implements GroupRepository {
       return DataEnvelope(data: group, fetchedAt: res.serverTime);
     } on ApiError catch (e) {
       if (e.statusCode == 403 || e.statusCode == 404) {
-        await _invalidateGroupCache(groupId, includeBills: true);
+        await _invalidateGroupCache(
+          groupId,
+          pruneGroupList: true,
+          includeBills: true,
+        );
       }
       if (_canUseCache && _isOfflineError(e)) {
         final cached = await _readCachedGroup(groupId);
@@ -323,9 +366,40 @@ class RemoteGroupRepository implements GroupRepository {
     return ProposalReviewResultDto.fromJson(res.data);
   }
 
+  Future<void> _pruneGroupFromListCache(String groupId) async {
+    if (!_canUseCache) return;
+    try {
+      final cachedList = await _cacheStore!.get(
+        userId: _userId!,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+      );
+      if (cachedList == null) return;
+      final payload = cachedList['payload'] as Map<String, dynamic>;
+      final rawItems = (payload['items'] as List?) ?? const [];
+      final remaining = rawItems
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((item) => item['id'] != groupId)
+          .toList();
+      if (remaining.length == rawItems.length) return;
+      final existingVersion = (cachedList['version'] as int?) ?? 1;
+      final existingFetched = cachedList['fetched_at'] as DateTime?;
+      await _cacheStore.put(
+        userId: _userId,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+        payload: {'items': remaining},
+        version: existingVersion,
+        fetchedAt: existingFetched ?? DateTime.now().toUtc(),
+      );
+    } catch (_) {}
+  }
+
   Future<void> _invalidateGroupCache(
     String groupId, {
     bool invalidateGroupList = false,
+    bool pruneGroupList = false,
     bool includeBills = false,
   }) async {
     if (!_canUseCache) return;
@@ -341,6 +415,8 @@ class RemoteGroupRepository implements GroupRepository {
           entityType: 'GROUP_LIST',
           entityId: 'my_groups',
         );
+      } else if (pruneGroupList) {
+        await _pruneGroupFromListCache(groupId);
       }
       if (includeBills) {
         await _cacheStore.deleteBillsForScope(
@@ -356,6 +432,7 @@ class RemoteGroupRepository implements GroupRepository {
     String groupId, {
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     await _client.post(
       '/groups/$groupId/leave',
       idempotencyKey: idempotencyKey,
@@ -363,7 +440,7 @@ class RemoteGroupRepository implements GroupRepository {
     );
     await _invalidateGroupCache(
       groupId,
-      invalidateGroupList: true,
+      pruneGroupList: true,
       includeBills: true,
     );
   }
@@ -374,14 +451,17 @@ class RemoteGroupRepository implements GroupRepository {
     String memberUserId, {
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     await _client.delete(
       '/groups/$groupId/members/$memberUserId',
       idempotencyKey: idempotencyKey,
     );
+    final removedSelf = memberUserId == _userId;
     await _invalidateGroupCache(
       groupId,
-      invalidateGroupList: true,
-      includeBills: memberUserId == _userId,
+      invalidateGroupList: !removedSelf,
+      pruneGroupList: removedSelf,
+      includeBills: removedSelf,
     );
   }
 
@@ -390,12 +470,32 @@ class RemoteGroupRepository implements GroupRepository {
     String groupId, {
     required String idempotencyKey,
   }) async {
-    final res = await _client.post(
-      '/groups/$groupId/invite-code',
-      idempotencyKey: idempotencyKey,
-      body: const <String, dynamic>{},
-    );
-    return GroupInviteCodeDto.fromJson(res.data);
+    _ensureSessionActive();
+    try {
+      final res = await _client.post(
+        '/groups/$groupId/invite-code',
+        idempotencyKey: idempotencyKey,
+        body: const <String, dynamic>{},
+      );
+      _ensureSessionActive();
+      final dto = GroupInviteCodeDto.fromJson(res.data);
+      if (dto.groupId != groupId || dto.code.isEmpty) {
+        throw const ApiError(
+          code: 'INVALID_RESPONSE',
+          message: 'Mã mời nhóm trả về không khớp. Vui lòng thử lại.',
+        );
+      }
+      return dto;
+    } on ApiError catch (e) {
+      if (e.statusCode == 404) {
+        await _invalidateGroupCache(
+          groupId,
+          pruneGroupList: true,
+          includeBills: true,
+        );
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -403,13 +503,21 @@ class RemoteGroupRepository implements GroupRepository {
     required String code,
     required String idempotencyKey,
   }) async {
+    _ensureSessionActive();
     final normalized = normalizeGroupInviteCode(code);
     final res = await _client.post(
       '/groups/join-by-code',
       idempotencyKey: idempotencyKey,
       body: {'code': normalized},
     );
+    _ensureSessionActive();
     final result = JoinGroupByCodeResultDto.fromJson(res.data);
+    if (result.groupId.trim().isEmpty || result.group.id != result.groupId) {
+      throw const ApiError(
+        code: 'INVALID_RESPONSE',
+        message: 'Phản hồi tham gia nhóm không hợp lệ. Vui lòng thử lại.',
+      );
+    }
     if (_canUseCache && !result.group.isArchived) {
       try {
         await _cacheStore!.put(
@@ -425,22 +533,29 @@ class RemoteGroupRepository implements GroupRepository {
           entityType: 'GROUP_LIST',
           entityId: 'my_groups',
         );
-        if (cachedList != null) {
-          final payload = cachedList['payload'] as Map<String, dynamic>;
-          final existing = ((payload['items'] as List?) ?? const [])
-              .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
-              .where((g) => g.id != result.group.id && !g.isArchived)
-              .toList();
-          final updated = [result.group, ...existing];
-          await _cacheStore.put(
-            userId: _userId,
-            entityType: 'GROUP_LIST',
-            entityId: 'my_groups',
-            payload: {'items': updated.map((g) => g.toJson()).toList()},
-            version: 1,
-            fetchedAt: res.serverTime,
-          );
-        }
+        final existing = cachedList == null
+            ? const <GroupDetailDto>[]
+            : (((cachedList['payload'] as Map<String, dynamic>)['items']
+                        as List?) ??
+                    const [])
+                .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
+                .where((g) => g.id != result.group.id && !g.isArchived)
+                .toList();
+        final updated = [result.group, ...existing];
+        final existingVersion = (cachedList?['version'] as int?) ?? 1;
+        final existingFetched = cachedList?['fetched_at'] as DateTime?;
+        final effectiveFetched =
+            existingFetched != null && res.serverTime.isBefore(existingFetched)
+                ? existingFetched
+                : res.serverTime;
+        await _cacheStore.put(
+          userId: _userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+          payload: {'items': updated.map((g) => g.toJson()).toList()},
+          version: existingVersion,
+          fetchedAt: effectiveFetched,
+        );
       } catch (_) {}
     }
     return result;

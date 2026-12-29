@@ -21,13 +21,36 @@ class GroupsListScreen extends ConsumerStatefulWidget {
 }
 
 class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
+  int _sessionGeneration = 0;
   String? _busyInvitationId;
   String? _feedbackMessage;
+  String? _feedbackOwnerId;
   bool _isErrorFeedback = false;
   NetworkUncertainException? _uncertain;
   String? _pendingInvitationId;
   String? _pendingAction;
   String? _pendingKey;
+
+  bool _didSessionChange(SessionState? prev, SessionState next) {
+    if (prev == null) return false;
+    return prev.mode != next.mode ||
+        prev.userId != next.userId ||
+        prev.scopeNamespace != next.scopeNamespace ||
+        prev.sessionExpired != next.sessionExpired;
+  }
+
+  void _resetSessionScopedState() {
+    _sessionGeneration++;
+    _busyInvitationId = null;
+    _feedbackMessage = null;
+    _feedbackOwnerId = null;
+    _isErrorFeedback = false;
+    _uncertain = null;
+    _clearPending();
+    if (mounted) {
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    }
+  }
 
   Future<void> _refreshAll() async {
     ref.invalidate(groupsListProvider);
@@ -42,10 +65,19 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
 
   Future<void> _respond(GroupInvitationDto inv, String action) async {
     if (_busyInvitationId != null || _uncertain != null) return;
+    final session = ref.read(billSessionProvider);
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null) {
+      return;
+    }
+    final expectedGen = _sessionGeneration;
+    final expectedUserId = session.userId!;
     final key = const Uuid().v4();
     setState(() {
       _busyInvitationId = inv.id;
       _feedbackMessage = null;
+      _feedbackOwnerId = null;
       _isErrorFeedback = false;
       _pendingInvitationId = inv.id;
       _pendingAction = action;
@@ -58,11 +90,12 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             action: action,
             idempotencyKey: key,
           );
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _clearPending();
-      if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
       if (action == 'ACCEPT') {
+        ref.invalidate(groupBillsProvider(inv.groupId));
         ref.invalidate(billListProvider);
         ref.invalidate(unfilteredBillListProvider);
         ref.invalidate(myPersonalDebtsProvider);
@@ -73,23 +106,25 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
         _feedbackMessage = action == 'ACCEPT'
             ? 'Đã tham gia nhóm ${inv.groupName}.'
             : 'Đã từ chối lời mời vào ${inv.groupName}.';
+        _feedbackOwnerId = expectedUserId;
         _isErrorFeedback = false;
       });
       if (action == 'ACCEPT') {
         context.push('/groups/${inv.groupId}');
       }
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _busyInvitationId = null;
         _uncertain = e;
       });
     } on ApiError catch (e) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _clearPending();
-      if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
       if (action == 'ACCEPT') {
+        ref.invalidate(groupBillsProvider(inv.groupId));
         ref.invalidate(billListProvider);
         ref.invalidate(unfilteredBillListProvider);
         ref.invalidate(myPersonalDebtsProvider);
@@ -101,14 +136,16 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
           e,
           fallback: 'Không thể phản hồi lời mời lúc này.',
         );
+        _feedbackOwnerId = expectedUserId;
         _isErrorFeedback = true;
       });
     } catch (_) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _clearPending();
-      if (!mounted) return;
       setState(() {
         _busyInvitationId = null;
         _feedbackMessage = 'Không thể phản hồi lời mời lúc này.';
+        _feedbackOwnerId = expectedUserId;
         _isErrorFeedback = true;
       });
     }
@@ -118,19 +155,27 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
     final invId = _pendingInvitationId;
     final action = _pendingAction;
     final key = _pendingKey;
+    final session = ref.read(billSessionProvider);
     if (_busyInvitationId != null ||
         invId == null ||
         action == null ||
-        key == null) {
+        key == null ||
+        !session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null) {
       return;
     }
+    final expectedGen = _sessionGeneration;
+    final expectedUserId = session.userId!;
     setState(() {
       _busyInvitationId = invId;
       _feedbackMessage = null;
+      _feedbackOwnerId = null;
     });
     try {
       final incoming =
           await ref.read(groupRepositoryProvider).listIncomingInvitations();
+      if (!mounted || expectedGen != _sessionGeneration) return;
       final stillPending = incoming.data.any((i) => i.id == invId);
       if (stillPending) {
         await ref.read(groupRepositoryProvider).respondInvitation(
@@ -139,8 +184,8 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
               idempotencyKey: key,
             );
       }
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _clearPending();
-      if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
       if (action == 'ACCEPT') {
@@ -155,17 +200,18 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
         _feedbackMessage = action == 'ACCEPT'
             ? 'Đã xác nhận tham gia nhóm.'
             : 'Đã xác nhận từ chối lời mời.';
+        _feedbackOwnerId = expectedUserId;
         _isErrorFeedback = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _busyInvitationId = null;
         _uncertain = e;
       });
     } on ApiError catch (e) {
+      if (!mounted || expectedGen != _sessionGeneration) return;
       _clearPending();
-      if (!mounted) return;
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
       if (action == 'ACCEPT') {
@@ -181,14 +227,16 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
           e,
           fallback: 'Không thể kiểm tra phản hồi lời mời lúc này.',
         );
+        _feedbackOwnerId = expectedUserId;
         _isErrorFeedback = true;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || expectedGen != _sessionGeneration) return;
       setState(() {
         _busyInvitationId = null;
         _feedbackMessage =
             'Chưa kết nối được máy chủ. Vui lòng thử kiểm tra lại khi có mạng.';
+        _feedbackOwnerId = expectedUserId;
         _isErrorFeedback = true;
       });
     }
@@ -202,19 +250,50 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
 
   Future<void> _openJoinByCodeDialog() async {
     if (_busyInvitationId != null || _uncertain != null) return;
-    final callerUserId = ref.read(billSessionProvider).userId;
+    final callerSession = ref.read(billSessionProvider);
+    if (!callerSession.isAuthenticated ||
+        callerSession.sessionExpired ||
+        callerSession.userId == null ||
+        callerSession.userId!.isEmpty) {
+      return;
+    }
+    final expectedGen = _sessionGeneration;
+    final callerMode = callerSession.mode;
+    final callerUserId = callerSession.userId!;
+    final callerScopeNamespace = callerSession.scopeNamespace;
     final joined = await showDialog<JoinGroupByCodeResultDto>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _JoinGroupByCodeDialog(
+        expectedMode: callerMode,
         expectedUserId: callerUserId,
+        expectedScopeNamespace: callerScopeNamespace,
       ),
     );
 
-    if (joined == null || !mounted) return;
-    if (ref.read(billSessionProvider).userId != callerUserId) return;
+    if (joined == null || !mounted || expectedGen != _sessionGeneration) return;
+    final currentSession = ref.read(billSessionProvider);
+    if (!currentSession.isAuthenticated ||
+        currentSession.sessionExpired ||
+        currentSession.mode != callerMode ||
+        currentSession.userId != callerUserId ||
+        currentSession.scopeNamespace != callerScopeNamespace) {
+      return;
+    }
+    if (joined.groupId.trim().isEmpty ||
+        joined.group.id != joined.groupId ||
+        joined.group.isArchived) {
+      setState(() {
+        _feedbackMessage =
+            'Dữ liệu nhóm trả về không hợp lệ. Vui lòng thử lại.';
+        _feedbackOwnerId = callerUserId;
+        _isErrorFeedback = true;
+      });
+      return;
+    }
     ref.invalidate(groupsListProvider);
     ref.invalidate(groupDetailProvider(joined.groupId));
+    ref.invalidate(groupBillsProvider(joined.groupId));
     ref.invalidate(incomingInvitationsProvider);
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
@@ -225,6 +304,7 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
       _feedbackMessage = joined.alreadyMember
           ? 'Bạn đã là thành viên của nhóm ${joined.groupName}.'
           : 'Đã tham gia nhóm ${joined.groupName}.';
+      _feedbackOwnerId = callerUserId;
       _isErrorFeedback = false;
     });
     context.push('/groups/${joined.groupId}');
@@ -232,10 +312,22 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<SessionState>(billSessionProvider, (prev, next) {
+      if (_didSessionChange(prev, next)) {
+        setState(() => _resetSessionScopedState());
+      }
+    });
+    final session = ref.watch(billSessionProvider);
     final groupsAsync = ref.watch(groupsListProvider);
     final invitationsAsync = ref.watch(incomingInvitationsProvider);
     final isStale = groupsAsync.valueOrNull?.isFromStaleCache ?? false;
     final canPop = Navigator.of(context).canPop();
+    final visibleFeedback = _feedbackMessage != null &&
+            session.isAuthenticated &&
+            !session.sessionExpired &&
+            _feedbackOwnerId == session.userId
+        ? _feedbackMessage
+        : null;
 
     if (_uncertain != null) {
       return PopScope(
@@ -348,7 +440,7 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (_feedbackMessage != null) ...[
+          if (visibleFeedback != null) ...[
             const SizedBox(height: 6),
             ExmaCalloutCard(
               backgroundColor:
@@ -357,7 +449,7 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
                   ? const Color(0xFFF3C8C2)
                   : ExmaColors.calloutBorder,
               child: Text(
-                _feedbackMessage!,
+                visibleFeedback,
                 style: TextStyle(
                   color: _isErrorFeedback
                       ? ExmaColors.dangerInk
@@ -545,9 +637,15 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
 }
 
 class _JoinGroupByCodeDialog extends ConsumerStatefulWidget {
-  final String? expectedUserId;
+  final AppMode expectedMode;
+  final String expectedUserId;
+  final String expectedScopeNamespace;
 
-  const _JoinGroupByCodeDialog({required this.expectedUserId});
+  const _JoinGroupByCodeDialog({
+    required this.expectedMode,
+    required this.expectedUserId,
+    required this.expectedScopeNamespace,
+  });
 
   @override
   ConsumerState<_JoinGroupByCodeDialog> createState() =>
@@ -559,12 +657,44 @@ class _JoinGroupByCodeDialogState
   final _codeCtrl = TextEditingController();
   String? _dialogError;
   String? _pendingJoinKey;
+  String? _pendingJoinNormalizedCode;
   bool _submitting = false;
+  bool _sessionInvalidated = false;
+  bool _dismissing = false;
 
   @override
   void dispose() {
     _codeCtrl.dispose();
     super.dispose();
+  }
+
+  bool _isExpectedSession(SessionState session) =>
+      session.isAuthenticated &&
+      !session.sessionExpired &&
+      session.mode == widget.expectedMode &&
+      session.userId == widget.expectedUserId &&
+      session.scopeNamespace == widget.expectedScopeNamespace;
+
+  bool _shouldRetainIdempotencyKey(ApiError e) =>
+      e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+      e.code == 'NETWORK_ERROR' ||
+      e.code == 'OFFLINE' ||
+      e.statusCode == 408 ||
+      (e.statusCode != null && e.statusCode! >= 500);
+
+  void _dismissForSessionChange() {
+    _sessionInvalidated = true;
+    _pendingJoinKey = null;
+    _pendingJoinNormalizedCode = null;
+    if (_dismissing || !mounted) return;
+    _dismissing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop();
+      }
+    });
   }
 
   String _formatJoinCodeError(ApiError e) {
@@ -587,7 +717,12 @@ class _JoinGroupByCodeDialogState
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting || _sessionInvalidated || _dismissing) return;
+    final liveSession = ref.read(billSessionProvider);
+    if (!_isExpectedSession(liveSession)) {
+      _dismissForSessionChange();
+      return;
+    }
     final normalized = normalizeGroupInviteCode(_codeCtrl.text);
     if (normalized.isEmpty) {
       setState(() => _dialogError = 'Vui lòng nhập mã mời nhóm.');
@@ -597,10 +732,15 @@ class _JoinGroupByCodeDialogState
       setState(() => _dialogError = 'Mã mời nhóm không hợp lệ.');
       return;
     }
+    if (_pendingJoinNormalizedCode != normalized) {
+      _pendingJoinKey = null;
+      _pendingJoinNormalizedCode = normalized;
+    }
     final key = _pendingJoinKey ?? const Uuid().v4();
     setState(() {
       _submitting = true;
       _pendingJoinKey = key;
+      _pendingJoinNormalizedCode = normalized;
       _dialogError = null;
     });
     try {
@@ -609,13 +749,32 @@ class _JoinGroupByCodeDialogState
             idempotencyKey: key,
           );
       if (!mounted) return;
-      if (ref.read(billSessionProvider).userId != widget.expectedUserId) {
-        Navigator.of(context).pop();
+      if (_sessionInvalidated ||
+          !_isExpectedSession(ref.read(billSessionProvider))) {
+        _dismissForSessionChange();
         return;
       }
+      if (result.groupId.trim().isEmpty ||
+          result.group.id != result.groupId ||
+          result.group.isArchived) {
+        _pendingJoinKey = null;
+        _pendingJoinNormalizedCode = null;
+        setState(() {
+          _submitting = false;
+          _dialogError = 'Dữ liệu nhóm trả về không hợp lệ. Vui lòng thử lại.';
+        });
+        return;
+      }
+      _pendingJoinKey = null;
+      _pendingJoinNormalizedCode = null;
       Navigator.of(context).pop(result);
     } on NetworkUncertainException catch (e) {
       if (!mounted) return;
+      if (_sessionInvalidated ||
+          !_isExpectedSession(ref.read(billSessionProvider))) {
+        _dismissForSessionChange();
+        return;
+      }
       setState(() {
         _submitting = false;
         _dialogError = e.message.trim().isNotEmpty
@@ -623,19 +782,29 @@ class _JoinGroupByCodeDialogState
             : 'Kết nối gián đoạn. Bấm Tham gia lại để kiểm tra với cùng khóa giao dịch.';
       });
     } on ApiError catch (e) {
-      if (e.code != 'IDEMPOTENCY_IN_PROGRESS' &&
-          e.code != 'NETWORK_ERROR' &&
-          e.code != 'OFFLINE') {
-        _pendingJoinKey = null;
-      }
       if (!mounted) return;
+      if (_sessionInvalidated ||
+          !_isExpectedSession(ref.read(billSessionProvider))) {
+        _dismissForSessionChange();
+        return;
+      }
+      if (!_shouldRetainIdempotencyKey(e)) {
+        _pendingJoinKey = null;
+        _pendingJoinNormalizedCode = null;
+      }
       setState(() {
         _submitting = false;
         _dialogError = _formatJoinCodeError(e);
       });
     } catch (_) {
-      _pendingJoinKey = null;
       if (!mounted) return;
+      if (_sessionInvalidated ||
+          !_isExpectedSession(ref.read(billSessionProvider))) {
+        _dismissForSessionChange();
+        return;
+      }
+      _pendingJoinKey = null;
+      _pendingJoinNormalizedCode = null;
       setState(() {
         _submitting = false;
         _dialogError = 'Không thể tham gia nhóm lúc này. Vui lòng thử lại.';
@@ -645,6 +814,21 @@ class _JoinGroupByCodeDialogState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<SessionState>(billSessionProvider, (_, next) {
+      if (!_isExpectedSession(next)) {
+        _sessionInvalidated = true;
+        if (!_submitting) {
+          _dismissForSessionChange();
+        }
+      }
+    });
+
+    final sessionValid =
+        !_sessionInvalidated && _isExpectedSession(ref.watch(billSessionProvider));
+    if (!sessionValid && !_submitting) {
+      _dismissForSessionChange();
+    }
+
     return PopScope(
       canPop: !_submitting,
       child: AlertDialog(
@@ -662,18 +846,24 @@ class _JoinGroupByCodeDialogState
               TextField(
                 key: const Key('join-group-code-input'),
                 controller: _codeCtrl,
-                enabled: !_submitting,
+                enabled: !_submitting && sessionValid,
                 autofocus: true,
                 maxLength: 32,
                 textCapitalization: TextCapitalization.characters,
                 textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  _pendingJoinKey = null;
+                onChanged: (value) {
+                  final normalized = normalizeGroupInviteCode(value);
+                  if (_pendingJoinNormalizedCode != null &&
+                      normalized != _pendingJoinNormalizedCode) {
+                    _pendingJoinKey = null;
+                    _pendingJoinNormalizedCode = null;
+                  }
                   if (_dialogError != null) {
                     setState(() => _dialogError = null);
                   }
                 },
-                onSubmitted: _submitting ? null : (_) => _submit(),
+                onSubmitted:
+                    (_submitting || !sessionValid) ? null : (_) => _submit(),
                 decoration: const InputDecoration(
                   labelText: 'Mã mời nhóm',
                   hintText: 'EXMA7K9P',
@@ -702,7 +892,7 @@ class _JoinGroupByCodeDialogState
           ),
           FilledButton(
             key: const Key('submit-join-group-by-code'),
-            onPressed: _submitting ? null : _submit,
+            onPressed: (_submitting || !sessionValid) ? null : _submit,
             child: Text(_submitting ? 'Đang tham gia…' : 'Tham gia'),
           ),
         ],

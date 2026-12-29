@@ -315,6 +315,14 @@ class GroupInviteCodeDto {
     required this.groupId,
   });
 
+  DateTime? get expiresAtUtc => DateTime.tryParse(expiresAt.trim())?.toUtc();
+
+  bool isExpiredAt(DateTime nowUtc) {
+    final exp = expiresAtUtc;
+    if (exp == null) return true;
+    return !exp.isAfter(nowUtc.toUtc());
+  }
+
   factory GroupInviteCodeDto.fromJson(Map<String, dynamic> json) =>
       GroupInviteCodeDto(
         code: normalizeGroupInviteCode((json['code'] as String?) ?? ''),
