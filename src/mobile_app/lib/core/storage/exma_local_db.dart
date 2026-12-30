@@ -353,6 +353,441 @@ class AccountReadCacheStore {
 /// Extension helpers so cache invalidation works without adding breaking
 /// methods to [AccountReadCacheStore] implementers.
 extension AccountReadCacheInvalidation on AccountReadCacheStore {
+  static const _groupEpochEntityType = 'GROUP_LIST_EPOCH';
+  static const _groupEpochEntityId = 'my_groups';
+
+  /// Reads the monotonic epoch used to reject out-of-order group cache writes
+  /// after joins or membership revocations.
+  Future<int> readGroupCacheEpoch({required String userId}) async {
+    if (runtimeType != AccountReadCacheStore) {
+      final row = await get(
+        userId: userId,
+        entityType: _groupEpochEntityType,
+        entityId: _groupEpochEntityId,
+      );
+      return (row?['version'] as int?) ?? 0;
+    }
+    final db = await _localDb.database;
+    return _readGroupEpochInTxn(db, userId);
+  }
+
+  /// Atomically stores a `GROUP_LIST` snapshot and its `GROUP` rows if and only
+  /// if [expectedEpoch] matches the current epoch and [fetchedAt] is not older
+  /// than the existing `GROUP_LIST` timestamp. Never promotes timestamps.
+  /// When [evictAbsentGroupId] is provided and absent from [groups], atomically
+  /// removes its `GROUP` row (and optionally its cached bills) and bumps the
+  /// group cache epoch in the same transaction.
+  Future<bool> putGroupListSnapshot({
+    required String userId,
+    required List<Map<String, dynamic>> groups,
+    required DateTime fetchedAt,
+    required int expectedEpoch,
+    String? evictAbsentGroupId,
+    bool includeBillsOnEvict = false,
+  }) async {
+    final effectiveFetchedAt = fetchedAt.toUtc();
+    final shouldEvictAbsent = evictAbsentGroupId != null &&
+        evictAbsentGroupId.isNotEmpty &&
+        !groups.any((g) => g['id'] == evictAbsentGroupId);
+    if (runtimeType != AccountReadCacheStore) {
+      final currentEpoch = await readGroupCacheEpoch(userId: userId);
+      if (currentEpoch != expectedEpoch) return false;
+      final existing = await get(
+        userId: userId,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+      );
+      final existingFetched = (existing?['fetched_at'] as DateTime?)?.toUtc();
+      if (existingFetched != null &&
+          effectiveFetchedAt.isBefore(existingFetched)) {
+        return false;
+      }
+      await put(
+        userId: userId,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+        payload: {'items': groups},
+        version: (existing?['version'] as int?) ?? 1,
+        fetchedAt: effectiveFetchedAt,
+      );
+      for (final g in groups) {
+        final id = g['id'];
+        if (id is String && id.isNotEmpty) {
+          await put(
+            userId: userId,
+            entityType: 'GROUP',
+            entityId: id,
+            payload: g,
+            version: (g['version'] as int?) ?? 1,
+            fetchedAt: effectiveFetchedAt,
+          );
+        }
+      }
+      if (shouldEvictAbsent) {
+        await delete(
+          userId: userId,
+          entityType: 'GROUP',
+          entityId: evictAbsentGroupId,
+        );
+        if (includeBillsOnEvict) {
+          await deleteBillsForScope(
+            userId: userId,
+            groupId: evictAbsentGroupId,
+          );
+        }
+        await put(
+          userId: userId,
+          entityType: _groupEpochEntityType,
+          entityId: _groupEpochEntityId,
+          payload: const <String, dynamic>{},
+          version: currentEpoch + 1,
+          fetchedAt: effectiveFetchedAt,
+        );
+      }
+      return true;
+    }
+
+    final db = await _localDb.database;
+    return db.transaction((txn) async {
+      final currentEpoch = await _readGroupEpochInTxn(txn, userId);
+      if (currentEpoch != expectedEpoch) return false;
+
+      final existing = await txn.query(
+        'account_read_cache',
+        columns: ['version', 'fetched_at'],
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, 'GROUP_LIST', 'my_groups'],
+        limit: 1,
+      );
+      var listVersion = 1;
+      if (existing.isNotEmpty) {
+        listVersion = (existing.first['version'] as int?) ?? 1;
+        final existingFetched = DateTime.tryParse(
+          (existing.first['fetched_at'] as String?) ?? '',
+        )?.toUtc();
+        if (existingFetched != null &&
+            effectiveFetchedAt.isBefore(existingFetched)) {
+          return false;
+        }
+      }
+
+      await txn.insert(
+        'account_read_cache',
+        {
+          'user_id': userId,
+          'entity_type': 'GROUP_LIST',
+          'entity_id': 'my_groups',
+          'payload_json': jsonEncode({'items': groups}),
+          'version': listVersion,
+          'fetched_at': effectiveFetchedAt.toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      for (final g in groups) {
+        await _putGroupRowInTxn(
+          txn,
+          userId: userId,
+          groupJson: g,
+          fetchedAt: effectiveFetchedAt,
+        );
+      }
+      if (shouldEvictAbsent) {
+        await txn.delete(
+          'account_read_cache',
+          where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+          whereArgs: [userId, 'GROUP', evictAbsentGroupId],
+        );
+        if (includeBillsOnEvict) {
+          await _deleteBillsForScopeInTxn(
+            txn,
+            userId: userId,
+            groupId: evictAbsentGroupId,
+          );
+        }
+        await _bumpGroupEpochInTxn(txn, userId, effectiveFetchedAt);
+      }
+      return true;
+    });
+  }
+
+  /// Atomically stores a single `GROUP` row if [expectedEpoch] still matches
+  /// the current group cache epoch. Prevents a delayed 200 from resurrecting a
+  /// revoked group.
+  Future<bool> putGroupSnapshot({
+    required String userId,
+    required Map<String, dynamic> groupJson,
+    required DateTime fetchedAt,
+    required int expectedEpoch,
+  }) async {
+    final effectiveFetchedAt = fetchedAt.toUtc();
+    if (runtimeType != AccountReadCacheStore) {
+      final currentEpoch = await readGroupCacheEpoch(userId: userId);
+      if (currentEpoch != expectedEpoch) return false;
+      final id = groupJson['id'];
+      if (id is! String || id.isEmpty) return false;
+      await put(
+        userId: userId,
+        entityType: 'GROUP',
+        entityId: id,
+        payload: groupJson,
+        version: (groupJson['version'] as int?) ?? 1,
+        fetchedAt: effectiveFetchedAt,
+      );
+      return true;
+    }
+
+    final db = await _localDb.database;
+    return db.transaction((txn) async {
+      final currentEpoch = await _readGroupEpochInTxn(txn, userId);
+      if (currentEpoch != expectedEpoch) return false;
+      return _putGroupRowInTxn(
+        txn,
+        userId: userId,
+        groupJson: groupJson,
+        fetchedAt: effectiveFetchedAt,
+      );
+    });
+  }
+
+  /// Atomically upserts a newly joined group into `GROUP` and `GROUP_LIST`
+  /// (cold or warm cache) and bumps the group cache epoch so earlier in-flight
+  /// `listGroups()` responses cannot overwrite it. If [expectedEpoch] is given
+  /// and the epoch drifted while the join was in flight, returns `false`
+  /// without mutating cache so the caller can reconcile authoritatively.
+  /// Never promotes timestamps.
+  Future<bool> upsertJoinedGroupCache({
+    required String userId,
+    required Map<String, dynamic> groupJson,
+    required DateTime fetchedAt,
+    int? expectedEpoch,
+  }) async {
+    final groupId = groupJson['id'];
+    if (groupId is! String || groupId.isEmpty) return false;
+    final effectiveFetchedAt = fetchedAt.toUtc();
+
+    if (runtimeType != AccountReadCacheStore) {
+      final epoch = await readGroupCacheEpoch(userId: userId);
+      if (expectedEpoch != null && epoch != expectedEpoch) return false;
+      final existing = await get(
+        userId: userId,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+      );
+      final existingFetched = (existing?['fetched_at'] as DateTime?)?.toUtc();
+      if (existingFetched != null &&
+          effectiveFetchedAt.isBefore(existingFetched)) {
+        return false;
+      }
+      await put(
+        userId: userId,
+        entityType: 'GROUP',
+        entityId: groupId,
+        payload: groupJson,
+        version: (groupJson['version'] as int?) ?? 1,
+        fetchedAt: effectiveFetchedAt,
+      );
+      final payload = existing?['payload'] as Map<String, dynamic>?;
+      final rawItems = (payload?['items'] as List?) ?? const [];
+      final kept = rawItems
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((g) => g['id'] != groupId && g['is_archived'] != true)
+          .toList();
+      await put(
+        userId: userId,
+        entityType: 'GROUP_LIST',
+        entityId: 'my_groups',
+        payload: {
+          'items': [groupJson, ...kept],
+        },
+        version: (existing?['version'] as int?) ?? 1,
+        fetchedAt: effectiveFetchedAt,
+      );
+      await put(
+        userId: userId,
+        entityType: _groupEpochEntityType,
+        entityId: _groupEpochEntityId,
+        payload: const <String, dynamic>{},
+        version: epoch + 1,
+        fetchedAt: effectiveFetchedAt,
+      );
+      return true;
+    }
+
+    final db = await _localDb.database;
+    return db.transaction((txn) async {
+      if (expectedEpoch != null) {
+        final currentEpoch = await _readGroupEpochInTxn(txn, userId);
+        if (currentEpoch != expectedEpoch) return false;
+      }
+      final existing = await txn.query(
+        'account_read_cache',
+        columns: ['version', 'fetched_at', 'payload_json'],
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, 'GROUP_LIST', 'my_groups'],
+        limit: 1,
+      );
+      var listVersion = 1;
+      final kept = <Map<String, dynamic>>[];
+      if (existing.isNotEmpty) {
+        listVersion = (existing.first['version'] as int?) ?? 1;
+        final existingFetched = DateTime.tryParse(
+          (existing.first['fetched_at'] as String?) ?? '',
+        )?.toUtc();
+        if (existingFetched != null &&
+            effectiveFetchedAt.isBefore(existingFetched)) {
+          return false;
+        }
+        final payload =
+            _decodeJsonMap(existing.first['payload_json'] as String?);
+        final rawItems = payload?['items'];
+        if (rawItems is List) {
+          for (final entry in rawItems) {
+            final map = entry is Map<String, dynamic>
+                ? entry
+                : (entry is Map ? Map<String, dynamic>.from(entry) : null);
+            if (map != null &&
+                map['id'] != groupId &&
+                map['is_archived'] != true) {
+              kept.add(map);
+            }
+          }
+        }
+      }
+
+      await _putGroupRowInTxn(
+        txn,
+        userId: userId,
+        groupJson: groupJson,
+        fetchedAt: effectiveFetchedAt,
+      );
+      await txn.insert(
+        'account_read_cache',
+        {
+          'user_id': userId,
+          'entity_type': 'GROUP_LIST',
+          'entity_id': 'my_groups',
+          'payload_json': jsonEncode({
+            'items': [groupJson, ...kept],
+          }),
+          'version': listVersion,
+          'fetched_at': effectiveFetchedAt.toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await _bumpGroupEpochInTxn(txn, userId, effectiveFetchedAt);
+      return true;
+    });
+  }
+
+  /// Atomically evicts [groupId] from `GROUP`, optionally prunes/deletes
+  /// `GROUP_LIST` and its bills, and ALWAYS bumps the group cache epoch (even
+  /// on cold cache) so earlier in-flight responses cannot restore it.
+  /// If [expectedEpoch] is given and drifted while the request was in flight,
+  /// returns `false` without mutating cache so the caller can reconcile.
+  Future<bool> evictGroupMembershipCache({
+    required String userId,
+    required String groupId,
+    bool invalidateGroupList = false,
+    bool pruneGroupList = false,
+    bool includeBills = false,
+    int? expectedEpoch,
+  }) async {
+    final nowUtc = DateTime.now().toUtc();
+    if (runtimeType != AccountReadCacheStore) {
+      final epoch = await readGroupCacheEpoch(userId: userId);
+      if (expectedEpoch != null && epoch != expectedEpoch) return false;
+      await delete(userId: userId, entityType: 'GROUP', entityId: groupId);
+      if (invalidateGroupList) {
+        await delete(
+          userId: userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+      } else if (pruneGroupList) {
+        final existing = await get(
+          userId: userId,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+        if (existing != null) {
+          final payload = existing['payload'] as Map<String, dynamic>;
+          final rawItems = (payload['items'] as List?) ?? const [];
+          final remaining = rawItems
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .where((item) => item['id'] != groupId)
+              .toList();
+          if (remaining.length != rawItems.length) {
+            await put(
+              userId: userId,
+              entityType: 'GROUP_LIST',
+              entityId: 'my_groups',
+              payload: {'items': remaining},
+              version: (existing['version'] as int?) ?? 1,
+              fetchedAt: existing['fetched_at'] as DateTime?,
+            );
+          }
+        }
+      }
+      if (includeBills) {
+        await deleteBillsForScope(userId: userId, groupId: groupId);
+      }
+      await put(
+        userId: userId,
+        entityType: _groupEpochEntityType,
+        entityId: _groupEpochEntityId,
+        payload: const <String, dynamic>{},
+        version: epoch + 1,
+        fetchedAt: nowUtc,
+      );
+      return true;
+    }
+
+    final db = await _localDb.database;
+    return db.transaction((txn) async {
+      if (expectedEpoch != null) {
+        final currentEpoch = await _readGroupEpochInTxn(txn, userId);
+        if (currentEpoch != expectedEpoch) return false;
+      }
+      await txn.delete(
+        'account_read_cache',
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, 'GROUP', groupId],
+      );
+      if (invalidateGroupList) {
+        await txn.delete(
+          'account_read_cache',
+          where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+          whereArgs: [userId, 'GROUP_LIST', 'my_groups'],
+        );
+      } else if (pruneGroupList) {
+        final listRows = await txn.query(
+          'account_read_cache',
+          columns: ['entity_id', 'payload_json'],
+          where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+          whereArgs: [userId, 'GROUP_LIST', 'my_groups'],
+          limit: 1,
+        );
+        if (listRows.isNotEmpty) {
+          await _pruneItemsFromListRow(
+            txn,
+            userId: userId,
+            entityId: 'my_groups',
+            rawPayload: listRows.first['payload_json'] as String?,
+            shouldRemove: (item) => item['id'] == groupId,
+            entityType: 'GROUP_LIST',
+          );
+        }
+      }
+      if (includeBills) {
+        await _deleteBillsForScopeInTxn(txn, userId: userId, groupId: groupId);
+      }
+      await _bumpGroupEpochInTxn(txn, userId, nowUtc);
+      return true;
+    });
+  }
+
   /// Evicts cached bills and list entries for [groupId] (or all bills/lists
   /// when [groupId] is null) after 403/404 or group leave.
   Future<void> deleteBillsForScope({
@@ -368,60 +803,9 @@ extension AccountReadCacheInvalidation on AccountReadCacheStore {
       return;
     }
     final db = await _localDb.database;
-    await db.transaction((txn) async {
-      if (groupId == null) {
-        await txn.delete(
-          'account_read_cache',
-          where: "user_id = ? AND entity_type IN ('BILL', 'BILL_LIST')",
-          whereArgs: [userId],
-        );
-        return;
-      }
-
-      final billRows = await txn.query(
-        'account_read_cache',
-        columns: ['entity_id', 'payload_json'],
-        where: 'user_id = ? AND entity_type = ?',
-        whereArgs: [userId, 'BILL'],
-      );
-      for (final row in billRows) {
-        final payload = _decodeJsonMap(row['payload_json'] as String?);
-        if (payload != null && payload['group_id'] == groupId) {
-          await txn.delete(
-            'account_read_cache',
-            where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
-            whereArgs: [userId, 'BILL', row['entity_id'] as String],
-          );
-        }
-      }
-
-      final listRows = await txn.query(
-        'account_read_cache',
-        columns: ['entity_id', 'payload_json'],
-        where: 'user_id = ? AND entity_type = ?',
-        whereArgs: [userId, 'BILL_LIST'],
-      );
-      for (final row in listRows) {
-        final entityId = row['entity_id'] as String;
-        final keyMap =
-            entityId.startsWith('{') ? _decodeJsonMap(entityId) : null;
-        if (keyMap != null && keyMap['group_id'] == groupId) {
-          await txn.delete(
-            'account_read_cache',
-            where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
-            whereArgs: [userId, 'BILL_LIST', entityId],
-          );
-          continue;
-        }
-        await _pruneItemsFromListRow(
-          txn,
-          userId: userId,
-          entityId: entityId,
-          rawPayload: row['payload_json'] as String?,
-          shouldRemove: (item) => item['group_id'] == groupId,
-        );
-      }
-    });
+    await db.transaction(
+      (txn) => _deleteBillsForScopeInTxn(txn, userId: userId, groupId: groupId),
+    );
   }
 
   /// Evicts [billId] from `BILL` cache and strips it from cached `BILL_LIST` rows.
@@ -492,12 +876,153 @@ bool _shouldKeepExistingBillAtSameVersion(
   return false;
 }
 
+Future<void> _deleteBillsForScopeInTxn(
+  DatabaseExecutor txn, {
+  required String userId,
+  String? groupId,
+}) async {
+  if (groupId == null) {
+    await txn.delete(
+      'account_read_cache',
+      where: "user_id = ? AND entity_type IN ('BILL', 'BILL_LIST')",
+      whereArgs: [userId],
+    );
+    return;
+  }
+
+  final billRows = await txn.query(
+    'account_read_cache',
+    columns: ['entity_id', 'payload_json'],
+    where: 'user_id = ? AND entity_type = ?',
+    whereArgs: [userId, 'BILL'],
+  );
+  for (final row in billRows) {
+    final payload = _decodeJsonMap(row['payload_json'] as String?);
+    if (payload != null && payload['group_id'] == groupId) {
+      await txn.delete(
+        'account_read_cache',
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, 'BILL', row['entity_id'] as String],
+      );
+    }
+  }
+
+  final listRows = await txn.query(
+    'account_read_cache',
+    columns: ['entity_id', 'payload_json'],
+    where: 'user_id = ? AND entity_type = ?',
+    whereArgs: [userId, 'BILL_LIST'],
+  );
+  for (final row in listRows) {
+    final entityId = row['entity_id'] as String;
+    final keyMap = entityId.startsWith('{') ? _decodeJsonMap(entityId) : null;
+    if (keyMap != null && keyMap['group_id'] == groupId) {
+      await txn.delete(
+        'account_read_cache',
+        where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+        whereArgs: [userId, 'BILL_LIST', entityId],
+      );
+      continue;
+    }
+    await _pruneItemsFromListRow(
+      txn,
+      userId: userId,
+      entityId: entityId,
+      rawPayload: row['payload_json'] as String?,
+      shouldRemove: (item) => item['group_id'] == groupId,
+    );
+  }
+}
+
+Future<int> _readGroupEpochInTxn(DatabaseExecutor txn, String userId) async {
+  final rows = await txn.query(
+    'account_read_cache',
+    columns: ['version'],
+    where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+    whereArgs: [
+      userId,
+      AccountReadCacheInvalidation._groupEpochEntityType,
+      AccountReadCacheInvalidation._groupEpochEntityId,
+    ],
+    limit: 1,
+  );
+  if (rows.isEmpty) return 0;
+  return (rows.first['version'] as int?) ?? 0;
+}
+
+Future<int> _bumpGroupEpochInTxn(
+  DatabaseExecutor txn,
+  String userId,
+  DateTime at,
+) async {
+  final next = (await _readGroupEpochInTxn(txn, userId)) + 1;
+  await txn.insert(
+    'account_read_cache',
+    {
+      'user_id': userId,
+      'entity_type': AccountReadCacheInvalidation._groupEpochEntityType,
+      'entity_id': AccountReadCacheInvalidation._groupEpochEntityId,
+      'payload_json': '{}',
+      'version': next,
+      'fetched_at': at.toUtc().toIso8601String(),
+    },
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+  return next;
+}
+
+Future<bool> _putGroupRowInTxn(
+  DatabaseExecutor txn, {
+  required String userId,
+  required Map<String, dynamic> groupJson,
+  required DateTime fetchedAt,
+}) async {
+  final groupId = groupJson['id'];
+  if (groupId is! String || groupId.isEmpty) return false;
+  final version = (groupJson['version'] as int?) ?? 1;
+  final effectiveFetchedAt = fetchedAt.toUtc();
+  final existing = await txn.query(
+    'account_read_cache',
+    columns: ['version', 'fetched_at'],
+    where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
+    whereArgs: [userId, 'GROUP', groupId],
+    limit: 1,
+  );
+  if (existing.isNotEmpty) {
+    final existingVersion = (existing.first['version'] as int?) ?? 0;
+    if (version < existingVersion) return false;
+    if (version == existingVersion) {
+      final existingFetched = DateTime.tryParse(
+        (existing.first['fetched_at'] as String?) ?? '',
+      )?.toUtc();
+      if (existingFetched != null &&
+          effectiveFetchedAt.isBefore(existingFetched)) {
+        return false;
+      }
+    }
+  }
+  await txn.insert(
+    'account_read_cache',
+    {
+      'user_id': userId,
+      'entity_type': 'GROUP',
+      'entity_id': groupId,
+      'payload_json': jsonEncode(groupJson),
+      'version': version,
+      'fetched_at': effectiveFetchedAt.toIso8601String(),
+    },
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+  return true;
+}
+
 Future<void> _pruneItemsFromListRow(
   DatabaseExecutor txn, {
   required String userId,
   required String entityId,
   required String? rawPayload,
   required bool Function(Map<String, dynamic> item) shouldRemove,
+  String entityType = 'BILL_LIST',
 }) async {
   final payload = _decodeJsonMap(rawPayload);
   final rawItems = payload?['items'];
@@ -521,6 +1046,6 @@ Future<void> _pruneItemsFromListRow(
     'account_read_cache',
     {'payload_json': jsonEncode({...payload, 'items': filtered})},
     where: 'user_id = ? AND entity_type = ? AND entity_id = ?',
-    whereArgs: [userId, 'BILL_LIST', entityId],
+    whereArgs: [userId, entityType, entityId],
   );
 }

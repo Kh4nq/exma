@@ -263,6 +263,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     });
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(groupBillsProvider);
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billDetailProvider(widget.billId));
   }
@@ -274,6 +275,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     });
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(groupBillsProvider);
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billDetailProvider(widget.billId));
     ref.invalidate(searchStatsVaultBillsProvider);

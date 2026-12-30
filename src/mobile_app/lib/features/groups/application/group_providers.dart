@@ -1,12 +1,14 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/network_providers.dart';
+import '../../../core/session/session_state.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/data/mock_bill_repository.dart';
 import '../../bills/data/remote_bill_repository.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../notifications/application/notification_controller.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../data/mock_group_repository.dart';
 import '../data/remote_group_repository.dart';
 import '../domain/group_models.dart';
@@ -87,6 +89,9 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
       ref.invalidate(unfilteredBillListProvider);
       ref.invalidate(billListProvider);
       ref.invalidate(billDetailProvider(updated.id));
+      if (updated.groupId != null && updated.groupId!.isNotEmpty) {
+        ref.invalidate(groupBillsProvider(updated.groupId!));
+      }
     };
     void billListener(BillDetail b) => repo.syncFromBillMutation(b);
     billRepo.addBillChangedListener(billListener);
@@ -130,12 +135,45 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
 Provider<MockGroupRepository> get mockGroupSingletonProvider =>
     _mockGroupSingletonProvider;
 
+// Watching the source catches even synchronous A -> logout -> A. The bill
+// projection can coalesce those transitions or be overridden independently.
+final _groupSessionLifetimeProvider = Provider<bool Function()>((ref) {
+  (AppMode, String?, String, bool) identity(SessionState s) =>
+      (s.mode, s.userId, s.scopeNamespace, s.sessionExpired);
+
+  ref.watch(sessionProvider.select(identity));
+  ref.watch(billSessionProvider.select(identity));
+  // Invalidation expires every outstanding operation before the next build.
+  // Connectivity updates leave both selections unchanged.
+  var active = true;
+  ref.onDispose(() => active = false);
+  return () => active;
+});
+
 final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
-  final session = ref.watch(billSessionProvider);
+  final isCurrent = ref.watch(_groupSessionLifetimeProvider);
+  final session = ref.read(billSessionProvider);
+  final validAtCreation = session.isAuthenticated &&
+      !session.sessionExpired &&
+      session.userId != null &&
+      session.userId!.isNotEmpty;
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+
+  bool checkActive() {
+    if (disposed || !validAtCreation || !isCurrent()) return false;
+    return _isSameActiveSession(session, ref.read(billSessionProvider));
+  }
+
   return RemoteGroupRepository(
     ref.watch(apiClientProvider),
     cacheStore: ref.watch(accountReadCacheProvider),
     userId: session.userId,
+    activeUserId: () {
+      if (!checkActive()) return null;
+      return session.userId;
+    },
+    isSessionActive: checkActive,
   );
 });
 
@@ -191,9 +229,86 @@ final incomingInvitationsProvider = FutureProvider.autoDispose<
   return ref.watch(groupRepositoryProvider).listIncomingInvitations();
 });
 
+void _invalidateAfterMembershipRevocation(
+  Ref ref,
+  String groupId, {
+  bool invalidateGroupBills = true,
+}) {
+  ref.invalidate(groupsListProvider);
+  if (invalidateGroupBills) {
+    ref.invalidate(groupBillsProvider(groupId));
+  }
+  ref.invalidate(billListProvider);
+  ref.invalidate(unfilteredBillListProvider);
+  ref.invalidate(debtsSummaryProvider);
+  ref.invalidate(myPersonalDebtsProvider);
+}
+
+bool _isSameActiveSession(SessionState initial, SessionState current) =>
+    current.isAuthenticated &&
+    !current.sessionExpired &&
+    current.mode == initial.mode &&
+    current.userId == initial.userId &&
+    current.scopeNamespace == initial.scopeNamespace;
+
 final groupDetailProvider = FutureProvider.autoDispose
     .family<DataEnvelope<GroupDetailDto>, String>((ref, groupId) async {
-  return ref.watch(groupRepositoryProvider).getGroup(groupId);
+  final isCurrent = ref.read(_groupSessionLifetimeProvider);
+  final initialSession = ref.read(billSessionProvider);
+  try {
+    return await ref.watch(groupRepositoryProvider).getGroup(groupId);
+  } on ApiError catch (e) {
+    if ((e.statusCode == 403 || e.statusCode == 404) &&
+        isCurrent() &&
+        initialSession.isAuthenticated &&
+        !initialSession.sessionExpired) {
+      _invalidateAfterMembershipRevocation(ref, groupId);
+    }
+    rethrow;
+  }
+});
+
+final groupBillsProvider = FutureProvider.autoDispose
+    .family<DataEnvelope<List<BillSummaryDto>>, String>((ref, groupId) async {
+  final isCurrent = ref.read(_groupSessionLifetimeProvider);
+  final session = ref.watch(billSessionProvider);
+  final demo = ref.watch(demoModeProvider);
+  if (!demo && session.mode != AppMode.authenticated) {
+    return DataEnvelope(
+      data: const <BillSummaryDto>[],
+      fetchedAt: DateTime.now().toUtc(),
+    );
+  }
+  try {
+    final result = await ref.watch(billRepositoryProvider).listBills(
+          BillFilterQuery(
+            view: 'VAULT',
+            scope: 'GROUP',
+            groupId: groupId,
+            limit: 100,
+          ),
+        );
+    if (!demo && (!isCurrent() || session.sessionExpired)) {
+      throw const ApiError(
+        statusCode: 401,
+        code: 'SESSION_CHANGED',
+        message: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.',
+      );
+    }
+    return result;
+  } on ApiError catch (e) {
+    if ((e.statusCode == 403 || e.statusCode == 404) &&
+        isCurrent() &&
+        session.isAuthenticated &&
+        !session.sessionExpired) {
+      _invalidateAfterMembershipRevocation(
+        ref,
+        groupId,
+        invalidateGroupBills: false,
+      );
+    }
+    rethrow;
+  }
 });
 
 final billClaimsContextProvider = FutureProvider.autoDispose
