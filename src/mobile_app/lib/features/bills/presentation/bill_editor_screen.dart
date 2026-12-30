@@ -18,6 +18,7 @@ import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_item_dialog.dart';
 import 'bill_widgets.dart';
+import 'pending_draft_exit.dart';
 import 'quick_split_screen.dart';
 
 class BillEditorScreen extends ConsumerStatefulWidget {
@@ -396,6 +397,12 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     final generation = _sessionGeneration;
     final draftId = c.saved!.id;
     final pending = c.pendingImagePath;
+    bool isCurrent() =>
+        mounted &&
+        !c.disposed &&
+        generation == _sessionGeneration &&
+        c.saved?.id == draftId &&
+        c.pendingImagePath == pending;
     final picker = ref.read(receiptImagePickerProvider);
     final action = await showDialog<String>(
       context: context,
@@ -427,26 +434,29 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       ),
     );
     _imageExitDialogOpen = false;
-    if (!mounted ||
-        c.disposed ||
-        generation != _sessionGeneration ||
-        c.saved?.id != draftId ||
-        pending != c.pendingImagePath) return;
+    if (!isCurrent()) return;
     if (action == 'retry') {
       if (c.loadFailed) {
         await c.load(draftId);
-        if (!mounted ||
-            c.disposed ||
-            c.loadFailed ||
-            generation != _sessionGeneration ||
-            c.saved?.id != draftId ||
-            pending != c.pendingImagePath) return;
+        if (!isCurrent() || c.loadFailed) return;
       }
       await c.retryAttachImage();
       if (!mounted || c.disposed) return;
       return;
     }
     if (action == 'discard') {
+      _imageExitDialogOpen = true;
+      try {
+        final leave = await resolveDraftEditsBeforeExit(
+          context,
+          ref,
+          c,
+          isCurrent: isCurrent,
+        );
+        if (!leave || !isCurrent()) return;
+      } finally {
+        _imageExitDialogOpen = false;
+      }
       final removed = c.clearFailedPendingImage()?.trim();
       if (removed == null) return;
       if (removed.isNotEmpty && removed != c.attachedImagePath?.trim()) {

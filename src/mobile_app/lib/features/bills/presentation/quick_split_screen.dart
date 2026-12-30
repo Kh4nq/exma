@@ -20,6 +20,7 @@ import '../application/bill_refresh.dart';
 import '../domain/bill_repository.dart';
 import 'bill_item_dialog.dart';
 import 'bill_widgets.dart';
+import 'pending_draft_exit.dart';
 
 /// Keep receipts in memory and bind the scanner result to its source account.
 typedef QuickOcrInput = ({String namespace, OcrApplyPayload payload});
@@ -167,65 +168,91 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     refresh(c, notify: false);
   }
 
-  void _discardFailedReceiptImage(BillEditorController c) {
+  bool _discardFailedReceiptImage(BillEditorController c) {
     final removed = c.clearFailedPendingImage();
-    if (removed != null && removed != c.attachedImagePath) {
-      releaseReceipt?.call();
-      releaseReceipt = null;
-    }
+    if (removed == null) return false;
+    if (removed != c.attachedImagePath) releaseReceipt?.call();
+    releaseReceipt = null;
+    return true;
   }
 
   bool _hasUnresolvedImageFailure(BillEditorController c) =>
       c.saved != null && c.imageError != null && c.pendingImagePath != null;
 
+  bool _needsExitDecision(BillEditorController c) =>
+      _hasUnresolvedImageFailure(c) ||
+      (c.saved != null && c.hasUnsavedChanges);
+
   bool _exitDialogOpen = false;
 
-  Future<void> _handleExitWithUnattachedImage(
+  Future<void> _handleSavedDraftExit(
     BillEditorController c, {
     VoidCallback? onProceed,
   }) async {
     if (_exitDialogOpen || c.busy || c.disposed) return;
     _exitDialogOpen = true;
+    final draftId = c.saved!.id;
+    final pending = c.pendingImagePath;
+    bool isCurrent() =>
+        mounted &&
+        !c.disposed &&
+        c.saved?.id == draftId &&
+        c.pendingImagePath == pending;
     final fallbackRoute =
         c.session.mode == AppMode.guestOffline ? '/guest-home' : '/home';
-    final action = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialog) => AlertDialog(
-        key: const Key('quick-unattached-image-dialog'),
-        title: const Text('Ảnh hóa đơn chưa được lưu'),
-        content: const Text(
-          'Bản nháp đã được lưu nhưng ảnh hóa đơn chưa gắn thành công. '
-          'Bạn có thể ở lại, thử lưu lại ảnh, hoặc bỏ ảnh và thoát.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('quick-image-stay'),
-            onPressed: () => Navigator.pop(dialog, 'stay'),
-            child: const Text('Ở lại'),
-          ),
-          OutlinedButton(
-            key: const Key('quick-image-dialog-retry'),
-            onPressed: () => Navigator.pop(dialog, 'retry'),
-            child: const Text('Thử lưu ảnh lại'),
-          ),
-          FilledButton(
-            key: const Key('quick-image-discard-and-exit'),
-            onPressed: () => Navigator.pop(dialog, 'discard'),
-            child: const Text('Bỏ ảnh và thoát'),
-          ),
-        ],
-      ),
-    );
+    final action = pending == null
+        ? 'continue'
+        : await showDialog<String>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialog) => AlertDialog(
+              key: const Key('quick-unattached-image-dialog'),
+              title: const Text('Ảnh hóa đơn chưa được lưu'),
+              content: const Text(
+                'Bản nháp đã được lưu nhưng ảnh hóa đơn chưa gắn thành công. '
+                'Bạn có thể ở lại, thử lưu lại ảnh, hoặc bỏ ảnh và thoát.',
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('quick-image-stay'),
+                  onPressed: () => Navigator.pop(dialog, 'stay'),
+                  child: const Text('Ở lại'),
+                ),
+                OutlinedButton(
+                  key: const Key('quick-image-dialog-retry'),
+                  onPressed: () => Navigator.pop(dialog, 'retry'),
+                  child: const Text('Thử lưu ảnh lại'),
+                ),
+                FilledButton(
+                  key: const Key('quick-image-discard-and-exit'),
+                  onPressed: () => Navigator.pop(dialog, 'discard'),
+                  child: const Text('Bỏ ảnh và thoát'),
+                ),
+              ],
+            ),
+          );
     _exitDialogOpen = false;
-    if (!mounted || c.disposed) return;
+    if (!isCurrent()) return;
     if (action == 'retry') {
       await c.retryAttachImage();
       if (!mounted || c.disposed) return;
       return;
     }
-    if (action == 'discard') {
-      _discardFailedReceiptImage(c);
+    if (action == 'discard' || action == 'continue') {
+      _exitDialogOpen = true;
+      try {
+        final leave = await resolveDraftEditsBeforeExit(
+          context,
+          ref,
+          c,
+          isCurrent: isCurrent,
+          validationError: problem(c),
+        );
+        if (!leave || !isCurrent()) return;
+      } finally {
+        _exitDialogOpen = false;
+      }
+      if (pending != null && !_discardFailedReceiptImage(c)) return;
       if (onProceed != null) {
         onProceed();
       } else if (context.canPop()) {
@@ -467,8 +494,8 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
   }
 
   Future<void> openFullEditor(BillEditorController c) async {
-    if (_hasUnresolvedImageFailure(c)) {
-      await _handleExitWithUnattachedImage(
+    if (_needsExitDecision(c)) {
+      await _handleSavedDraftExit(
         c,
         onProceed: () {
           if (!mounted || c.disposed) return;
@@ -596,13 +623,13 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     const gap = SizedBox(height: 14);
     const heading = TextStyle(
         fontSize: 15, fontWeight: FontWeight.w700, color: ExmaColors.olive);
-    final unresolvedImage = _hasUnresolvedImageFailure(c);
+    final needsDecision = _needsExitDecision(c);
     return PopScope(
-        canPop: !c.busy && !retry && !unresolvedImage,
+        canPop: !c.busy && !retry && !needsDecision,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop || c.busy || retry) return;
-          if (_hasUnresolvedImageFailure(c)) {
-            _handleExitWithUnattachedImage(c);
+          if (_needsExitDecision(c)) {
+            _handleSavedDraftExit(c);
           }
         },
         child: BillPage(
@@ -610,10 +637,10 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
             fallbackRoute: c.session.mode == AppMode.guestOffline
                 ? '/guest-home'
                 : '/home',
-            onBack: unresolvedImage
+            onBack: needsDecision
                 ? () {
                     if (!c.busy && !retry) {
-                      _handleExitWithUnattachedImage(c);
+                      _handleSavedDraftExit(c);
                     }
                   }
                 : null,
@@ -879,8 +906,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                       !c.locked &&
                       !(c.imageError != null && c.pendingImagePath != null))
                     TextButton(
-                        onPressed: () => context
-                            .pushReplacement('/bills/${c.saved!.id}/edit'),
+                        onPressed: () => openFullEditor(c),
                         child: const Text('Mở bản nháp đã lưu')),
                   if (issue == null && !c.busy) row('Tổng cộng', c.total),
                   FilledButton(

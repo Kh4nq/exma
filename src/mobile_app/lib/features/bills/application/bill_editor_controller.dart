@@ -135,6 +135,8 @@ class BillEditorController extends ChangeNotifier {
   CreateBillInput? _saveSnapshot;
   int? _saveVersion, _confirmVersion;
   bool _confirmRequested = false;
+  // Retain the same image decision if an uncertain update is retried.
+  bool _attachOnSave = true;
 
   String get ownerId => session.userId ?? 'guest_0001';
   String get ownerName => session.displayName ?? 'Bạn';
@@ -1201,7 +1203,7 @@ class BillEditorController extends ChangeNotifier {
     saved = draft;
     saveKey = null;
     _saveSnapshot = null;
-    await _persistPendingImage();
+    if (_attachOnSave) await _persistPendingImage();
     if (_inactive) return;
     await _syncCorrections();
     if (_inactive) return;
@@ -1225,8 +1227,13 @@ class BillEditorController extends ChangeNotifier {
     confirmKey = null;
   }
 
-  Future<void> submit({required bool confirm, String? draftKey}) async {
+  Future<void> submit({
+    required bool confirm,
+    String? draftKey,
+    bool attachPendingImage = true,
+  }) async {
     if (_inactive || locked) return;
+    if (!attachPendingImage && (confirm || saved == null)) return;
     if (session.mode == AppMode.unauthenticated) {
       error = 'Cần đăng nhập hoặc chọn chế độ Khách';
       notifyListeners();
@@ -1241,6 +1248,7 @@ class BillEditorController extends ChangeNotifier {
       return;
     }
     _confirmRequested = confirm;
+    _attachOnSave = attachPendingImage;
     hasVersionConflict = false;
     try {
       input.validate(

@@ -298,6 +298,18 @@ class _NoopPicker implements ReceiptImagePicker {
 
 class _CountingBillRepo extends MockBillRepository {
   int creates = 0;
+  bool rejectUpdate = false;
+
+  @override
+  Future<BillDetailDto> updateDraft(
+    String billId,
+    UpdateBillInput input, {
+    required String idempotencyKey,
+  }) {
+    if (rejectUpdate) throw StateError('Update failed');
+    return super.updateDraft(billId, input, idempotencyKey: idempotencyKey);
+  }
+
   int confirms = 0;
 
   _CountingBillRepo({required super.ownerId}) : super(fixtures: const []);
@@ -1101,6 +1113,208 @@ void main() {
       expect(ReceiptImageMemoryStore.getBytes(sampleImagePath), isNull);
     },
   );
+
+  group('Image discard after editing a saved draft', () {
+    for (final quick in [true, false]) {
+      final prefix = quick ? 'quick' : 'bill';
+      for (final action in [
+        'save',
+        'discard',
+        'cancel',
+        'failure',
+        'offline',
+        'relogin',
+        if (quick) 'full editor',
+      ]) {
+        testWidgets('$prefix protects edits on $action', (t) async {
+          final images = _TrackingImageStore()..fail = true;
+          final picker = _TrackingDiscardPicker();
+          final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+          final auth =
+              SessionNotifier(InMemoryTokenStore(), initialState: session);
+          final router = _buildProposedHandoffRouter();
+          addTearDown(router.dispose);
+          await t.pumpWidget(ProviderScope(
+            overrides: [
+              billRouterProvider.overrideWithValue(router),
+              billRepositoryProvider.overrideWithValue(repo),
+              sessionProvider.overrideWith((_) => auth),
+              billGroupsProvider.overrideWithValue(const []),
+              billParticipantsProvider.overrideWithValue(const [
+                BillParticipant(BillFixtures.an, 'An'),
+              ]),
+              localBillImageStoreProvider.overrideWithValue(images),
+              receiptImagePickerProvider.overrideWithValue(picker),
+            ],
+            child: const BillsApp(),
+          ));
+          await t.pumpAndSettle();
+          final container =
+              ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+          Future<void> tap(String key) async {
+            final button = find.byKey(Key(key));
+            await t.ensureVisible(button);
+            await t.tap(button);
+            await t.pumpAndSettle();
+          }
+
+          final BillEditorController c;
+          if (quick) {
+            final QuickOcrInput input = (
+              namespace: session.scopeNamespace,
+              payload: const OcrApplyPayload(
+                items: [],
+                quickTotalOnly: true,
+                printedTotalVnd: 95000,
+                merchantGuess: 'Katinat',
+                imagePath: sampleImagePath,
+                preferredScope: 'PERSONAL',
+              ),
+            );
+            router.push('/bills/quick', extra: input);
+            await t.pumpAndSettle();
+            c = container.read(quickEditorProvider);
+            await tap('quick-save');
+          } else {
+            router.push('/bills/new');
+            await t.pumpAndSettle();
+            c = container.read(billEditorProvider('new'));
+            c
+              ..title = 'Katinat'
+              ..items = [
+                BillItemInput(
+                  name: 'Coffee',
+                  unit: 'cup',
+                  quantity: ExactQuantity.parse('1'),
+                  unitPriceVnd: 95000,
+                  beneficiaryIds: const [BillFixtures.an],
+                ),
+              ]
+              ..pendingImagePath = sampleImagePath;
+            c.changed();
+            await t.pumpAndSettle();
+            await tap('save-draft');
+          }
+          final id = c.saved!.id;
+          final original = c.saved!.title;
+          expect(c.imageError, isNotNull);
+          expect(c.hasUnsavedChanges, isFalse);
+          const attached = 'private/previous.jpg';
+          c.attachedImagePath = attached;
+          images.stored[(session.scopeNamespace, id)] = attached;
+          final field = find.byKey(Key(quick ? 'quick-amount' : 'bill-title'));
+          await t.ensureVisible(field);
+          await t.enterText(field, quick ? '123000' : 'Updated bill');
+          await t.pumpAndSettle();
+          expect(c.hasUnsavedChanges, isTrue);
+
+          Future<void> requestExit() async {
+            await t.binding.handlePopRoute();
+            await t.pumpAndSettle();
+            await tap('$prefix-image-discard-and-exit');
+            expect(
+                find.byKey(const Key('pending-edits-dialog')), findsOneWidget);
+            expect(c.pendingImagePath, sampleImagePath);
+            expect(picker.discardedPaths, isEmpty);
+          }
+
+          if (action == 'full editor') {
+            await tap('quick-discard-failed-image');
+            expect(picker.discardedPaths, [sampleImagePath]);
+            await tap('quick-full-editor');
+            await tap('pending-edits-stay');
+            expect(c.hasUnsavedChanges, isTrue);
+            await tap('quick-full-editor');
+            await tap('pending-edits-save');
+            expect(find.byType(BillEditorScreen), findsOneWidget);
+            expect((await repo.getBillDetail(id)).data.totalAmountVnd, 123000);
+            expect(repo.creates, 1);
+            expect(repo.confirms, 0);
+            expect(picker.discardedPaths, [sampleImagePath]);
+            return;
+          }
+          await requestExit();
+          if (action == 'relogin') {
+            await auth.logout();
+            await auth.setAuthenticated(
+              userId: BillFixtures.an,
+              displayName: 'An',
+              email: 'an@example.invalid',
+              accessToken: 'new-session',
+            );
+            await t.pumpAndSettle();
+            expect(c.disposed, isTrue);
+            await tap('pending-edits-save');
+            final fresh = quick
+                ? container.read(quickEditorProvider)
+                : container.read(billEditorProvider('new'));
+            expect(fresh.pendingImagePath, isNull);
+            expect(fresh.saved, isNull);
+            expect(fresh.items, isEmpty);
+            expect(find.text('Vault'), findsNothing);
+            final stored = (await repo.getBillDetail(id)).data;
+            expect(stored.title, original);
+            expect(stored.totalAmountVnd, 95000);
+            expect(repo.creates, 1);
+            expect(repo.confirms, 0);
+            return;
+          }
+          if (action == 'offline') {
+            repo.state = MockBillState.offline;
+            await tap('pending-edits-save');
+            expect(c.uncertain, isNotNull);
+            expect(c.hasUnsavedChanges, isTrue);
+            expect(c.pendingImagePath, sampleImagePath);
+            expect(picker.discardedPaths, isEmpty);
+            repo.state = MockBillState.success;
+            images.fail = false;
+            if (quick) {
+              await tap('quick-save');
+            } else {
+              await t.tap(find.text('Kiểm tra trạng thái'));
+              await t.pumpAndSettle();
+            }
+            expect(c.uncertain, isNull);
+            expect(c.hasUnsavedChanges, isFalse);
+            expect(c.pendingImagePath, sampleImagePath);
+            await t.binding.handlePopRoute();
+            await t.pumpAndSettle();
+            await tap('$prefix-image-discard-and-exit');
+          } else if (action == 'cancel' || action == 'failure') {
+            if (action == 'cancel') {
+              await tap('pending-edits-stay');
+            } else {
+              repo.rejectUpdate = true;
+              await tap('pending-edits-save');
+              expect(c.error, isNotNull);
+              repo.rejectUpdate = false;
+            }
+            expect(c.disposed, isFalse);
+            expect(c.saved!.id, id);
+            expect(c.hasUnsavedChanges, isTrue);
+            expect(c.pendingImagePath, sampleImagePath);
+            expect(picker.discardedPaths, isEmpty);
+            await requestExit();
+          }
+          images.fail = false;
+          final discard = action == 'discard';
+          if (action != 'offline') {
+            await tap(discard ? 'pending-edits-discard' : 'pending-edits-save');
+          }
+          expect(find.text('Vault'), findsOneWidget);
+          expect(picker.discardedPaths, [sampleImagePath]);
+          expect(images.stored[(session.scopeNamespace, id)], attached);
+          expect(images.attachCalls, 1);
+          expect(repo.creates, 1);
+          expect(repo.confirms, 0);
+          final stored = (await repo.getBillDetail(id)).data;
+          expect(stored.id, id);
+          expect(stored.title, quick || discard ? original : 'Updated bill');
+          expect(stored.totalAmountVnd, quick && !discard ? 123000 : 95000);
+        });
+      }
+    }
+  });
 
   group('Pending attachment across draft reload', () {
     const attached = 'private/already_attached.jpg';
