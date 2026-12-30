@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:exma_mobile/core/network/api_error.dart';
@@ -11,6 +13,7 @@ import 'package:exma_mobile/core/network/dio_api_client.dart';
 import 'package:exma_mobile/core/network/network_providers.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/core/storage/secure_token_store.dart';
 import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/auth/application/auth_controller.dart';
 import 'package:exma_mobile/features/auth/presentation/login_screen.dart';
@@ -18,6 +21,7 @@ import 'package:exma_mobile/features/auth/presentation/verify_otp_screen.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
+import 'package:exma_mobile/features/notifications/domain/push_messaging_gateway.dart';
 
 class _DelayedAccountReadCacheStore extends AccountReadCacheStore {
   final Completer<void> started = Completer<void>();
@@ -34,59 +38,100 @@ class _DelayedAccountReadCacheStore extends AccountReadCacheStore {
   }
 }
 
-class _FailingWriteCachedUserTokenStore extends InMemoryTokenStore {
-  bool failWriteCachedUser = false;
+class _FakeFlutterSecureStorage extends FlutterSecureStorage {
+  final Map<String, String> values = {};
+  bool pauseNextSessionWrite = false;
+  bool failNextSessionWrite = false;
+  Completer<void> sessionWriteStarted = Completer<void>();
+  Completer<void> sessionWriteGate = Completer<void>();
 
   @override
-  Future<bool> writeCachedUser(
-    CachedSessionUser user, {
-    int? expectedEpoch,
+  Future<String?> read({
+    required String key,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      values[key];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
   }) async {
-    if (failWriteCachedUser) {
-      throw Exception('Simulated keystore writeCachedUser failure');
+    if (key == 'exma_session_v1' && failNextSessionWrite) {
+      throw PlatformException(
+        code: 'STORAGE_WRITE_FAILED',
+        message: 'Simulated keystore write failure',
+      );
     }
-    return super.writeCachedUser(user, expectedEpoch: expectedEpoch);
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+    if (key == 'exma_session_v1' && pauseNextSessionWrite) {
+      pauseNextSessionWrite = false;
+      if (!sessionWriteStarted.isCompleted) {
+        sessionWriteStarted.complete();
+      }
+      await sessionWriteGate.future;
+    }
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    values.remove(key);
   }
 }
 
-class _DelayedWriteCachedUserTokenStore extends InMemoryTokenStore {
-  bool delayNextWriteCachedUser = false;
-  bool failWriteTokenPair = false;
-  Completer<void> writeCachedUserStarted = Completer<void>();
-  Completer<void> writeCachedUserGate = Completer<void>();
+class _FailingWriteSessionTokenStore extends InMemoryTokenStore {
+  bool failWriteSession = false;
 
   @override
-  Future<bool> writeCachedUser(
-    CachedSessionUser user, {
-    int? expectedEpoch,
-  }) async {
-    if (delayNextWriteCachedUser) {
-      delayNextWriteCachedUser = false;
-      if (!writeCachedUserStarted.isCompleted) {
-        writeCachedUserStarted.complete();
-      }
-      await writeCachedUserGate.future;
-    }
-    return super.writeCachedUser(user, expectedEpoch: expectedEpoch);
-  }
-
-  @override
-  Future<bool> writeTokenPair({
+  Future<bool> writeSession({
     required String accessToken,
     String? refreshToken,
+    required CachedSessionUser user,
     int? expectedEpoch,
-    bool advanceEpoch = false,
+    void Function()? onCommitted,
   }) async {
-    if (failWriteTokenPair) {
-      throw Exception('Simulated keystore writeTokenPair failure');
+    if (failWriteSession) {
+      throw Exception('Simulated writeSession failure');
     }
-    return super.writeTokenPair(
+    return super.writeSession(
       accessToken: accessToken,
       refreshToken: refreshToken,
+      user: user,
       expectedEpoch: expectedEpoch,
-      advanceEpoch: advanceEpoch,
+      onCommitted: onCommitted,
     );
   }
+}
+
+class _FakePushGateway extends NoopPushMessagingGateway {
+  final String? token;
+  const _FakePushGateway(this.token);
+
+  @override
+  Future<String?> getToken() async => token;
 }
 
 typedef _RecordedRequest = ({
@@ -218,7 +263,7 @@ void main() {
         ..httpClientAdapter = adapter;
 
   ProviderContainer buildContainer({
-    required InMemoryTokenStore tokenStore,
+    required TokenStore tokenStore,
     required _RecordingAdapter adapter,
   }) {
     final container = ProviderContainer(
@@ -1812,12 +1857,12 @@ void main() {
   });
 
   test(
-      'writeCachedUser failure after writeTokenPair clears credentials, prevents session A + token B, and resets loading',
+      'writeSession failure clears credentials, prevents session A + token B, and resets loading',
       () async {
-    // 1. Unauthenticated trusted login fails on writeCachedUser.
+    // 1. Unauthenticated trusted login fails on writeSession.
     {
-      final tokenStore = _FailingWriteCachedUserTokenStore()
-        ..failWriteCachedUser = true;
+      final tokenStore = _FailingWriteSessionTokenStore()
+        ..failWriteSession = true;
       final adapter = _RecordingAdapter((options, _) async {
         if (options.path == '/auth/login') {
           return _okEnvelope(
@@ -1852,9 +1897,9 @@ void main() {
       expect(await tokenStore.readCachedUser(), isNull);
     }
 
-    // 2. Account switch (A -> B) via trusted login fails on writeCachedUser.
+    // 2. Account switch (A -> B) via trusted login fails on writeSession.
     {
-      final tokenStore = _FailingWriteCachedUserTokenStore();
+      final tokenStore = _FailingWriteSessionTokenStore();
       final adapter = _RecordingAdapter((options, _) async {
         if (options.path == '/auth/login') {
           return _okEnvelope(
@@ -1896,7 +1941,7 @@ void main() {
         ],
       );
 
-      tokenStore.failWriteCachedUser = true;
+      tokenStore.failWriteSession = true;
       final auth = container.read(authControllerProvider.notifier);
 
       expect(
@@ -1915,9 +1960,9 @@ void main() {
       expect(container.read(notificationControllerProvider).items, isEmpty);
     }
 
-    // 3. Account switch (A -> B) via verifyOtp fails on writeCachedUser, then retry succeeds.
+    // 3. Account switch (A -> B) via verifyOtp fails on writeSession, then retry succeeds.
     {
-      final tokenStore = _FailingWriteCachedUserTokenStore();
+      final tokenStore = _FailingWriteSessionTokenStore();
       final adapter = _RecordingAdapter((options, _) async {
         if (options.path == '/auth/login') {
           return _okEnvelope({
@@ -1961,7 +2006,7 @@ void main() {
         isTrue,
       );
 
-      tokenStore.failWriteCachedUser = true;
+      tokenStore.failWriteSession = true;
       expect(await auth.verifyOtp('123456'), isFalse);
       final failedState = container.read(authControllerProvider);
       expect(failedState.isLoading, isFalse);
@@ -1973,7 +2018,7 @@ void main() {
       expect(await tokenStore.readRefreshToken(), isNull);
       expect(await tokenStore.readCachedUser(), isNull);
 
-      tokenStore.failWriteCachedUser = false;
+      tokenStore.failWriteSession = false;
       expect(await auth.verifyOtp('123456'), isTrue);
       final recoveredState = container.read(authControllerProvider);
       expect(recoveredState.isLoading, isFalse);
@@ -1985,15 +2030,158 @@ void main() {
   });
 
   test(
-      'request during writeCachedUser never uses token B while session is A, and writeTokenPair failure rolls back',
+      'SecureTokenStore interrupted B write by failing C rolls back atomically so offline restore never yields B+A',
       () async {
-    // 1. Delayed writeCachedUser() during account switch A -> B.
-    {
-      final tokenStore = _DelayedWriteCachedUserTokenStore();
-      final reqStarted = Completer<void>();
-      final reqGate = Completer<void>();
-      final debtAuthHeaders = <String?>[];
+    final fakeStorage = _FakeFlutterSecureStorage();
+    final tokenStore = SecureTokenStore(storage: fakeStorage);
+    final adapter = _RecordingAdapter((options, bytes) async {
+      if (options.path == '/auth/login') {
+        final body = _decodeJsonBody(options, bytes);
+        if (body['email'] == 'binh@example.com') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B1',
+              refreshToken: 'refresh_B1',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        return _errEnvelope(401, 'INVALID_CREDENTIALS', 'Wrong password');
+      }
+      if (options.path == '/users/me') {
+        throw DioException.connectionError(
+          reason: 'Offline cold start',
+          requestOptions: options,
+        );
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
 
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_A1',
+          refreshToken: 'refresh_A1',
+        );
+
+    // Pause B inside FlutterSecureStorage.write AFTER writing {B} to the map.
+    fakeStorage.pauseNextSessionWrite = true;
+    final auth = container.read(authControllerProvider.notifier);
+    final loginBFuture =
+        auth.login(email: 'binh@example.com', password: 'Password123!');
+    await fakeStorage.sessionWriteStarted.future;
+
+    // While B is suspended mid-write, C attempts login and FAILS.
+    expect(
+      await auth.login(email: 'chi@example.com', password: 'wrong'),
+      isFalse,
+    );
+    expect(
+      container.read(authControllerProvider).errorCode,
+      'INVALID_CREDENTIALS',
+    );
+
+    // Resume B's write -> SecureTokenStore rolls back to snapshot {A}.
+    fakeStorage.sessionWriteGate.complete();
+    expect(await loginBFuture, isFalse);
+
+    expect(container.read(sessionProvider).userId, 'u_an');
+    expect(await tokenStore.readAccessToken(), 'access_A1');
+    expect(await tokenStore.readRefreshToken(), 'refresh_A1');
+    expect((await tokenStore.readCachedUser())?.userId, 'u_an');
+
+    // Simulate cold restart with a fresh SecureTokenStore + offline restoreSession().
+    final restartedStore = SecureTokenStore(storage: fakeStorage);
+    final restartedContainer =
+        buildContainer(tokenStore: restartedStore, adapter: adapter);
+    final restored = await restartedContainer
+        .read(authControllerProvider.notifier)
+        .restoreSession();
+
+    expect(restored, isTrue);
+    expect(restartedContainer.read(sessionProvider).userId, 'u_an');
+    expect(restartedContainer.read(sessionProvider).isNetworkOffline, isTrue);
+    expect(await restartedStore.readAccessToken(), 'access_A1');
+    expect(await restartedStore.readRefreshToken(), 'refresh_A1');
+    expect((await restartedStore.readCachedUser())?.userId, 'u_an');
+  });
+
+  test(
+      'SecureTokenStore blocks mid-write request with SESSION_CHANGED and never sends B token under A identity',
+      () async {
+    final fakeStorage = _FakeFlutterSecureStorage();
+    final tokenStore = SecureTokenStore(storage: fakeStorage);
+    final debtAuthHeaders = <String?>[];
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/login') {
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_B1',
+            refreshToken: 'refresh_B1',
+            id: 'u_binh',
+            email: 'binh@example.com',
+            displayName: 'Bình',
+            includeOtpFalse: true,
+          ),
+        );
+      }
+      if (options.path == '/debts') {
+        debtAuthHeaders.add(options.headers['Authorization'] as String?);
+        return _okEnvelope({'ok': true});
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_A1',
+          refreshToken: 'refresh_A1',
+        );
+
+    fakeStorage.pauseNextSessionWrite = true;
+    final auth = container.read(authControllerProvider.notifier);
+    final loginBFuture =
+        auth.login(email: 'binh@example.com', password: 'Password123!');
+    await fakeStorage.sessionWriteStarted.future;
+
+    // Session is still A while SecureTokenStore write of B is suspended in _opQueue.
+    expect(container.read(sessionProvider).userId, 'u_an');
+    final reqMidWrite = container.read(apiClientProvider).get('/debts');
+
+    // Release B's write -> B commits synchronously with epoch bump.
+    fakeStorage.sessionWriteGate.complete();
+    expect(await loginBFuture, isTrue);
+
+    await expectLater(
+      reqMidWrite,
+      throwsA(
+        isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+      ),
+    );
+    expect(debtAuthHeaders, isEmpty);
+    expect(container.read(sessionProvider).userId, 'u_binh');
+
+    // Subsequent request under B dispatches cleanly with token B.
+    await container.read(apiClientProvider).get('/debts');
+    expect(debtAuthHeaders, ['Bearer access_B1']);
+  });
+
+  test(
+      'SecureTokenStore PlatformException on write during login/verifyOtp cleans credentials and resets loading',
+      () async {
+    // 1. Unauthenticated trusted login throws PlatformException on storage write.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      final tokenStore = SecureTokenStore(storage: fakeStorage);
       final adapter = _RecordingAdapter((options, _) async {
         if (options.path == '/auth/login') {
           return _okEnvelope(
@@ -2007,74 +2195,51 @@ void main() {
             ),
           );
         }
-        if (options.path == '/debts') {
-          debtAuthHeaders.add(options.headers['Authorization'] as String?);
-          if (!reqStarted.isCompleted) reqStarted.complete();
-          await reqGate.future;
-          return _errEnvelope(401, 'TOKEN_EXPIRED', 'A expired');
-        }
         throw StateError('Unexpected path: ${options.path}');
       });
 
       final container =
           buildContainer(tokenStore: tokenStore, adapter: adapter);
-      await container.read(sessionProvider.notifier).setAuthenticated(
-            userId: 'u_an',
-            displayName: 'An',
-            email: 'an@example.com',
-            accessToken: 'access_A1',
-            refreshToken: 'refresh_A1',
-          );
-
-      tokenStore.delayNextWriteCachedUser = true;
-      final auth = container.read(authControllerProvider.notifier);
-      final loginBFuture =
-          auth.login(email: 'binh@example.com', password: 'Password123!');
-      await tokenStore.writeCachedUserStarted.future;
-
-      // While awaiting writeCachedUser(), identity is still A AND token is still A.
-      expect(container.read(sessionProvider).userId, 'u_an');
-      expect(await tokenStore.readAccessToken(), 'access_A1');
-
-      final reqDuringCommit = container.read(apiClientProvider).get('/debts');
-      await reqStarted.future;
-      expect(debtAuthHeaders, ['Bearer access_A1']);
-      expect(debtAuthHeaders, isNot(contains('Bearer access_B1')));
-
-      // Release writeCachedUser -> B's tokens and session commit together.
-      tokenStore.writeCachedUserGate.complete();
-      expect(await loginBFuture, isTrue);
-      expect(container.read(sessionProvider).userId, 'u_binh');
-      expect(await tokenStore.readAccessToken(), 'access_B1');
-      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
-      expect((await tokenStore.readCachedUser())?.userId, 'u_binh');
-
-      // Releasing A's 401 never retries with token B or disturbs B's session.
-      reqGate.complete();
-      await expectLater(
-        reqDuringCommit,
-        throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+      fakeStorage.failNextSessionWrite = true;
+      expect(
+        await container
+            .read(authControllerProvider.notifier)
+            .login(email: 'binh@example.com', password: 'Password123!'),
+        isFalse,
       );
-      expect(debtAuthHeaders, ['Bearer access_A1']);
-      expect(container.read(sessionProvider).userId, 'u_binh');
-      expect(container.read(sessionProvider).sessionExpired, isFalse);
-      expect(await tokenStore.readAccessToken(), 'access_B1');
-      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+      expect(container.read(authControllerProvider).isLoading, isFalse);
+      expect(container.read(authControllerProvider).errorCode, 'UNKNOWN_ERROR');
+      expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+      expect(await tokenStore.readAccessToken(), isNull);
+      expect(await tokenStore.readRefreshToken(), isNull);
+      expect(await tokenStore.readCachedUser(), isNull);
     }
 
-    // 2. writeTokenPair() throws after writeCachedUser() succeeds during A -> B.
+    // 2. Account switch A -> B via verifyOtp throws PlatformException on storage write.
     {
-      final tokenStore = _DelayedWriteCachedUserTokenStore();
+      final fakeStorage = _FakeFlutterSecureStorage();
+      final tokenStore = SecureTokenStore(storage: fakeStorage);
       final adapter = _RecordingAdapter((options, _) async {
         if (options.path == '/auth/login') {
+          return _okEnvelope({
+            'otp_required': true,
+            'challenge': {
+              'challenge_id': 'ch_B_plat',
+              'purpose': 'LOGIN',
+              'masked_email': 'bi***@example.com',
+              'expires_in_seconds': 300,
+              'resend_after_seconds': 60,
+            },
+          });
+        }
+        if (options.path == '/auth/verify-otp') {
           return _okEnvelope(
             _tokenPayload(
-              accessToken: 'access_B_fail',
-              refreshToken: 'refresh_B_fail',
+              accessToken: 'access_B_plat',
+              refreshToken: 'refresh_B_plat',
               id: 'u_binh',
               email: 'binh@example.com',
               displayName: 'Bình',
-              includeOtpFalse: true,
             ),
           );
         }
@@ -2091,21 +2256,74 @@ void main() {
             refreshToken: 'refresh_A1',
           );
 
-      tokenStore.failWriteTokenPair = true;
       final auth = container.read(authControllerProvider.notifier);
       expect(
         await auth.login(email: 'binh@example.com', password: 'Password123!'),
-        isFalse,
+        isTrue,
       );
-
-      final authState = container.read(authControllerProvider);
-      expect(authState.isLoading, isFalse);
-      expect(authState.errorCode, 'UNKNOWN_ERROR');
+      fakeStorage.failNextSessionWrite = true;
+      expect(await auth.verifyOtp('123456'), isFalse);
+      expect(container.read(authControllerProvider).isLoading, isFalse);
+      expect(container.read(authControllerProvider).errorCode, 'UNKNOWN_ERROR');
       expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
       expect(container.read(sessionProvider).userId, isNull);
       expect(await tokenStore.readAccessToken(), isNull);
       expect(await tokenStore.readRefreshToken(), isNull);
       expect(await tokenStore.readCachedUser(), isNull);
     }
+  });
+
+  test(
+      'voluntary logout with expired JWT never refreshes or shows session expired notice',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    var refreshCalls = 0;
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/refresh') {
+        refreshCalls++;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_should_not_refresh',
+            refreshToken: 'refresh_should_not_refresh',
+          ),
+        );
+      }
+      if (options.path.startsWith('/devices/fcm-token') ||
+          options.path == '/auth/logout') {
+        return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        tokenStoreProvider.overrideWithValue(tokenStore),
+        dioProvider.overrideWithValue(buildDio(adapter)),
+        pushMessagingGatewayProvider
+            .overrideWithValue(const _FakePushGateway('fcm_tok_123')),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_expired',
+          refreshToken: 'refresh_valid',
+        );
+
+    await container.read(authControllerProvider.notifier).logout();
+
+    expect(refreshCalls, 0);
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+    expect(container.read(sessionProvider).sessionExpired, isFalse);
+    expect(container.read(authControllerProvider).sessionExpiredNotice, isFalse);
+    expect(container.read(authControllerProvider).isLoading, isFalse);
+    expect(await tokenStore.readAccessToken(), isNull);
+    expect(await tokenStore.readRefreshToken(), isNull);
+    expect(await tokenStore.readCachedUser(), isNull);
   });
 }

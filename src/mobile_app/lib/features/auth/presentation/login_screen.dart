@@ -34,10 +34,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           password: _passwordController.text,
         );
     if (ok && mounted) {
-      if (ref.read(sessionProvider).isAuthenticated) {
-        context.go('/home');
-      } else {
+      if (ref.read(authControllerProvider).pendingChallenge != null) {
         context.go('/verify-otp');
+      } else if (ref.read(sessionProvider).isAuthenticated) {
+        context.go('/home');
       }
     }
   }

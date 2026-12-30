@@ -6,7 +6,12 @@ import '../session/session_state.dart';
 
 /// Secure JWT, refresh token, persistent device ID & cached user identity
 /// storage backed by Keystore / Keychain (HD02 §1 & §3, DP15A).
+///
+/// Persists `(access_token, refresh_token, user)` under a single JSON key
+/// (`_sessionKey`) so credential and identity updates are atomic and rollback
+/// cleanly if interrupted by a concurrent session transition.
 class SecureTokenStore implements TokenStore {
+  static const _sessionKey = 'exma_session_v1';
   static const _accessTokenKey = 'exma_access_token';
   static const _refreshTokenKey = 'exma_refresh_token';
   static const _deviceIdKey = 'exma_device_id';
@@ -33,6 +38,103 @@ class SecureTokenStore implements TokenStore {
     return next;
   }
 
+  Map<String, dynamic>? _decodeSessionMap(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return Map<String, dynamic>.from(decoded);
+      if (decoded is Map) {
+        return decoded.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  String? _encodeSessionMap(Map<String, dynamic> map) {
+    final access = map['access_token'];
+    final refresh = map['refresh_token'];
+    final user = map['user'];
+    final hasAccess = access is String && access.isNotEmpty;
+    final hasRefresh = refresh is String && refresh.isNotEmpty;
+    final hasUser = user is Map && user.isNotEmpty;
+    if (!hasAccess && !hasRefresh && !hasUser) return null;
+    return jsonEncode({
+      if (hasAccess) 'access_token': access,
+      if (hasRefresh) 'refresh_token': refresh,
+      if (hasUser) 'user': user,
+    });
+  }
+
+  Future<Map<String, dynamic>?> _readSessionMapInternal() async {
+    final raw = await _storage.read(key: _sessionKey);
+    final decoded = _decodeSessionMap(raw);
+    if (decoded != null) return decoded;
+
+    // Legacy fallback for sessions written prior to single-key storage.
+    final access = await _storage.read(key: _accessTokenKey);
+    final refresh = await _storage.read(key: _refreshTokenKey);
+    final cachedUserRaw = await _storage.read(key: _cachedUserKey);
+    final userMap = _decodeSessionMap(cachedUserRaw);
+    final map = <String, dynamic>{
+      if (access != null && access.isNotEmpty) 'access_token': access,
+      if (refresh != null && refresh.isNotEmpty) 'refresh_token': refresh,
+      if (userMap != null) 'user': userMap,
+    };
+    return map.isEmpty ? null : map;
+  }
+
+  Future<void> _restoreSessionRawInternal(String? previousRaw) async {
+    try {
+      if (previousRaw != null && previousRaw.isNotEmpty) {
+        await _storage.write(key: _sessionKey, value: previousRaw);
+      } else {
+        await _storage.delete(key: _sessionKey);
+      }
+    } catch (_) {
+      try {
+        await _storage.delete(key: _sessionKey);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _deleteLegacyKeysInternal() async {
+    await _storage.delete(key: _accessTokenKey);
+    await _storage.delete(key: _refreshTokenKey);
+    await _storage.delete(key: _cachedUserKey);
+  }
+
+  Future<bool> _commitSessionSnapshotInternal({
+    required Map<String, dynamic> nextMap,
+    required int expectedEpoch,
+    String? previousRawOverride,
+    bool advanceEpochOnCommit = false,
+    void Function()? onCommitted,
+  }) async {
+    if (_sessionEpoch != expectedEpoch) return false;
+    final previousRaw = previousRawOverride ?? await _storage.read(key: _sessionKey);
+    if (_sessionEpoch != expectedEpoch) return false;
+
+    final encoded = _encodeSessionMap(nextMap);
+    if (encoded != null) {
+      await _storage.write(key: _sessionKey, value: encoded);
+    } else {
+      await _storage.delete(key: _sessionKey);
+    }
+
+    if (_sessionEpoch != expectedEpoch) {
+      await _restoreSessionRawInternal(previousRaw);
+      return false;
+    }
+
+    if (advanceEpochOnCommit) {
+      _sessionEpoch++;
+    }
+    onCommitted?.call();
+    return true;
+  }
+
   @override
   int get sessionEpoch => _sessionEpoch;
 
@@ -40,20 +142,46 @@ class SecureTokenStore implements TokenStore {
   int invalidateSessionEpoch() => ++_sessionEpoch;
 
   @override
-  Future<String?> readAccessToken() =>
-      _opQueue.then((_) => _storage.read(key: _accessTokenKey));
+  Future<String?> readAccessToken() => _opQueue.then((_) async {
+        final map = await _readSessionMapInternal();
+        final value = map?['access_token'];
+        return value is String && value.isNotEmpty ? value : null;
+      });
 
   @override
-  Future<void> writeAccessToken(String token) =>
-      _serialized(() => _storage.write(key: _accessTokenKey, value: token));
+  Future<void> writeAccessToken(String token) => _serialized(() async {
+        final current = await _readSessionMapInternal() ?? <String, dynamic>{};
+        current['access_token'] = token;
+        final encoded = _encodeSessionMap(current);
+        if (encoded != null) {
+          await _storage.write(key: _sessionKey, value: encoded);
+        } else {
+          await _storage.delete(key: _sessionKey);
+        }
+      });
 
   @override
-  Future<String?> readRefreshToken() =>
-      _opQueue.then((_) => _storage.read(key: _refreshTokenKey));
+  Future<String?> readRefreshToken() => _opQueue.then((_) async {
+        final map = await _readSessionMapInternal();
+        final value = map?['refresh_token'];
+        return value is String && value.isNotEmpty ? value : null;
+      });
 
   @override
-  Future<void> writeRefreshToken(String token) =>
-      _serialized(() => _storage.write(key: _refreshTokenKey, value: token));
+  Future<void> writeRefreshToken(String token) => _serialized(() async {
+        final current = await _readSessionMapInternal() ?? <String, dynamic>{};
+        if (token.isNotEmpty) {
+          current['refresh_token'] = token;
+        } else {
+          current.remove('refresh_token');
+        }
+        final encoded = _encodeSessionMap(current);
+        if (encoded != null) {
+          await _storage.write(key: _sessionKey, value: encoded);
+        } else {
+          await _storage.delete(key: _sessionKey);
+        }
+      });
 
   @override
   Future<bool> writeTokenPair({
@@ -72,14 +200,52 @@ class SecureTokenStore implements TokenStore {
 
     return _serialized(() async {
       if (_sessionEpoch != targetEpoch) return false;
-      await _storage.write(key: _accessTokenKey, value: accessToken);
+      final previousRaw = await _storage.read(key: _sessionKey);
       if (_sessionEpoch != targetEpoch) return false;
+      final current = _decodeSessionMap(previousRaw) ??
+          await _readSessionMapInternal() ??
+          <String, dynamic>{};
+      if (_sessionEpoch != targetEpoch) return false;
+      current['access_token'] = accessToken;
       if (refreshToken != null && refreshToken.isNotEmpty) {
-        await _storage.write(key: _refreshTokenKey, value: refreshToken);
+        current['refresh_token'] = refreshToken;
       } else {
-        await _storage.delete(key: _refreshTokenKey);
+        current.remove('refresh_token');
       }
-      return _sessionEpoch == targetEpoch;
+      return _commitSessionSnapshotInternal(
+        nextMap: current,
+        expectedEpoch: targetEpoch,
+        previousRawOverride: previousRaw,
+      );
+    });
+  }
+
+  @override
+  Future<bool> writeSession({
+    required String accessToken,
+    String? refreshToken,
+    required CachedSessionUser user,
+    int? expectedEpoch,
+    void Function()? onCommitted,
+  }) {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return Future.value(false);
+    }
+    final writeEpoch = ++_sessionEpoch;
+    final nextMap = <String, dynamic>{
+      'access_token': accessToken,
+      if (refreshToken != null && refreshToken.isNotEmpty)
+        'refresh_token': refreshToken,
+      'user': user.toJson(),
+    };
+    return _serialized(() async {
+      if (_sessionEpoch != writeEpoch) return false;
+      return _commitSessionSnapshotInternal(
+        nextMap: nextMap,
+        expectedEpoch: writeEpoch,
+        advanceEpochOnCommit: true,
+        onCommitted: onCommitted,
+      );
     });
   }
 
@@ -113,7 +279,10 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<bool> clearAccessToken({int? expectedEpoch}) {
+  Future<bool> clearAccessToken({
+    int? expectedEpoch,
+    void Function()? onCleared,
+  }) {
     if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
       return Future.value(false);
     }
@@ -121,25 +290,33 @@ class SecureTokenStore implements TokenStore {
     final clearEpoch = ++_sessionEpoch;
     return _serialized(() async {
       if (_sessionEpoch != clearEpoch) return false;
-      await _storage.delete(key: _accessTokenKey);
+      final previousRaw = await _storage.read(key: _sessionKey);
+      final previousMap = _decodeSessionMap(previousRaw) ??
+          await _readSessionMapInternal();
       if (_sessionEpoch != clearEpoch) return false;
-      await _storage.delete(key: _refreshTokenKey);
-      if (_sessionEpoch != clearEpoch) return false;
-      await _storage.delete(key: _cachedUserKey);
-      return _sessionEpoch == clearEpoch;
+      final rollbackRaw = previousRaw ??
+          (previousMap != null ? _encodeSessionMap(previousMap) : null);
+
+      await _storage.delete(key: _sessionKey);
+      if (_sessionEpoch != clearEpoch) {
+        await _restoreSessionRawInternal(rollbackRaw);
+        return false;
+      }
+      await _deleteLegacyKeysInternal();
+      if (_sessionEpoch != clearEpoch) {
+        await _restoreSessionRawInternal(rollbackRaw);
+        return false;
+      }
+      onCleared?.call();
+      return true;
     });
   }
 
   @override
-  Future<CachedSessionUser?> readCachedUser() async {
-    final raw = await _opQueue.then((_) => _storage.read(key: _cachedUserKey));
-    if (raw == null || raw.trim().isEmpty) return null;
-    try {
-      return CachedSessionUser.tryFromJson(jsonDecode(raw));
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<CachedSessionUser?> readCachedUser() => _opQueue.then((_) async {
+        final map = await _readSessionMapInternal();
+        return CachedSessionUser.tryFromJson(map?['user']);
+      });
 
   @override
   Future<bool> writeCachedUser(
@@ -153,11 +330,28 @@ class SecureTokenStore implements TokenStore {
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         return false;
       }
-      await _storage.write(
-        key: _cachedUserKey,
-        value: jsonEncode(user.toJson()),
-      );
-      return expectedEpoch == null || _sessionEpoch == expectedEpoch;
+      final previousRaw = await _storage.read(key: _sessionKey);
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        return false;
+      }
+      final current = _decodeSessionMap(previousRaw) ??
+          await _readSessionMapInternal() ??
+          <String, dynamic>{};
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        return false;
+      }
+      current['user'] = user.toJson();
+      final encoded = _encodeSessionMap(current);
+      if (encoded != null) {
+        await _storage.write(key: _sessionKey, value: encoded);
+      } else {
+        await _storage.delete(key: _sessionKey);
+      }
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        await _restoreSessionRawInternal(previousRaw);
+        return false;
+      }
+      return true;
     });
   }
 
@@ -170,8 +364,28 @@ class SecureTokenStore implements TokenStore {
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         return false;
       }
-      await _storage.delete(key: _cachedUserKey);
-      return expectedEpoch == null || _sessionEpoch == expectedEpoch;
+      final previousRaw = await _storage.read(key: _sessionKey);
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        return false;
+      }
+      final current = _decodeSessionMap(previousRaw) ??
+          await _readSessionMapInternal() ??
+          <String, dynamic>{};
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        return false;
+      }
+      current.remove('user');
+      final encoded = _encodeSessionMap(current);
+      if (encoded != null) {
+        await _storage.write(key: _sessionKey, value: encoded);
+      } else {
+        await _storage.delete(key: _sessionKey);
+      }
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        await _restoreSessionRawInternal(previousRaw);
+        return false;
+      }
+      return true;
     });
   }
 }

@@ -112,12 +112,34 @@ abstract class TokenStore {
     bool advanceEpoch = false,
   });
 
+  /// Atomically persists access token, optional refresh token, and cached user
+  /// identity as a single snapshot.
+  ///
+  /// When [expectedEpoch] is provided, the write is skipped and returns `false`
+  /// if the active session changed before or during the write (rolling back
+  /// any partial/interrupted write). When the snapshot is committed,
+  /// [onCommitted] is invoked synchronously in the same turn right after
+  /// advancing [sessionEpoch] so in-memory session state and persisted
+  /// credentials switch together.
+  Future<bool> writeSession({
+    required String accessToken,
+    String? refreshToken,
+    required CachedSessionUser user,
+    int? expectedEpoch,
+    void Function()? onCommitted,
+  });
+
   /// Returns a persistent device UUID preserved across logout/session expiry.
   Future<String> readOrCreateDeviceId();
 
   /// Clears stored tokens and cached user when [expectedEpoch] matches (or is null).
+  /// When [onCleared] is provided, it is invoked synchronously once storage has
+  /// been cleared under the matching epoch.
   /// Returns `true` if cleared, `false` if skipped due to a newer session.
-  Future<bool> clearAccessToken({int? expectedEpoch});
+  Future<bool> clearAccessToken({
+    int? expectedEpoch,
+    void Function()? onCleared,
+  });
 
   Future<CachedSessionUser?> readCachedUser();
 
@@ -185,10 +207,34 @@ class InMemoryTokenStore implements TokenStore {
   }
 
   @override
+  Future<bool> writeSession({
+    required String accessToken,
+    String? refreshToken,
+    required CachedSessionUser user,
+    int? expectedEpoch,
+    void Function()? onCommitted,
+  }) async {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return false;
+    }
+    _sessionEpoch++;
+    _token = accessToken;
+    _refreshToken =
+        (refreshToken != null && refreshToken.isNotEmpty) ? refreshToken : null;
+    _cachedUser = user;
+    _sessionEpoch++;
+    onCommitted?.call();
+    return true;
+  }
+
+  @override
   Future<String> readOrCreateDeviceId() async => _deviceId ??= _uuid.v4();
 
   @override
-  Future<bool> clearAccessToken({int? expectedEpoch}) async {
+  Future<bool> clearAccessToken({
+    int? expectedEpoch,
+    void Function()? onCleared,
+  }) async {
     if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
       return false;
     }
@@ -196,6 +242,7 @@ class InMemoryTokenStore implements TokenStore {
     _token = null;
     _refreshToken = null;
     _cachedUser = null;
+    onCleared?.call();
     return true;
   }
 
@@ -282,57 +329,50 @@ class SessionNotifier extends StateNotifier<SessionState> {
       return false;
     }
     final targetEpoch = expectedEpoch ?? _tokenStore.invalidateSessionEpoch();
+    final nextState = SessionState(
+      mode: AppMode.authenticated,
+      userId: userId,
+      displayName: displayName,
+      email: email,
+      isNetworkOffline: isNetworkOffline ?? false,
+    );
     int? writeEpoch;
-    var enteringTokenWrite = false;
+    var enteringWrite = false;
+    var committed = false;
     try {
-      // Persist cached identity BEFORE writing new tokens so no request can
-      // ever read Token B while sessionProvider still exposes Account A.
-      final userSaved = await _tokenStore.writeCachedUser(
-        CachedSessionUser(
+      enteringWrite = true;
+      final writeFuture = _tokenStore.writeSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        user: CachedSessionUser(
           userId: userId,
           displayName: displayName,
           email: email,
         ),
         expectedEpoch: targetEpoch,
-      );
-      if (!userSaved || _tokenStore.sessionEpoch != targetEpoch) {
-        if (_tokenStore.sessionEpoch == targetEpoch) {
-          await _cleanupFailedCommit(targetEpoch);
-        }
-        return false;
-      }
-
-      enteringTokenWrite = true;
-      final writeFuture = _tokenStore.writeTokenPair(
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-        expectedEpoch: targetEpoch,
-        advanceEpoch: true,
+        onCommitted: () {
+          committed = true;
+          state = nextState;
+        },
       );
       writeEpoch = _tokenStore.sessionEpoch;
-      enteringTokenWrite = false;
+      enteringWrite = false;
       final saved = await writeFuture;
-      if (!saved || _tokenStore.sessionEpoch != writeEpoch) {
-        if (_tokenStore.sessionEpoch == writeEpoch &&
+      if (!saved) {
+        if (!committed &&
+            _tokenStore.sessionEpoch == writeEpoch &&
             writeEpoch != targetEpoch) {
           await _cleanupFailedCommit(writeEpoch);
         }
         return false;
       }
-
-      // Synchronously advance epoch right as state switches so any request
-      // that started mid-writeTokenPair (under the old identity) is rejected.
-      _tokenStore.invalidateSessionEpoch();
-      state = SessionState(
-        mode: AppMode.authenticated,
-        userId: userId,
-        displayName: displayName,
-        email: email,
-        isNetworkOffline: isNetworkOffline ?? false,
-      );
+      if (!committed) {
+        state = nextState;
+      }
       return true;
     } catch (_) {
-      final expectedCleanupEpoch = enteringTokenWrite
+      if (committed) rethrow;
+      final expectedCleanupEpoch = enteringWrite
           ? _tokenStore.sessionEpoch
           : (writeEpoch ?? targetEpoch);
       if (_tokenStore.sessionEpoch != expectedCleanupEpoch) {
@@ -410,17 +450,29 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
+    var clearedCallbackRan = false;
     final clearFuture = _tokenStore.clearAccessToken(
       expectedEpoch: expectedEpoch,
+      onCleared: () {
+        clearedCallbackRan = true;
+        state = SessionState(
+          mode: AppMode.unauthenticated,
+          isNetworkOffline: state.isNetworkOffline,
+          sessionExpired: false,
+        );
+      },
     );
     final clearEpoch = _tokenStore.sessionEpoch;
     final cleared = await clearFuture;
-    if (!cleared || _tokenStore.sessionEpoch != clearEpoch) return false;
-    state = SessionState(
-      mode: AppMode.unauthenticated,
-      isNetworkOffline: state.isNetworkOffline,
-      sessionExpired: false,
-    );
+    if (!cleared) return false;
+    if (!clearedCallbackRan) {
+      if (_tokenStore.sessionEpoch != clearEpoch) return false;
+      state = SessionState(
+        mode: AppMode.unauthenticated,
+        isNetworkOffline: state.isNetworkOffline,
+        sessionExpired: false,
+      );
+    }
     return true;
   }
 
@@ -430,17 +482,29 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
+    var clearedCallbackRan = false;
     final clearFuture = _tokenStore.clearAccessToken(
       expectedEpoch: expectedEpoch,
+      onCleared: () {
+        clearedCallbackRan = true;
+        state = SessionState(
+          mode: AppMode.unauthenticated,
+          isNetworkOffline: state.isNetworkOffline,
+          sessionExpired: true,
+        );
+      },
     );
     final clearEpoch = _tokenStore.sessionEpoch;
     final cleared = await clearFuture;
-    if (!cleared || _tokenStore.sessionEpoch != clearEpoch) return false;
-    state = SessionState(
-      mode: AppMode.unauthenticated,
-      isNetworkOffline: state.isNetworkOffline,
-      sessionExpired: true,
-    );
+    if (!cleared) return false;
+    if (!clearedCallbackRan) {
+      if (_tokenStore.sessionEpoch != clearEpoch) return false;
+      state = SessionState(
+        mode: AppMode.unauthenticated,
+        isNetworkOffline: state.isNetworkOffline,
+        sessionExpired: true,
+      );
+    }
     return true;
   }
 }

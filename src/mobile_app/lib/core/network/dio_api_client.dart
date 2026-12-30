@@ -92,6 +92,10 @@ class DioApiClient implements ApiClient {
     return !_nonIdempotentMutationPaths.contains(_normalizePath(path));
   }
 
+  bool _isLogoutOrRefreshEndpoint(String method, String cleanPath) =>
+      _noAutoRefreshPaths.contains(cleanPath) ||
+      (method == 'DELETE' && cleanPath == '/devices/fcm-token');
+
   @override
   Future<ApiResponse<Map<String, dynamic>>> get(
     String path, {
@@ -325,7 +329,7 @@ class DioApiClient implements ApiClient {
       if (allowRefreshRetry &&
           effectiveIncludeAuth &&
           sentBearerToken &&
-          !_noAutoRefreshPaths.contains(cleanPath) &&
+          !_isLogoutOrRefreshEndpoint('GET', cleanPath) &&
           _isTokenExpired401(e)) {
         final refresh = await _refreshAccessToken(
           epochAtStart: epochAtStart,
@@ -351,6 +355,7 @@ class DioApiClient implements ApiClient {
       }
       await _handleDioException(
         e,
+        method: 'GET',
         path: path,
         idempotencyKey: null,
         includeAuth: effectiveIncludeAuth,
@@ -460,7 +465,7 @@ class DioApiClient implements ApiClient {
       if (allowRefreshRetry &&
           effectiveIncludeAuth &&
           sentBearerToken &&
-          !_noAutoRefreshPaths.contains(cleanPath) &&
+          !_isLogoutOrRefreshEndpoint(method, cleanPath) &&
           _isTokenExpired401(e)) {
         final refresh = await _refreshAccessToken(
           epochAtStart: epochAtStart,
@@ -492,6 +497,7 @@ class DioApiClient implements ApiClient {
       }
       await _handleDioException(
         e,
+        method: method,
         path: path,
         idempotencyKey: effectiveKey,
         includeAuth: effectiveIncludeAuth,
@@ -710,6 +716,7 @@ class DioApiClient implements ApiClient {
 
   Future<Never> _handleDioException(
     DioException e, {
+    required String method,
     required String path,
     required String? idempotencyKey,
     required bool includeAuth,
@@ -733,6 +740,7 @@ class DioApiClient implements ApiClient {
         includeAuth &&
         sentBearerToken &&
         epochMatches &&
+        !_isLogoutOrRefreshEndpoint(method, _normalizePath(path)) &&
         _onUnauthorized != null) {
       await _onUnauthorized();
     }
