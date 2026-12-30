@@ -69,12 +69,17 @@ internal data class ReceiptCorrection(
 internal class ReceiptPerspective(private val config: PerspectiveConfig = PerspectiveConfig()) {
     private val loaded by lazy { OpenCVLoader.initLocal() }
 
-    fun correct(file: File, cacheDir: File, saveOverlay: Boolean): ReceiptCorrection {
+    fun correct(
+        file: File,
+        cacheDir: File,
+        saveOverlay: Boolean,
+        maxWidth: Int = RECEIPT_OCR_MAX_WIDTH,
+    ): ReceiptCorrection {
         val started = SystemClock.elapsedRealtime()
         fun failed(reason: String) = ReceiptCorrection(null, reason, SystemClock.elapsedRealtime() - started)
         return try {
             if (!loaded) return failed("opencv_unavailable")
-            correctImage(file, cacheDir, saveOverlay, started)
+            correctImage(file, cacheDir, saveOverlay, maxWidth, started)
         } catch (_: LinkageError) {
             failed("opencv_unavailable")
         } catch (_: IOException) {
@@ -88,10 +93,16 @@ internal class ReceiptPerspective(private val config: PerspectiveConfig = Perspe
         }
     }
 
-    private fun correctImage(file: File, cacheDir: File, saveOverlay: Boolean, started: Long): ReceiptCorrection =
+    private fun correctImage(
+        file: File,
+        cacheDir: File,
+        saveOverlay: Boolean,
+        maxWidth: Int,
+        started: Long,
+    ): ReceiptCorrection =
         Mats().use { mats ->
             val source = mats.keep(Mat())
-            decodeUprightReceipt(file).let { bitmap ->
+            decodeUprightReceipt(file, maxWidth).let { bitmap ->
                 try {
                     Utils.bitmapToMat(bitmap, source)
                 } finally {

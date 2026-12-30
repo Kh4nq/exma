@@ -80,15 +80,14 @@ class LayoutReceiptParser implements ReceiptParser {
         if (_knownReceiptHeader(line, label)) metadata.add(line);
         continue;
       }
+      final payment =
+          (_payment.hasMatch(label) || _spatialPayment.hasMatch(label)) &&
+              !_hasPricedItemRow(line);
       // Preserve a structurally complete item even when its name starts like metadata.
       if (_isAuxiliaryReceiptLine(line) &&
-          (_payment.hasMatch(label) ||
-              _spatialPayment.hasMatch(label) ||
-              _readBand(band, layout, headers).numbers.length < 2)) {
+          (payment || _readBand(band, layout, headers).numbers.length < 2)) {
         notes.add((
-          kind: _payment.hasMatch(label) || _spatialPayment.hasMatch(label)
-              ? ReceiptNoteKind.payment
-              : ReceiptNoteKind.unparsed,
+          kind: payment ? ReceiptNoteKind.payment : ReceiptNoteKind.unparsed,
           rawLine: line
         ));
 
@@ -109,7 +108,7 @@ class LayoutReceiptParser implements ReceiptParser {
         } else {
           totals.add((totalRank, line, amount, index));
         }
-      } else if (_payment.hasMatch(label) || _spatialPayment.hasMatch(label)) {
+      } else if (payment) {
         notes.add((kind: ReceiptNoteKind.payment, rawLine: line));
       } else if (_adjustment.hasMatch(label) ||
           _spatialAdjustment.hasMatch(label)) {
@@ -189,11 +188,14 @@ class LayoutReceiptParser implements ReceiptParser {
     final items = <ParsedReceiptItem>[];
     final evidence = <ReceiptRowEvidence>[];
     for (final row in rows) {
-      // Keep layout/grouping context unchanged. Only suppress a contact/tax
-      // row that acquired no financial role; retain its source as a note.
+      // Keep metadata anchors through grouping and column assignment. Only
+      // suppress obvious noise without a financial role, retaining its source.
       if (row.numbers.every((n) => n.role == null) &&
-          row.bands.any((b) => _explicitContactMetadata(
-              b.text, normalizeVietnameseText(b.text)))) {
+          row.bands.any((b) {
+            final label = normalizeVietnameseText(b.text);
+            return _explicitContactMetadata(b.text, label) ||
+                _isObviousNoiseLine(b.text, label);
+          })) {
         notes.add((kind: ReceiptNoteKind.unparsed, rawLine: row.rawLine));
         continue;
       }
@@ -378,8 +380,8 @@ bool _knownReceiptHeader(String line, String label) =>
     _receiptItemCount.hasMatch(label);
 
 final _spatialPayment =
-    RegExp(r'^(?:(?:tong )?(?:tien )?khach (?:dua|tra)|tien thoi lai|'
-        r'tien thua|tien thu|phuong thuc thanh toan|tra khach)(?: |$)');
+    RegExp(r'^(?:(?:tong )?(?:tien )?khach (?:dua|tra)|tien thoi(?: lai)?|'
+        r'tien tra lai|tien thua|tien thu|phuong thuc thanh toan|tra khach)(?: |$)');
 final _spatialAdjustment =
     RegExp(r'^(?:tien chiet khau|cong (?:tien )?thue)(?: |$)');
 final _receiptItemCount =

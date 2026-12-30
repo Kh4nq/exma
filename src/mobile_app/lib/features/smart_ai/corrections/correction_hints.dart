@@ -34,34 +34,55 @@ final _hintProvider = FutureProvider.autoDispose
 
 /// No controller changes until the user explicitly chooses a field.
 class CorrectionHints extends ConsumerWidget {
-  const CorrectionHints(
-      {super.key,
-      required this.scope,
-      required this.name,
-      required this.category,
-      required this.onCategory,
-      this.onName});
+  const CorrectionHints({
+    super.key,
+    required this.scope,
+    required this.name,
+    required this.category,
+    required this.onCategory,
+    this.onName,
+    this.keyPrefix,
+  });
+
   final CorrectionScope scope;
   final String name;
   final ItemCategory category;
   final ValueChanged<String>? onName;
   final ValueChanged<ItemCategory> onCategory;
+  final String? keyPrefix;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final result =
         ref.watch(_hintProvider((scope: scope, name: name))).asData?.value;
     if (result == null) return const SizedBox.shrink();
-    return Wrap(children: [
-      if (onName != null && result.name != null && result.name != name)
-        TextButton(
+    final hasName = onName != null && result.name != null && result.name != name;
+    final hasCategory = result.category != null && result.category != category;
+    if (!hasName && !hasCategory) return const SizedBox.shrink();
+    final prefix = keyPrefix == null ? '' : '$keyPrefix-';
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        if (hasName)
+          ActionChip(
+            key: Key('${prefix}correction-chip-name'),
+            avatar: const Icon(Icons.auto_fix_high_outlined, size: 16),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            label: Text('Dùng tên đã sửa: ${result.name}'),
             onPressed: () => onName!(result.name!),
-            child: Text('Dùng tên đã sửa: ${result.name}')),
-      if (result.category != null && result.category != category)
-        TextButton(
+          ),
+        if (hasCategory)
+          ActionChip(
+            key: Key('${prefix}correction-chip-category'),
+            avatar: const Icon(Icons.category_outlined, size: 16),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            label: Text(
+              'Dùng phân loại đã sửa: ${categoryLabel(result.category!)}',
+            ),
             onPressed: () => onCategory(result.category!),
-            child: Text(
-                'Dùng phân loại đã sửa: ${categoryLabel(result.category!)}')),
-    ]);
+          ),
+      ],
+    );
   }
 }

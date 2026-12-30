@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
+import '../../groups/application/group_providers.dart' show groupsListProvider;
 import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../smart_ai/receipt/vietnamese_receipt_parser.dart';
 import '../application/ocr_providers.dart';
@@ -24,9 +25,17 @@ import 'ocr_review_screen.dart';
 import 'receipt_image_screen.dart';
 
 class OcrScanScreen extends ConsumerStatefulWidget {
-  const OcrScanScreen({super.key, this.memoryScope, this.allowBatch = false});
+  const OcrScanScreen({
+    super.key,
+    this.memoryScope,
+    this.allowBatch = false,
+    this.allowQuickTotal = false,
+  });
   final CorrectionScope? memoryScope;
   final bool allowBatch;
+
+  /// Only callers that can consume a total-only result may opt in.
+  final bool allowQuickTotal;
   @override
   ConsumerState<OcrScanScreen> createState() => _OcrScanScreenState();
 }
@@ -41,6 +50,38 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
   CorrectingReceiptImagePicker? _selectionPicker;
   ReceiptImageSelection? _selection;
   bool _applied = false;
+
+  ({String? scope, String? groupId}) _initialScopeFromMemoryScope() {
+    final session = ref.read(billSessionProvider);
+    final memory = widget.memoryScope;
+    if (memory == null || memory.namespace != session.scopeNamespace) {
+      return (scope: 'PERSONAL', groupId: null);
+    }
+    final ctx = memory.context.trim();
+    if (ctx == 'PERSONAL' || ctx == 'DIRECT') {
+      return (scope: ctx, groupId: null);
+    }
+    if (session.isAuthenticated &&
+        !session.sessionExpired &&
+        ctx.startsWith('GROUP:')) {
+      final groupId = ctx.substring('GROUP:'.length).trim();
+      return (scope: 'GROUP', groupId: groupId.isEmpty ? null : groupId);
+    }
+    return (scope: 'PERSONAL', groupId: null);
+  }
+
+  List<BillParticipant> _directParticipantsForSession(
+    SessionState session,
+    List<BillParticipant> raw,
+  ) {
+    final selfId = session.userId ?? (session.isGuest ? 'guest_0001' : null);
+    if (selfId == null || selfId.trim().isEmpty) return raw;
+    if (raw.any((p) => p.id == selfId)) return raw;
+    final selfName = (session.displayName ?? '').trim().isNotEmpty
+        ? session.displayName!.trim()
+        : 'Bạn';
+    return [BillParticipant(selfId, selfName), ...raw];
+  }
 
   List<String>? _batchPaths;
 
@@ -210,20 +251,9 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
         return;
       }
       final result = parser.parse(raw);
-      if (result.status == OcrParseStatus.failedNoItems ||
-          result.items.isEmpty) {
-        setState(() => error = 'Không xác định được dòng hàng để rà soát. '
-            'Hãy chụp rõ một hóa đơn hoặc chuyển sang nhập tay.');
-        return;
-      }
-      setState(() {
-        review?.dispose();
-        review = OcrReviewController(
-          result,
-          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
-          imagePath: source == null ? null : (_selection?.originalPath ?? path),
-        );
-      });
+      _openReview(result, currency,
+          emptyMessage: 'Không xác định được dòng hàng để rà soát. '
+              'Hãy chụp rõ một hóa đơn hoặc chuyển sang nhập tay.');
     } on PlatformException catch (e) {
       if (mounted) {
         setState(
@@ -279,20 +309,34 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
     final parser = LayoutReceiptParser(
       classifier: ref.read(categoryClassifierProvider),
     );
-    final result = parser.parse(raw);
-    if (result.status == OcrParseStatus.failedNoItems || result.items.isEmpty) {
-      setState(
-        () => error =
-            'Chưa nhận diện được dòng món nào từ văn bản này. Bạn có thể ghi theo dạng "Tên món 2 x 30000 60000" hoặc chuyển sang nhập tay.',
-      );
+    _openReview(parser.parse(raw), currency,
+        emptyMessage: 'Chưa nhận diện được dòng món nào từ văn bản này. '
+            'Bạn có thể ghi theo dạng "Tên món 2 x 30000 60000" hoặc chuyển sang nhập tay.');
+  }
+
+  void _openReview(OcrParseResult result, ReceiptCurrency currency,
+      {required String emptyMessage}) {
+    // failedNoItems describes row extraction, not the printed total.
+    final hasRows = result.status != OcrParseStatus.failedNoItems &&
+        result.items.isNotEmpty;
+    final totalOnly = result.items.isEmpty &&
+        currency == ReceiptCurrency.unmarked &&
+        OcrReviewController.validQuickTotal(result.printedTotalVnd);
+    if (!hasRows && !totalOnly) {
+      setState(() => error = emptyMessage);
       return;
     }
+    final initialScope = _initialScopeFromMemoryScope();
     setState(() {
       error = null;
       review?.dispose();
-      review = OcrReviewController(result,
-          ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
-          imagePath: _lastPickedPath);
+      review = OcrReviewController(
+        result,
+        ambiguousCurrency: currency == ReceiptCurrency.ambiguous,
+        imagePath: _lastPickedPath,
+        initialScope: initialScope.scope,
+        initialGroupId: initialScope.groupId,
+      );
     });
   }
 
@@ -322,6 +366,33 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
           onClose: () => setState(() => _batchPaths = null));
     }
     if (review != null) {
+      final session = ref.watch(billSessionProvider);
+      final activeSession = !session.sessionExpired &&
+          ((session.isAuthenticated &&
+                  (session.userId ?? '').trim().isNotEmpty) ||
+              session.isGuest);
+      // The editor normally owns these subscriptions. Opening OCR directly
+      // must not initialize network-backed group or vault providers.
+      final container = ProviderScope.containerOf(context, listen: false);
+      // valueOrNull in the bill providers can retain a previous account's
+      // data during dependency reloads and after a failed refresh.
+      final groupSnapshot = container.exists(groupsListProvider)
+          ? ref.watch(groupsListProvider)
+          : null;
+      final groupsCurrent = groupSnapshot == null ||
+          (!groupSnapshot.isLoading && !groupSnapshot.hasError &&
+              groupSnapshot.asData != null);
+      final groups = <BillGroup>[
+        if (session.isAuthenticated &&
+            !session.sessionExpired &&
+            (session.userId ?? '').trim().isNotEmpty &&
+            groupsCurrent &&
+            container.exists(billGroupsProvider))
+          for (final group in ref.watch(billGroupsProvider))
+            if (group.id.trim().isNotEmpty &&
+                group.members.any((member) => member.id == session.userId))
+              group,
+      ];
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -329,12 +400,56 @@ class _OcrScanScreenState extends ConsumerState<OcrScanScreen> {
             retake();
           }
         },
-        child: OcrReviewScreen(
-          controller: review!,
-          memoryScope: widget.memoryScope,
-          onCancel: cancel,
-          onRetake: retake,
-          onApply: () => _applied = true,
+        child: ListenableBuilder(
+          listenable: review!,
+          builder: (context, _) => Consumer(
+            builder: (context, innerRef, _) {
+              final billSnapshot = container.exists(unfilteredBillListProvider)
+                  ? innerRef.watch(unfilteredBillListProvider)
+                  : null;
+              final billsCurrent = billSnapshot == null ||
+                  (!billSnapshot.isLoading && !billSnapshot.hasError &&
+                      billSnapshot.asData != null);
+              final useKnownParticipants = session.isGuest ||
+                  (groupsCurrent &&
+                      container.exists(billParticipantsProvider) &&
+                      billsCurrent);
+              final directParticipants =
+                  activeSession && review!.preferredScope == 'DIRECT'
+                      ? _directParticipantsForSession(
+                          session,
+                          useKnownParticipants
+                              ? innerRef.watch(billParticipantsProvider)
+                              : innerRef.watch(addedParticipantsProvider),
+                        )
+                      : const <BillParticipant>[];
+              return OcrReviewScreen(
+                controller: review!,
+                allowScopeSelection: true,
+                availableGroups: groups,
+                availableParticipants: directParticipants,
+                beneficiaryAccessPending: activeSession &&
+                    (review!.preferredScope == 'GROUP'
+                        ? !groupsCurrent
+                        : review!.preferredScope == 'DIRECT' &&
+                            container.exists(billParticipantsProvider) &&
+                            !useKnownParticipants),
+                beneficiaryScopeNamespace:
+                    activeSession ? session.scopeNamespace : null,
+                resolveMemoryScope: (scope, groupId) => scope == null
+                    ? null
+                    : correctionScope(
+                        ref.read(billSessionProvider),
+                        scope,
+                        groupId,
+                      ),
+                onCancel: cancel,
+                onRetake: retake,
+                onApply: () => _applied = true,
+                allowQuickTotal: widget.allowQuickTotal && activeSession,
+              );
+            },
+          ),
         ),
       );
     }
