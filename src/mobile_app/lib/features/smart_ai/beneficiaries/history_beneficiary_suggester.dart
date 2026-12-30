@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
+
 import '../../../core/domain/vi_text_normalizer.dart';
 import '../../../shared/enums.dart';
 import '../domain/suggestions.dart';
@@ -87,6 +89,8 @@ class _IndexedItemEntry {
   final Map<String, _ComboVotes> combos = <String, _ComboVotes>{};
 }
 
+typedef _ItemQuery = ({String raw, String normalized, String? category});
+
 class _PreparedHistoryIndex {
   _PreparedHistoryIndex({
     required this.exactByName,
@@ -99,16 +103,30 @@ class _PreparedHistoryIndex {
   final List<_IndexedItemEntry> fuzzyEntries;
   final Map<String, Map<String, _ComboVotes>> byCategory;
   final Map<String, _ComboVotes> recentGroupCombos;
+
+  // Reuse unchanged rows when one item is edited or the draft is reordered.
+  // A new scope, membership or history snapshot creates a fresh index.
+  Map<_ItemQuery, BeneficiarySuggestion?> previousBatch = {};
 }
 
 class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
-  const HistoryBeneficiarySuggester(
+  HistoryBeneficiarySuggester(
     this.source, {
     this.categoryClassifier,
   });
 
   final BeneficiaryHistorySource source;
   final CategoryClassifier? categoryClassifier;
+
+  // Keep only the last index. Always reload the source first so revocations,
+  // expiry and edits remain authoritative, even with identical item names.
+  ({
+    String namespace,
+    String? groupId,
+    Set<String> allowed,
+    List<BeneficiaryHistoryItem> rows,
+    _PreparedHistoryIndex index,
+  })? _last;
 
   static const int _recentGroupBillCap = 20;
   static const double _fuzzyScoreThreshold = 0.65;
@@ -144,8 +162,7 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
     }
 
     // The editor may reorder or remove items while SQLite is loading.
-    final normalizedQueries =
-        <int, ({String raw, String normalized, String? category})>{};
+    final normalizedQueries = <int, _ItemQuery>{};
     for (var i = 0; i < itemNames.length; i++) {
       final norm = normalizeVietnameseText(itemNames[i]);
       if (norm.isNotEmpty) {
@@ -167,30 +184,54 @@ class HistoryBeneficiarySuggester implements BatchBeneficiarySuggester {
       groupId: groupId,
     );
     if (rows.isEmpty) {
+      _last = null;
       return const {};
     }
 
-    final index = _buildIndex(
-      rows: rows,
-      scopeNamespace: scopeNamespace,
-      groupId: groupId,
-      allowed: allowed,
-    );
+    final cached = _last;
+    final _PreparedHistoryIndex index;
+    if (cached != null &&
+        cached.namespace == scopeNamespace &&
+        cached.groupId == groupId &&
+        setEquals(cached.allowed, allowed) &&
+        listEquals(cached.rows, rows)) {
+      index = cached.index;
+    } else {
+      index = _buildIndex(
+        rows: rows,
+        scopeNamespace: scopeNamespace,
+        groupId: groupId,
+        allowed: allowed,
+      );
+      // Rows are immutable, but a history source can reuse its list buffer.
+      _last = (
+        namespace: scopeNamespace,
+        groupId: groupId,
+        allowed: allowed,
+        rows: List<BeneficiaryHistoryItem>.of(rows, growable: false),
+        index: index,
+      );
+    }
 
     final results = <int, BeneficiarySuggestion>{};
+    final batch = <_ItemQuery, BeneficiarySuggestion?>{};
     for (final entry in normalizedQueries.entries) {
-      final idx = entry.key;
-      final suggestion = _resolveFromIndex(
-        index: index,
-        rawName: entry.value.raw,
-        normalizedQuery: entry.value.normalized,
-        explicitCategoryCode: entry.value.category,
-        groupId: groupId,
-      );
-      if (suggestion != null) {
-        results[idx] = suggestion;
-      }
+      final query = entry.value;
+      final suggestion = batch.putIfAbsent(query, () {
+        if (index.previousBatch.containsKey(query)) {
+          return index.previousBatch[query];
+        }
+        return _resolveFromIndex(
+          index: index,
+          rawName: query.raw,
+          normalizedQuery: query.normalized,
+          explicitCategoryCode: query.category,
+          groupId: groupId,
+        );
+      });
+      if (suggestion != null) results[entry.key] = suggestion;
     }
+    index.previousBatch = batch;
     return Map<int, BeneficiarySuggestion>.unmodifiable(results);
   }
 

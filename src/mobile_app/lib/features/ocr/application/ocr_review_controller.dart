@@ -11,6 +11,13 @@ class OcrApplyPayload {
   final String? merchantGuess;
   final String? purchaseDateGuess;
   final String? imagePath;
+  final String? preferredScope;
+  final String? preferredGroupId;
+  final bool quickTotalOnly;
+
+  /// For Quick Total this is the reviewed amount, never an extra line.
+  /// For itemized drafts this remains the original OCR observation.
+  final int? printedTotalVnd;
 
   const OcrApplyPayload({
     required this.items,
@@ -18,6 +25,10 @@ class OcrApplyPayload {
     this.merchantGuess,
     this.purchaseDateGuess,
     this.imagePath,
+    this.preferredScope,
+    this.preferredGroupId,
+    this.quickTotalOnly = false,
+    this.printedTotalVnd,
   });
 }
 

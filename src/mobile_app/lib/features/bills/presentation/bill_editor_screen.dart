@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +10,7 @@ import '../../ocr/data/receipt_image_memory_store.dart';
 import '../../ocr/application/ocr_providers.dart';
 import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../ocr/presentation/receipt_image_screen.dart';
+import '../../smart_ai/domain/suggestions.dart';
 import '../application/bill_refresh.dart';
 import '../application/bill_editor_controller.dart';
 import '../application/bill_providers.dart';
@@ -135,7 +137,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   }) async {
     if (c.currencyCode != 'VND') {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('OCR chỉ hỗ trợ hóa đơn VND. Hãy nhập tay đơn giá ngoại tệ.')),
+        const SnackBar(
+            content: Text(
+                'OCR chỉ hỗ trợ hóa đơn VND. Hãy nhập tay đơn giá ngoại tệ.')),
       );
       return;
     }
@@ -152,23 +156,66 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         c.pendingImagePath == null &&
         c.attachedImagePath == null;
     final picker = ref.read(receiptImagePickerProvider);
-    final result = await context.push<Object?>(
-        '/bills/${widget.draftId}/ocr',
+    final result = await context.push<Object?>('/bills/${widget.draftId}/ocr',
         extra: (memoryScope: scope, allowBatch: allowBatch));
     if (result == null) return;
-    final applied = mounted && scope == c.memoryScope && switch (result) {
-      OcrApplyPayload p => c.applyOcrPayload(p, expectedScope: scope),
-      List<BillItemInput> items => c.appendOcrItems(items),
-      _ => false,
-    };
+    var allowExistingScopeChange = false;
+    var declinedScopeChange = false;
+    if (mounted &&
+        scope == c.memoryScope &&
+        result is OcrApplyPayload &&
+        c.ocrChangesExistingScope(result)) {
+      allowExistingScopeChange = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              key: const Key('ocr-existing-scope-dialog'),
+              title: const Text('Đổi phạm vi của cả nháp?'),
+              content: const Text(
+                'Phạm vi chọn trong OCR sẽ áp dụng cho cả món cũ và món vừa quét. '
+                'Người hưởng không thuộc phạm vi mới sẽ bị loại. Việc này có thể thay đổi tỷ lệ chia và phần tiền của các món đã có. '
+                'Phạm vi Cá nhân sẽ gán tất cả món cho bạn.',
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('ocr-keep-draft'),
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Giữ nguyên nháp'),
+                ),
+                FilledButton(
+                  key: const Key('ocr-change-draft-scope'),
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Đổi phạm vi và thêm món'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      declinedScopeChange = !allowExistingScopeChange;
+    }
+    final applied = mounted &&
+        !declinedScopeChange &&
+        scope == c.memoryScope &&
+        switch (result) {
+          OcrApplyPayload p => c.applyOcrPayload(p,
+              expectedScope: scope,
+              allowExistingScopeChange: allowExistingScopeChange),
+          List<BillItemInput> items => c.appendOcrItems(items),
+          _ => false,
+        };
     if (!applied) {
       if (result is OcrApplyPayload && result.imagePath != null) {
-        ReceiptImageMemoryStore.releasePickedBytes(result.imagePath!);
-        if (picker is CorrectingReceiptImagePicker) {
-          await picker.discardCopy(result.imagePath!);
+        final path = result.imagePath!.trim();
+        final retainedByDraft = !c.disposed &&
+            (path == c.pendingImagePath?.trim() ||
+                path == c.attachedImagePath?.trim());
+        if (!retainedByDraft) {
+          ReceiptImageMemoryStore.releasePickedBytes(path);
+          if (picker is CorrectingReceiptImagePicker) {
+            await picker.discardCopy(path);
+          }
         }
       }
-      if (!mounted) return;
+      if (!mounted || declinedScopeChange) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -190,8 +237,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   void _navigateToConfirmedBill(String billId) {
     final matches =
         GoRouter.of(context).routerDelegate.currentConfiguration.matches;
-    final prevLoc =
-        matches.length >= 2 ? matches[matches.length - 2].matchedLocation : null;
+    final prevLoc = matches.length >= 2
+        ? matches[matches.length - 2].matchedLocation
+        : null;
     if (prevLoc == '/bills/$billId' && context.canPop()) {
       context.pop();
       return;
@@ -205,7 +253,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
 
   Future<void> submit(BillEditorController c, bool confirm) async {
     await c.submit(confirm: confirm);
-    if (!mounted) return;
+    if (!mounted || c.disposed) return;
     if (c.confirmed != null) {
       invalidateBillViews(
         ref,
@@ -381,6 +429,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         ? (c.title.trim().isNotEmpty ||
             c.merchantName.trim().isNotEmpty ||
             c.items.isNotEmpty ||
+            c.discountVnd != 0 ||
+            c.extraFeeVnd != 0 ||
+            c.effectivePayerId != c.ownerId ||
             c.pendingImagePath != null)
         : c.hasUnsavedChanges;
 
@@ -398,14 +449,31 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       },
       child: BillPage(
         title: widget.draftId == 'new' ? 'Thêm hóa đơn' : 'Sửa bản nháp',
-        showBackLabel: c.step == 0,
+        onBack: c.step > 0
+            ? () {
+                if (!c.busy) setState(() => c.step--);
+              }
+            : hasMeaningfulUnsaved
+                ? () {
+                    if (!c.busy) _confirmDiscardAndPop();
+                  }
+                : null,
+        actions: [
+          TextButton(
+            key: const Key('save-draft'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: c.locked
+                ? null
+                : () {
+                    if (c.step == 0 &&
+                        !(form.currentState?.validate() ?? false)) return;
+                    submit(c, false);
+                  },
+            child: const Text('Lưu bản nháp'),
+          ),
+        ],
         bottom: Row(
           children: [
-            if (c.step > 0)
-              TextButton(
-                onPressed: c.locked ? null : () => setState(() => c.step--),
-                child: const Text('Quay lại'),
-              ),
             Expanded(
               child: FilledButton(
                 key: const Key('next-step'),
@@ -420,10 +488,12 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             }
                             if (c.step == 0 &&
                                 c.scope == 'GROUP' &&
-                                (c.groupId == null || c.groupId!.isEmpty)) {
-                              c.error =
-                                  'Vui lòng tạo hoặc chọn nhóm trước khi tiếp tục.';
-                              c.changed();
+                                safeGroupId == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text(
+                                          'Vui lòng tạo hoặc chọn nhóm trước khi tiếp tục.')));
+
                               return;
                             }
                             setState(() => c.step++);
@@ -576,9 +646,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             suffixIcon: IconButton(
                               key: const Key('pick-bill-date'),
                               tooltip: 'Chọn ngày mua',
-                              onPressed: c.locked
-                                  ? null
-                                  : () => _pickPurchaseDate(c),
+                              onPressed:
+                                  c.locked ? null : () => _pickPurchaseDate(c),
                               icon: const Icon(
                                 Icons.calendar_today_outlined,
                                 size: 20,
@@ -629,94 +698,80 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      const ExmaSectionLabel('TIỀN TỆ HÓA ĐƠN'),
-                      const SizedBox(height: 4),
-                      ExmaFieldCard(
-                        child: DropdownButtonFormField<String>(
-                          key: const Key('bill-currency'),
-                          initialValue: supportedCurrencies
-                                  .any((cur) => cur.code == c.currencyCode)
-                              ? c.currencyCode
-                              : 'VND',
-                          isExpanded: true,
-                          decoration: exmaEmbeddedDecoration(labelText: 'Tiền tệ'),
-                          items: [
-                            for (final cur in supportedCurrencies)
-                              DropdownMenuItem(
-                                value: cur.code,
-                                child: Text('${cur.code} — ${cur.label}'),
-                              ),
-                          ],
-                          onChanged: c.locked
-                              ? null
-                              : (v) {
-                                  if (v == null) return;
-                                  final cur = currencyByCode(v);
-                                  c.setCurrency(
-                                    v,
-                                    defaultRate: cur.defaultRateVnd,
-                                  );
-                                  _rateCtrl.text = c.exchangeRateToVnd.toString();
-                                },
-                        ),
-                      ),
-                      if (c.items.isNotEmpty)
-                        const Text('Đổi tiền tệ hoặc tỷ giá giữ nguyên đơn giá VND đã lưu. Hãy kiểm tra lại từng món.'),
-                      if (c.currencyCode != 'VND') ...[
-                        const SizedBox(height: 8),
-                        ExmaFieldCard(
-                          child: TextFormField(
-                            key: const Key('bill-exchange-rate'),
-                            controller: _rateCtrl,
-                            focusNode: _rateFocusNode,
-                            enabled: !c.locked,
-                            keyboardType: TextInputType.number,
-                            decoration: exmaEmbeddedDecoration(
-                              labelText:
-                                  'Tỷ giá cố định (1 ${c.currencyCode} = ? đ)',
-                              helperText:
-                                  'Số tiền trên món và công nợ sẽ lưu theo VNĐ với tỷ giá này',
-                            ),
-                            validator: (v) {
-                              if (c.currencyCode == 'VND') return null;
-                              final parsed = parseVndInput(v ?? '');
-                              if (parsed == null || parsed < 1) {
-                                return 'Nhập tỷ giá >= 1 đ';
-                              }
-                              return null;
-                            },
-                            onChanged: (v) {
-                              final parsed = parseVndInput(v);
-                              if (parsed != null && parsed >= 1) {
-                                c.setExchangeRate(parsed);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 6),
-                      ExmaCalloutCard(
-                        accentBar: true,
-                        child: Row(
+                      ExpansionTile(
+                          key: const Key('currency-options'),
+                          initiallyExpanded: c.currencyCode != 'VND',
+                          maintainState: true,
+                          tilePadding: EdgeInsets.zero,
+                          title: Text('Tiền tệ · ${c.currencyCode}'),
                           children: [
-                            const ExmaBadgeIcon(
-                              Icons.lock_outline_rounded,
-                              backgroundColor: Colors.white,
-                              size: 36,
+                            ExmaFieldCard(
+                              child: DropdownButtonFormField<String>(
+                                key: const Key('bill-currency'),
+                                initialValue: supportedCurrencies.any(
+                                        (cur) => cur.code == c.currencyCode)
+                                    ? c.currencyCode
+                                    : 'VND',
+                                isExpanded: true,
+                                decoration: exmaEmbeddedDecoration(
+                                    labelText: 'Tiền tệ'),
+                                items: [
+                                  for (final cur in supportedCurrencies)
+                                    DropdownMenuItem(
+                                      value: cur.code,
+                                      child: Text('${cur.code} — ${cur.label}'),
+                                    ),
+                                ],
+                                onChanged: c.locked
+                                    ? null
+                                    : (v) {
+                                        if (v == null) return;
+                                        final cur = currencyByCode(v);
+                                        c.setCurrency(
+                                          v,
+                                          defaultRate: cur.defaultRateVnd,
+                                        );
+                                        _rateCtrl.text =
+                                            c.exchangeRateToVnd.toString();
+                                      },
+                              ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Người ứng tiền: ${c.nameOf(c.effectivePayerId)}\nMặc định chủ hóa đơn là người thanh toán trước',
-                                style: const TextStyle(
-                                  color: ExmaColors.pastelInk,
-                                  fontWeight: FontWeight.w500,
+                            if (c.items.isNotEmpty)
+                              const Text(
+                                  'Đổi tiền tệ hoặc tỷ giá giữ nguyên đơn giá VND đã lưu. Hãy kiểm tra lại từng món.'),
+                            if (c.currencyCode != 'VND') ...[
+                              const SizedBox(height: 8),
+                              ExmaFieldCard(
+                                child: TextFormField(
+                                  key: const Key('bill-exchange-rate'),
+                                  controller: _rateCtrl,
+                                  focusNode: _rateFocusNode,
+                                  enabled: !c.locked,
+                                  keyboardType: TextInputType.number,
+                                  decoration: exmaEmbeddedDecoration(
+                                    labelText:
+                                        'Tỷ giá cố định (1 ${c.currencyCode} = ? đ)',
+                                    helperText:
+                                        'Số tiền trên món và công nợ sẽ lưu theo VNĐ với tỷ giá này',
+                                  ),
+                                  validator: (v) {
+                                    if (c.currencyCode == 'VND') return null;
+                                    final parsed = parseVndInput(v ?? '');
+                                    if (parsed == null || parsed < 1) {
+                                      return 'Nhập tỷ giá >= 1 đ';
+                                    }
+                                    return null;
+                                  },
+                                  onChanged: (v) {
+                                    final parsed = parseVndInput(v);
+                                    if (parsed != null && parsed >= 1) {
+                                      c.setExchangeRate(parsed);
+                                    }
+                                  },
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
+                            ],
+                          ]),
                       const ExmaSectionLabel('PHẠM VI CHIA HÓA ĐƠN'),
                       const SizedBox(height: 2),
                       Wrap(
@@ -798,6 +853,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                             ),
                           ),
                       ],
+                      _BillAdjustments(
+                          key: ValueKey((
+                            c.session.scopeNamespace,
+                            c.saved?.id,
+                            c.saved?.version
+                          )),
+                          editor: c),
                     ],
                   ),
                 ),
@@ -808,8 +870,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                       'Thêm món rồi chọn người sử dụng. Có thể lưu nháp khi chưa gán đủ phần.',
                     ),
                     const SizedBox(height: 8),
-                    if (c.scope == 'DIRECT')
-                      DirectParticipantAdder(editor: c),
+                    if (c.scope == 'DIRECT') DirectParticipantAdder(editor: c),
                     if (c.scope == 'GROUP' && !c.session.isGuest) ...[
                       ExmaSecondaryPillButton(
                         key: const Key('editor-open-claims'),
@@ -870,6 +931,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           ),
                         ),
                       ),
+                    if (c.scope != 'PERSONAL' && c.items.isNotEmpty)
+                      _BatchSuggestions(editor: c, key: ObjectKey(c)),
                     for (var i = 0; i < c.items.length; i++)
                       Card(
                         child: InkWell(
@@ -916,7 +979,20 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                     ),
                                     IconButton(
                                       tooltip: 'Xóa ${c.items[i].name}',
-                                      onPressed: () => c.removeItem(i),
+                                      onPressed: c.locked
+                                          ? null
+                                          : () {
+                                              final undo = c.removeItem(i);
+                                              if (undo == null) return;
+                                              ScaffoldMessenger.of(context)
+                                                ..removeCurrentSnackBar()
+                                                ..showSnackBar(SnackBar(
+                                                    content: const Text(
+                                                        'Đã xóa món'),
+                                                    action: SnackBarAction(
+                                                        label: 'Hoàn tác',
+                                                        onPressed: undo)));
+                                            },
                                       icon: const Icon(Icons.delete_outline),
                                     ),
                                   ],
@@ -957,6 +1033,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                                if (c.scope != 'PERSONAL' &&
+                                    c.items[i].splitMode == 'EQUAL')
+                                  _InlinePeople(editor: c, index: i),
                                 if (c.items[i].splitMode != 'EQUAL')
                                   Padding(
                                     padding: const EdgeInsets.only(top: 4),
@@ -1130,6 +1209,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                           ],
                         ),
                       )
+                    else if (c.total < 0)
+                      const Text('Giảm giá vượt quá tổng tiền và phí.',
+                          style: TextStyle(color: ExmaColors.dangerInk))
+                    else if (c.scope == 'GROUP' && safeGroupId == null)
+                      const Text(
+                          'Nhóm không còn khả dụng. Quay lại chọn nhóm khác.',
+                          style: TextStyle(color: ExmaColors.dangerInk))
                     else if (!c.canConfirm)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
@@ -1152,20 +1238,194 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
                 ),
             },
           ),
-          TextButton(
-            onPressed: c.locked
-                ? null
-                : () {
-                    if (c.step == 0 &&
-                        !(form.currentState?.validate() ?? false)) {
-                      return;
-                    }
-                    submit(c, false);
-                  },
-            child: const Text('Lưu bản nháp'),
-          ),
         ],
       ),
     );
+  }
+}
+
+class _BillAdjustments extends StatelessWidget {
+  const _BillAdjustments({super.key, required this.editor});
+  final BillEditorController editor;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = editor;
+    final people = c.allowedParticipants;
+    Widget money(String id, String label, int value, ValueChanged<int> update) {
+      return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: TextFormField(
+            key: ValueKey(id),
+            enabled: !c.locked,
+            initialValue: value == 0 ? '' : value.toString(),
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: label, hintText: '0'),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: (raw) {
+              final amount = parseVndInput(raw ?? '');
+              if (raw == null || raw.trim().isEmpty) return null;
+              return amount == null || amount > 1000000000000
+                  ? 'Nhập số tiền VND hợp lệ'
+                  : null;
+            },
+            onChanged: (raw) {
+              final amount = raw.trim().isEmpty ? 0 : parseVndInput(raw);
+              if (amount == null || amount > 1000000000000) return;
+              update(amount);
+              c.changed();
+            },
+          ));
+    }
+
+    return ExpansionTile(
+      key: const Key('bill-adjustments'),
+      initiallyExpanded: c.discountVnd != 0 || c.extraFeeVnd != 0,
+      tilePadding: EdgeInsets.zero,
+      maintainState: true,
+      title: Text('Người ứng tiền: ${c.nameOf(c.effectivePayerId)}'),
+      subtitle: Text(
+          'Giảm ${formatVnd(c.discountVnd)} • VAT/phí ${formatVnd(c.extraFeeVnd)}'),
+      children: [
+        if (c.scope != 'PERSONAL')
+          Wrap(spacing: 6, children: [
+            for (final p in people)
+              ChoiceChip(
+                  key: ValueKey('payer-${p.id}'),
+                  label: Text(p.name),
+                  selected: p.id == c.effectivePayerId,
+                  onSelected: c.locked
+                      ? null
+                      : (_) {
+                          c.payerId = p.id;
+                          c.changed();
+                        }),
+          ]),
+        if (c.scope == 'DIRECT' && c.effectivePayerId != c.ownerId)
+          const Text(
+              'Người ứng khác chủ hóa đơn cần có phần hưởng trong ít nhất một món.'),
+        const SizedBox(height: 12),
+        money('bill-discount', 'Giảm giá (đ)', c.discountVnd,
+            (v) => c.discountVnd = v),
+        money(
+            'bill-fee', 'VAT/phí (đ)', c.extraFeeVnd, (v) => c.extraFeeVnd = v),
+      ],
+    );
+  }
+}
+
+class _InlinePeople extends StatelessWidget {
+  const _InlinePeople({required this.editor, required this.index});
+  final BillEditorController editor;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = editor.items[index].beneficiaryIds;
+    return Wrap(spacing: 6, children: [
+      for (final p in editor.allowedParticipants)
+        FilterChip(
+          key: ValueKey('inline-$index-${p.id}'),
+          avatar: ExmaAvatar(p.name, size: 22, illustrated: false),
+          label: Text(p.name),
+          selected: ids.contains(p.id),
+          onSelected: editor.locked
+              ? null
+              : (add) => editor.assignEqual(
+                  index,
+                  add
+                      ? [...ids, p.id]
+                      : ids.where((id) => id != p.id).toList()),
+        ),
+    ]);
+  }
+}
+
+class _BatchSuggestions extends ConsumerStatefulWidget {
+  const _BatchSuggestions({super.key, required this.editor});
+  final BillEditorController editor;
+  @override
+  ConsumerState<_BatchSuggestions> createState() => _BatchSuggestionsState();
+}
+
+class _BatchSuggestionsState extends ConsumerState<_BatchSuggestions> {
+  bool loading = false;
+  String? message;
+  final suggestions = <BillItemInput, List<String>>{};
+
+  Future<void> suggest(BatchBeneficiarySuggester source) async {
+    final c = widget.editor;
+    final items = c.items;
+    final scope = (c.scope, c.groupId);
+    final allowed = c.allowedParticipants.map((p) => p.id).toList();
+    setState(() {
+      loading = true;
+      suggestions.clear();
+      message = null;
+    });
+    try {
+      final result = await source.suggestBatch(
+        itemNames: [for (final i in items) i.name],
+        categoryCodes: [for (final i in items) i.categoryCode.jsonValue],
+        scopeNamespace: c.session.scopeNamespace,
+        groupId: c.groupId,
+        allowedParticipantIds: allowed,
+      );
+      if (!mounted ||
+          c.disposed ||
+          c.locked ||
+          scope != (c.scope, c.groupId) ||
+          !identical(items, c.items) ||
+          !identical(source, ref.read(beneficiarySuggesterProvider)) ||
+          !setEquals(
+              allowed.toSet(), c.allowedParticipants.map((p) => p.id).toSet()))
+        return;
+      for (final (i, item) in items.indexed) {
+        final ids = result[i]?.beneficiaryIds;
+        if (item.splitMode == 'EQUAL' &&
+            item.beneficiaryIds.isEmpty &&
+            ids != null &&
+            ids.isNotEmpty &&
+            ids.toSet().length == ids.length &&
+            ids.every(allowed.contains)) {
+          suggestions[item] = ids;
+        }
+      }
+      if (suggestions.isEmpty) message = 'Chưa có gợi ý phù hợp trong lịch sử.';
+    } catch (_) {
+      message = 'Chưa đọc được lịch sử. Bạn vẫn có thể chọn từng người.';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.editor;
+    ref.listen(beneficiarySuggesterProvider, (_, next) {
+      suggestions.clear();
+      message = null;
+    });
+    final source = ref.watch(beneficiarySuggesterProvider);
+    if (source is! BatchBeneficiarySuggester ||
+        !c.items.any((i) => i.beneficiaryIds.isEmpty && i.splitMode == 'EQUAL'))
+      return const SizedBox.shrink();
+    final allowed = c.allowedParticipants.map((p) => p.id).toSet();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextButton.icon(
+          key: const Key('suggest-items'),
+          icon: const Icon(Icons.history),
+          onPressed: c.locked || loading ? null : () => suggest(source),
+          label:
+              Text(loading ? 'Đang đọc lịch sử…' : 'Gợi ý cho món chưa chia')),
+      if (message != null) Text(message!),
+      for (final (i, item) in c.items.indexed)
+        if (suggestions[item] case final ids? when ids.every(allowed.contains))
+          OutlinedButton(
+              key: ValueKey('apply-suggestion-$i'),
+              onPressed: c.locked ? null : () => c.assignEqual(i, ids),
+              child: Text(
+                  'Chia ${item.name} cho ${ids.map(c.nameOf).join(", ")}')),
+    ]);
   }
 }
