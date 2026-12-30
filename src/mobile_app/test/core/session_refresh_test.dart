@@ -34,6 +34,21 @@ class _DelayedAccountReadCacheStore extends AccountReadCacheStore {
   }
 }
 
+class _FailingWriteCachedUserTokenStore extends InMemoryTokenStore {
+  bool failWriteCachedUser = false;
+
+  @override
+  Future<bool> writeCachedUser(
+    CachedSessionUser user, {
+    int? expectedEpoch,
+  }) async {
+    if (failWriteCachedUser) {
+      throw Exception('Simulated keystore writeCachedUser failure');
+    }
+    return super.writeCachedUser(user, expectedEpoch: expectedEpoch);
+  }
+}
+
 typedef _RecordedRequest = ({
   RequestOptions options,
   Uint8List bodyBytes,
@@ -1745,5 +1760,178 @@ void main() {
     expect(container.read(sessionProvider).userId, 'u_binh');
     expect(await tokenStore.readAccessToken(), 'access_B_otp');
     expect(await tokenStore.readRefreshToken(), 'refresh_B_otp');
+  });
+
+  test(
+      'writeCachedUser failure after writeTokenPair clears credentials, prevents session A + token B, and resets loading',
+      () async {
+    // 1. Unauthenticated trusted login fails on writeCachedUser.
+    {
+      final tokenStore = _FailingWriteCachedUserTokenStore()
+        ..failWriteCachedUser = true;
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B1',
+              refreshToken: 'refresh_B1',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container =
+          buildContainer(tokenStore: tokenStore, adapter: adapter);
+      final auth = container.read(authControllerProvider.notifier);
+
+      expect(
+        await auth.login(email: 'binh@example.com', password: 'Password123!'),
+        isFalse,
+      );
+      final authState = container.read(authControllerProvider);
+      expect(authState.isLoading, isFalse);
+      expect(authState.errorCode, 'UNKNOWN_ERROR');
+      expect(authState.errorMessage, isNotNull);
+      expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+      expect(await tokenStore.readAccessToken(), isNull);
+      expect(await tokenStore.readRefreshToken(), isNull);
+      expect(await tokenStore.readCachedUser(), isNull);
+    }
+
+    // 2. Account switch (A -> B) via trusted login fails on writeCachedUser.
+    {
+      final tokenStore = _FailingWriteCachedUserTokenStore();
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B_switch',
+              refreshToken: 'refresh_B_switch',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container =
+          buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+      container.read(notificationControllerProvider.notifier).state =
+          NotificationsState(
+        items: [
+          NotificationItemDto.fromJson({
+            'id': 'n_an_before_fail',
+            'event_type': 'BILL_CONFIRMED',
+            'resource_type': 'BILL',
+            'resource_id': 'b1',
+            'title': 'Thông báo của An',
+            'body': 'Chi tiết',
+            'is_read': false,
+            'created_at': '2026-12-29T12:00:00Z',
+          }),
+        ],
+      );
+
+      tokenStore.failWriteCachedUser = true;
+      final auth = container.read(authControllerProvider.notifier);
+
+      expect(
+        await auth.login(email: 'binh@example.com', password: 'Password123!'),
+        isFalse,
+      );
+      final authState = container.read(authControllerProvider);
+      expect(authState.isLoading, isFalse);
+      expect(authState.errorCode, 'UNKNOWN_ERROR');
+      expect(authState.errorMessage, isNotNull);
+      expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+      expect(container.read(sessionProvider).userId, isNull);
+      expect(await tokenStore.readAccessToken(), isNull);
+      expect(await tokenStore.readRefreshToken(), isNull);
+      expect(await tokenStore.readCachedUser(), isNull);
+      expect(container.read(notificationControllerProvider).items, isEmpty);
+    }
+
+    // 3. Account switch (A -> B) via verifyOtp fails on writeCachedUser, then retry succeeds.
+    {
+      final tokenStore = _FailingWriteCachedUserTokenStore();
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope({
+            'otp_required': true,
+            'challenge': {
+              'challenge_id': 'ch_B_storage_fail',
+              'purpose': 'LOGIN',
+              'masked_email': 'bi***@example.com',
+              'expires_in_seconds': 300,
+              'resend_after_seconds': 60,
+            },
+          });
+        }
+        if (options.path == '/auth/verify-otp') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B_otp',
+              refreshToken: 'refresh_B_otp',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container =
+          buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      final auth = container.read(authControllerProvider.notifier);
+      expect(
+        await auth.login(email: 'binh@example.com', password: 'Password123!'),
+        isTrue,
+      );
+
+      tokenStore.failWriteCachedUser = true;
+      expect(await auth.verifyOtp('123456'), isFalse);
+      final failedState = container.read(authControllerProvider);
+      expect(failedState.isLoading, isFalse);
+      expect(failedState.errorCode, 'UNKNOWN_ERROR');
+      expect(failedState.errorMessage, isNotNull);
+      expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+      expect(container.read(sessionProvider).userId, isNull);
+      expect(await tokenStore.readAccessToken(), isNull);
+      expect(await tokenStore.readRefreshToken(), isNull);
+      expect(await tokenStore.readCachedUser(), isNull);
+
+      tokenStore.failWriteCachedUser = false;
+      expect(await auth.verifyOtp('123456'), isTrue);
+      final recoveredState = container.read(authControllerProvider);
+      expect(recoveredState.isLoading, isFalse);
+      expect(recoveredState.errorCode, isNull);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B_otp');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B_otp');
+    }
   });
 }

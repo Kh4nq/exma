@@ -240,6 +240,35 @@ class SessionNotifier extends StateNotifier<SessionState> {
     );
   }
 
+  Future<bool> _cleanupFailedCommit(int committedEpoch) async {
+    if (_tokenStore.sessionEpoch != committedEpoch) return false;
+    int? clearEpoch;
+    try {
+      final clearFuture = _tokenStore.clearAccessToken(
+        expectedEpoch: committedEpoch,
+      );
+      clearEpoch = _tokenStore.sessionEpoch;
+      final cleared = await clearFuture;
+      if (!cleared && _tokenStore.sessionEpoch != committedEpoch) {
+        return false;
+      }
+    } catch (_) {
+      if (_tokenStore.sessionEpoch == committedEpoch) {
+        clearEpoch = _tokenStore.invalidateSessionEpoch();
+      }
+    }
+    final expectedPostCleanupEpoch = clearEpoch ?? committedEpoch;
+    if (_tokenStore.sessionEpoch != expectedPostCleanupEpoch) return false;
+    if (state.mode == AppMode.authenticated) {
+      state = SessionState(
+        mode: AppMode.unauthenticated,
+        isNetworkOffline: state.isNetworkOffline,
+        sessionExpired: false,
+      );
+    }
+    return true;
+  }
+
   Future<bool> setAuthenticated({
     required String userId,
     required String displayName,
@@ -252,34 +281,60 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
-    final writeFuture = _tokenStore.writeTokenPair(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-      expectedEpoch: expectedEpoch,
-      advanceEpoch: true,
-    );
-    final committedEpoch = _tokenStore.sessionEpoch;
-    final saved = await writeFuture;
-    if (!saved || _tokenStore.sessionEpoch != committedEpoch) return false;
-    final userSaved = await _tokenStore.writeCachedUser(
-      CachedSessionUser(
+    final epochBeforeWrite = _tokenStore.sessionEpoch;
+    int? committedEpoch;
+    try {
+      final writeFuture = _tokenStore.writeTokenPair(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        expectedEpoch: expectedEpoch,
+        advanceEpoch: true,
+      );
+      committedEpoch = _tokenStore.sessionEpoch;
+      final saved = await writeFuture;
+      if (!saved || _tokenStore.sessionEpoch != committedEpoch) {
+        if (_tokenStore.sessionEpoch == committedEpoch &&
+            committedEpoch != epochBeforeWrite) {
+          await _cleanupFailedCommit(committedEpoch);
+        }
+        return false;
+      }
+      final userSaved = await _tokenStore.writeCachedUser(
+        CachedSessionUser(
+          userId: userId,
+          displayName: displayName,
+          email: email,
+        ),
+        expectedEpoch: committedEpoch,
+      );
+      if (!userSaved || _tokenStore.sessionEpoch != committedEpoch) {
+        if (_tokenStore.sessionEpoch == committedEpoch) {
+          await _cleanupFailedCommit(committedEpoch);
+        }
+        return false;
+      }
+      state = SessionState(
+        mode: AppMode.authenticated,
         userId: userId,
         displayName: displayName,
         email: email,
-      ),
-      expectedEpoch: committedEpoch,
-    );
-    if (!userSaved || _tokenStore.sessionEpoch != committedEpoch) {
-      return false;
+        isNetworkOffline: isNetworkOffline ?? false,
+      );
+      return true;
+    } catch (_) {
+      if (committedEpoch == null) {
+        if (_tokenStore.sessionEpoch != epochBeforeWrite) {
+          await _cleanupFailedCommit(_tokenStore.sessionEpoch);
+        }
+        rethrow;
+      }
+      if (_tokenStore.sessionEpoch != committedEpoch) {
+        return false;
+      }
+      final cleaned = await _cleanupFailedCommit(committedEpoch);
+      if (!cleaned) return false;
+      rethrow;
     }
-    state = SessionState(
-      mode: AppMode.authenticated,
-      userId: userId,
-      displayName: displayName,
-      email: email,
-      isNetworkOffline: isNetworkOffline ?? false,
-    );
-    return true;
   }
 
   /// Restores an authenticated online session WITHOUT rewriting stored tokens

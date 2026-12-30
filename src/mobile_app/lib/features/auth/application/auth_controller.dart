@@ -189,6 +189,40 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  Future<bool> _commitAuthenticatedSession({
+    required AuthSessionDto session,
+    required int opId,
+    required int pendingEpoch,
+  }) async {
+    final prevWasAuthenticated = _ref.read(sessionProvider).isAuthenticated;
+    final bool ok;
+    try {
+      ok = await _session.setAuthenticated(
+        userId: session.user.id,
+        displayName: session.user.displayName,
+        email: session.user.email,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+        expectedEpoch: pendingEpoch,
+      );
+    } catch (e) {
+      if (_authOpId != opId) return false;
+      if (prevWasAuthenticated && !_ref.read(sessionProvider).isAuthenticated) {
+        _resetAccountUiState();
+      }
+      _setError(e);
+      return false;
+    }
+    if (!ok || _authOpId != opId) return false;
+    _resetAccountUiState();
+    state = state.copyWith(
+      isLoading: false,
+      clearChallenge: true,
+      clearError: true,
+    );
+    return true;
+  }
+
   /// Starts login with persistent `device_id`.
   /// - Trusted device (`otpRequired == false`): enters authenticated session directly.
   /// - New/revoked device (`otpRequired == true`): opens a 6-digit email OTP challenge.
@@ -227,23 +261,11 @@ class AuthController extends StateNotifier<AuthState> {
         return false;
       }
       if (!result.otpRequired && result.session != null) {
-        final session = result.session!;
-        final ok = await _session.setAuthenticated(
-          userId: session.user.id,
-          displayName: session.user.displayName,
-          email: session.user.email,
-          accessToken: session.accessToken,
-          refreshToken: session.refreshToken,
-          expectedEpoch: pendingEpoch,
+        return await _commitAuthenticatedSession(
+          session: result.session!,
+          opId: opId,
+          pendingEpoch: pendingEpoch,
         );
-        if (!ok || _authOpId != opId) return false;
-        _resetAccountUiState();
-        state = state.copyWith(
-          isLoading: false,
-          clearChallenge: true,
-          clearError: true,
-        );
-        return true;
       }
       if (result.challenge != null) {
         tokenStore.invalidateSessionEpoch();
@@ -265,6 +287,10 @@ class AuthController extends StateNotifier<AuthState> {
       }
       _setError(e);
       return false;
+    } finally {
+      if (_authOpId == opId && state.isLoading) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 
@@ -305,28 +331,21 @@ class AuthController extends StateNotifier<AuthState> {
       if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
         return false;
       }
-      final ok = await _session.setAuthenticated(
-        userId: session.user.id,
-        displayName: session.user.displayName,
-        email: session.user.email,
-        accessToken: session.accessToken,
-        refreshToken: session.refreshToken,
-        expectedEpoch: pendingEpoch,
+      return await _commitAuthenticatedSession(
+        session: session,
+        opId: opId,
+        pendingEpoch: pendingEpoch,
       );
-      if (!ok || _authOpId != opId) return false;
-      _resetAccountUiState();
-      state = state.copyWith(
-        isLoading: false,
-        clearChallenge: true,
-        clearError: true,
-      );
-      return true;
     } catch (e) {
       if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
         return false;
       }
       _setError(e);
       return false;
+    } finally {
+      if (_authOpId == opId && state.isLoading) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 
