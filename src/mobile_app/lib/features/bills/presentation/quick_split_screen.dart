@@ -79,9 +79,15 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     final path = payload.imagePath?.trim();
     if (path != null && path.isNotEmpty) {
       final picker = ref.read(receiptImagePickerProvider);
+      var released = false;
       releaseReceipt = () {
-        if (c.busy || c.uncertain != null || c.attachedImagePath == path)
+        if (released ||
+            c.busy ||
+            c.uncertain != null ||
+            c.attachedImagePath == path) {
           return;
+        }
+        released = true;
         ReceiptImageMemoryStore.releasePickedBytes(path);
         if (picker is CorrectingReceiptImagePicker)
           unawaited(picker.discardCopy(path));
@@ -89,6 +95,8 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     }
     fromReceipt = c.seedQuickTotal(payload);
     if (!fromReceipt) {
+      releaseReceipt?.call();
+      releaseReceipt = null;
       selected.add(c.ownerId);
       c.error = 'Chưa áp dụng OCR. Kiểm tra tổng tiền và quyền truy cập nhóm.';
       return;
@@ -101,6 +109,14 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
       selected.add(c.ownerId);
     }
     refresh(c, notify: false);
+  }
+
+  void _discardFailedReceiptImage(BillEditorController c) {
+    final removed = c.clearFailedPendingImage();
+    if (removed != null && removed != c.attachedImagePath) {
+      releaseReceipt?.call();
+      releaseReceipt = null;
+    }
   }
 
   @override
@@ -471,7 +487,9 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                             leading: const Icon(Icons.receipt_long_outlined),
                             title: const Text('Tổng tiền từ hóa đơn'),
                             subtitle: Text(formatDateVi(c.purchaseDate)),
-                            trailing: c.pendingImagePath == null
+                            trailing: (c.pendingImagePath ??
+                                        c.attachedImagePath) ==
+                                    null
                                 ? null
                                 : IconButton(
                                     tooltip: 'Xem ảnh hóa đơn',
@@ -479,7 +497,8 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                                     onPressed: () => Navigator.of(context).push(
                                         MaterialPageRoute<void>(
                                             builder: (_) => ReceiptImageScreen(
-                                                path: c.pendingImagePath!))),
+                                                path: c.pendingImagePath ??
+                                                    c.attachedImagePath!))),
                                   ),
                           )
                         else
@@ -653,6 +672,44 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (c.imageError != null)
+                    ExmaCalloutCard(
+                      key: const Key('quick-image-error'),
+                      backgroundColor: ExmaColors.dangerBg,
+                      borderColor: const Color(0xFFF3C8C2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            c.imageError!,
+                            style: const TextStyle(
+                              color: ExmaColors.dangerInk,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (c.saved != null && c.pendingImagePath != null)
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                OutlinedButton(
+                                  key: const Key('quick-retry-image'),
+                                  onPressed: c.busy
+                                      ? null
+                                      : () => c.retryAttachImage(),
+                                  child: const Text('Thử lưu ảnh lại'),
+                                ),
+                                TextButton(
+                                  key: const Key('quick-discard-failed-image'),
+                                  onPressed: c.busy
+                                      ? null
+                                      : () => _discardFailedReceiptImage(c),
+                                  child: const Text('Bỏ ảnh và tiếp tục'),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
                   if (!c.busy && (c.error != null || issue != null || retry))
                     Text(
                         c.error ??
@@ -668,7 +725,9 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                           context.go('/bills');
                         },
                         child: const Text('Về kho kiểm tra hóa đơn')),
-                  if (c.saved != null && !c.locked)
+                  if (c.saved != null &&
+                      !c.locked &&
+                      !(c.imageError != null && c.pendingImagePath != null))
                     TextButton(
                         onPressed: () => context
                             .pushReplacement('/bills/${c.saved!.id}/edit'),

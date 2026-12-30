@@ -749,9 +749,7 @@ class BillEditorController extends ChangeNotifier {
     return true;
   }
 
-  /// Seed a fresh QuickSplit editor only. The reviewed total becomes one
-  /// editable item in the view, never an adjustment or an appended OCR row.
-  bool seedQuickTotal(OcrApplyPayload payload) {
+  bool canSeedQuickTotal(OcrApplyPayload payload) {
     final amount = payload.printedTotalVnd;
     if (disposed ||
         locked ||
@@ -767,8 +765,14 @@ class BillEditorController extends ChangeNotifier {
         amount == null ||
         amount <= 0 ||
         amount > 1000000000000) return false;
-    final target = _resolvePreferredOcrScope(payload);
-    if (target == null) return false;
+    return _resolvePreferredOcrScope(payload) != null;
+  }
+
+  /// Seed a fresh QuickSplit editor only. The reviewed total becomes one
+  /// editable item in the view, never an adjustment or an appended OCR row.
+  bool seedQuickTotal(OcrApplyPayload payload) {
+    if (!canSeedQuickTotal(payload)) return false;
+    final target = _resolvePreferredOcrScope(payload)!;
     scope = target.scope;
     groupId = target.groupId;
     merchantName = payload.merchantGuess?.trim() ?? '';
@@ -811,6 +815,7 @@ class BillEditorController extends ChangeNotifier {
         billId: billId,
         localFilePath: path,
       );
+      if (_inactive) return;
       ReceiptImageMemoryStore.attachToBill(
         session.scopeNamespace,
         billId,
@@ -820,6 +825,7 @@ class BillEditorController extends ChangeNotifier {
       pendingImagePath = null;
       imageError = null;
     } catch (e) {
+      if (_inactive) return;
       if (!_isUnsupportedPlatformStorageError(e)) {
         imageError =
             'Chưa lưu được ảnh hóa đơn. Ảnh vẫn được giữ để thử lại khi lưu nháp.';
@@ -834,6 +840,31 @@ class BillEditorController extends ChangeNotifier {
         imageError = null;
       }
     }
+  }
+
+  Future<bool> retryAttachImage() async {
+    if (_inactive || busy || saved == null || pendingImagePath == null) {
+      return false;
+    }
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      await _persistPendingImage();
+      return !_inactive && imageError == null && attachedImagePath != null;
+    } finally {
+      busy = false;
+      if (!disposed) notifyListeners();
+    }
+  }
+
+  String? clearFailedPendingImage() {
+    if (disposed || locked || pendingImagePath == null) return null;
+    final removed = pendingImagePath;
+    pendingImagePath = null;
+    imageError = null;
+    changed();
+    return removed;
   }
 
   /// An undo belongs to the original list, scope and draft revision.
@@ -1148,6 +1179,9 @@ class BillEditorController extends ChangeNotifier {
     if (_inactive) return;
     await refreshClaimState();
     if (_inactive || !_confirmRequested) return;
+    // Do not lock/confirm the bill while a real receipt image attachment
+    // failed; keep the saved draft and pending image so the user can retry.
+    if (imageError != null && pendingImagePath != null) return;
     await _confirmDraft();
   }
 

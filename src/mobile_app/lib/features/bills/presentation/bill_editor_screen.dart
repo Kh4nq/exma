@@ -299,6 +299,19 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     );
     _discardDialogOpen = false;
     if (leave == true && mounted) {
+      final c = ref.read(billEditorProvider(widget.draftId));
+      final unattachedPath = c.pendingImagePath?.trim();
+      if (c.saved == null &&
+          unattachedPath != null &&
+          unattachedPath.isNotEmpty &&
+          unattachedPath != c.attachedImagePath?.trim()) {
+        ReceiptImageMemoryStore.releasePickedBytes(unattachedPath);
+        final picker = ref.read(receiptImagePickerProvider);
+        if (picker is CorrectingReceiptImagePicker) {
+          await picker.discardCopy(unattachedPath);
+        }
+      }
+      if (!mounted) return;
       if (context.canPop()) {
         context.pop();
       } else {
@@ -529,12 +542,50 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
             ExmaCalloutCard(
               backgroundColor: ExmaColors.dangerBg,
               borderColor: const Color(0xFFF3C8C2),
-              child: Text(
-                c.imageError!,
-                style: const TextStyle(
-                  color: ExmaColors.dangerInk,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    c.imageError!,
+                    style: const TextStyle(
+                      color: ExmaColors.dangerInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (c.saved != null && c.pendingImagePath != null)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          key: const Key('bill-retry-image'),
+                          onPressed: c.busy ? null : () => c.retryAttachImage(),
+                          child: const Text('Thử lưu ảnh lại'),
+                        ),
+                        TextButton(
+                          key: const Key('bill-discard-failed-image'),
+                          onPressed: c.busy
+                              ? null
+                              : () async {
+                                  final removed =
+                                      c.clearFailedPendingImage()?.trim();
+                                  if (removed != null &&
+                                      removed.isNotEmpty &&
+                                      removed != c.attachedImagePath?.trim()) {
+                                    ReceiptImageMemoryStore.releasePickedBytes(
+                                      removed,
+                                    );
+                                    final picker =
+                                        ref.read(receiptImagePickerProvider);
+                                    if (picker is CorrectingReceiptImagePicker) {
+                                      await picker.discardCopy(removed);
+                                    }
+                                  }
+                                },
+                          child: const Text('Bỏ ảnh này'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
           if ((c.pendingImagePath ?? c.attachedImagePath) != null)
