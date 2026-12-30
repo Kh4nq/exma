@@ -17,6 +17,7 @@ import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_item_dialog.dart';
 import 'bill_widgets.dart';
+import 'quick_split_screen.dart';
 
 class BillEditorScreen extends ConsumerStatefulWidget {
   final String draftId;
@@ -155,10 +156,77 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         c.items.isEmpty &&
         c.pendingImagePath == null &&
         c.attachedImagePath == null;
+    final allowQuickTotal = widget.draftId == 'new' &&
+        !c.locked &&
+        c.saved == null &&
+        c.currencyCode == 'VND' &&
+        c.title.trim().isEmpty &&
+        c.merchantName.trim().isEmpty &&
+        !c.purchaseDateEdited &&
+        c.items.isEmpty &&
+        c.discountVnd == 0 &&
+        c.extraFeeVnd == 0 &&
+        c.payerId == null &&
+        c.pendingImagePath == null &&
+        c.attachedImagePath == null;
     final picker = ref.read(receiptImagePickerProvider);
-    final result = await context.push<Object?>('/bills/${widget.draftId}/ocr',
+    final result = await context.push<Object?>(
+        '/bills/${widget.draftId}/ocr${allowQuickTotal ? '?quickTotal=1' : ''}',
         extra: (memoryScope: scope, allowBatch: allowBatch));
     if (result == null) return;
+    if (result is OcrApplyPayload && result.quickTotalOnly) {
+      final liveSession = ref.read(billSessionProvider);
+      final stillFreshDraft = mounted &&
+          !c.disposed &&
+          !c.locked &&
+          allowQuickTotal &&
+          c.saved == null &&
+          c.currencyCode == 'VND' &&
+          c.title.trim().isEmpty &&
+          c.merchantName.trim().isEmpty &&
+          !c.purchaseDateEdited &&
+          c.items.isEmpty &&
+          c.discountVnd == 0 &&
+          c.extraFeeVnd == 0 &&
+          c.payerId == null &&
+          c.pendingImagePath == null &&
+          c.attachedImagePath == null;
+      final validSession = !liveSession.sessionExpired &&
+          scope != null &&
+          liveSession.scopeNamespace == scope.namespace &&
+          (liveSession.isAuthenticated || liveSession.isGuest);
+      final canTransfer =
+          stillFreshDraft && validSession && c.canSeedQuickTotal(result);
+      if (!canTransfer) {
+        final rawPath = result.imagePath?.trim();
+        if (rawPath != null && rawPath.isNotEmpty) {
+          final retainedByDraft = !c.disposed &&
+              (rawPath == c.pendingImagePath?.trim() ||
+                  rawPath == c.attachedImagePath?.trim());
+          if (!retainedByDraft) {
+            ReceiptImageMemoryStore.releasePickedBytes(rawPath);
+            if (picker is CorrectingReceiptImagePicker) {
+              await picker.discardCopy(rawPath);
+            }
+          }
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không thể chuyển sang chia nhanh. Kiểm tra phiên đăng nhập, tổng tiền hoặc quyền nhóm.',
+            ),
+          ),
+        );
+        return;
+      }
+      final QuickOcrInput input = (
+        namespace: liveSession.scopeNamespace,
+        payload: result,
+      );
+      context.pushReplacement('/bills/quick', extra: input);
+      return;
+    }
     var allowExistingScopeChange = false;
     var declinedScopeChange = false;
     if (mounted &&
