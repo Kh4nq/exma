@@ -923,4 +923,438 @@ void main() {
     expect(await tokenStore.readAccessToken(), isNull);
     expect(await tokenStore.readRefreshToken(), isNull);
   });
+
+  test(
+      'account switch during A refresh never retries A with B token or touches B session',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    final aRefreshCompleted = Completer<void>();
+    var unauthorizedCalls = 0;
+    final sentDebtHeaders = <String?>[];
+
+    final adapter = _RecordingAdapter((options, _) async {
+      final authHeader = options.headers['Authorization'] as String?;
+      if (options.path == '/debts') {
+        sentDebtHeaders.add(authHeader);
+        if (authHeader == 'Bearer access_A1') {
+          return _errEnvelope(401, 'TOKEN_EXPIRED', 'A expired');
+        }
+        return _okEnvelope({'owner': authHeader});
+      }
+      if (options.path == '/auth/refresh') {
+        final res = _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_A2',
+            refreshToken: 'refresh_A2',
+            id: 'u_an',
+            email: 'an@example.com',
+            displayName: 'An',
+          ),
+        );
+        // Simulate Account B logging in right after A's refresh response returns
+        // (and before A can write/retry).
+        if (!aRefreshCompleted.isCompleted) {
+          aRefreshCompleted.complete();
+        }
+        return res;
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_A1',
+          refreshToken: 'refresh_A1',
+        );
+
+    final client = DioApiClient(
+      dio: buildDio(adapter),
+      tokenStore: tokenStore,
+      onUnauthorized: () async => unauthorizedCalls++,
+    );
+
+    final reqA = client.get('/debts');
+    // Immediately switch to Account B while A's refresh is in flight.
+    await aRefreshCompleted.future;
+    final switched = await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'access_B1',
+          refreshToken: 'refresh_B1',
+        );
+    expect(switched, isTrue);
+
+    await expectLater(
+      reqA,
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+    expect(sentDebtHeaders, ['Bearer access_A1']);
+    expect(sentDebtHeaders, isNot(contains('Bearer access_B1')));
+    expect(container.read(sessionProvider).userId, 'u_binh');
+    expect(container.read(sessionProvider).sessionExpired, isFalse);
+    expect(await tokenStore.readAccessToken(), 'access_B1');
+    expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+    expect(unauthorizedCalls, 0);
+  });
+
+  test(
+      'stale A responses (revoked refresh, restore 401, slow logout, slow login) never wipe or overwrite B',
+      () async {
+    // (a) A's revoked refresh 401 arrives after B logged in.
+    {
+      final tokenStore = InMemoryTokenStore();
+      final refreshStarted = Completer<void>();
+      final refreshGate = Completer<void>();
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/refresh') {
+          if (!refreshStarted.isCompleted) refreshStarted.complete();
+          await refreshGate.future;
+          return _errEnvelope(401, 'REFRESH_TOKEN_REVOKED', 'Revoked');
+        }
+        return _errEnvelope(401, 'TOKEN_EXPIRED', 'Expired');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      final reqA = container.read(apiClientProvider).get('/bills');
+      await refreshStarted.future;
+
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_binh',
+            displayName: 'Bình',
+            email: 'binh@example.com',
+            accessToken: 'access_B1',
+            refreshToken: 'refresh_B1',
+          );
+      refreshGate.complete();
+
+      await expectLater(reqA, throwsA(isA<ApiError>()));
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(container.read(sessionProvider).sessionExpired, isFalse);
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+    }
+
+    // (b) A's restoreSession() gets 401 after B logged in.
+    {
+      final tokenStore = InMemoryTokenStore();
+      final meStarted = Completer<void>();
+      final meGate = Completer<void>();
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/users/me') {
+          if (!meStarted.isCompleted) meStarted.complete();
+          await meGate.future;
+          return _errEnvelope(401, 'UNAUTHORIZED', 'Invalid token');
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await tokenStore.writeTokenPair(
+        accessToken: 'access_A1',
+        refreshToken: 'refresh_A1',
+      );
+      final restoreA =
+          container.read(authControllerProvider.notifier).restoreSession();
+      await meStarted.future;
+
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_binh',
+            displayName: 'Bình',
+            email: 'binh@example.com',
+            accessToken: 'access_B1',
+            refreshToken: 'refresh_B1',
+          );
+      meGate.complete();
+
+      expect(await restoreA, isFalse);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(container.read(authControllerProvider).sessionExpiredNotice, isFalse);
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+    }
+
+    // (c) A's slow logout finishes after B logged in.
+    {
+      final tokenStore = InMemoryTokenStore();
+      final logoutStarted = Completer<void>();
+      final logoutGate = Completer<void>();
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/logout') {
+          if (!logoutStarted.isCompleted) logoutStarted.complete();
+          await logoutGate.future;
+          return _okEnvelope({'logged_out': true, 'user_id': 'u_an'});
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      final logoutA = container.read(authControllerProvider.notifier).logout();
+      await logoutStarted.future;
+
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_binh',
+            displayName: 'Bình',
+            email: 'binh@example.com',
+            accessToken: 'access_B1',
+            refreshToken: 'refresh_B1',
+          );
+      logoutGate.complete();
+      await logoutA;
+
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+    }
+
+    // (d) A's slow trusted login finishes after B logged in.
+    {
+      final tokenStore = InMemoryTokenStore();
+      final loginAStarted = Completer<void>();
+      final loginAGate = Completer<void>();
+      final adapter = _RecordingAdapter((options, bytes) async {
+        if (options.path == '/auth/login') {
+          final body = _decodeJsonBody(options, bytes);
+          if (body['email'] == 'an@example.com') {
+            if (!loginAStarted.isCompleted) loginAStarted.complete();
+            await loginAGate.future;
+            return _okEnvelope(
+              _tokenPayload(
+                accessToken: 'access_A_late',
+                refreshToken: 'refresh_A_late',
+                id: 'u_an',
+                email: 'an@example.com',
+                displayName: 'An',
+                includeOtpFalse: true,
+              ),
+            );
+          }
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B_win',
+              refreshToken: 'refresh_B_win',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      final auth = container.read(authControllerProvider.notifier);
+
+      final pendingLoginA =
+          auth.login(email: 'an@example.com', password: 'Password123!');
+      await loginAStarted.future;
+
+      expect(
+        await auth.login(email: 'binh@example.com', password: 'Password123!'),
+        isTrue,
+      );
+      expect(container.read(sessionProvider).userId, 'u_binh');
+
+      loginAGate.complete();
+      expect(await pendingLoginA, isFalse);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B_win');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B_win');
+    }
+  });
+
+  test(
+      'multipart upload started under A never dispatches with B token if account switches before send',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    final pngBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
+    final refreshStarted = Completer<void>();
+    final refreshGate = Completer<void>();
+    final sentAuthHeaders = <String?>[];
+
+    final adapter = _RecordingAdapter((options, _) async {
+      final authHeader = options.headers['Authorization'] as String?;
+      if (options.path == '/auth/refresh') {
+        if (!refreshStarted.isCompleted) refreshStarted.complete();
+        await refreshGate.future;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_A2',
+            refreshToken: 'refresh_A2',
+            id: 'u_an',
+            email: 'an@example.com',
+            displayName: 'An',
+          ),
+        );
+      }
+      if (options.path == '/users/me/payment-profile/qr') {
+        sentAuthHeaders.add(authHeader);
+        return _errEnvelope(401, 'TOKEN_EXPIRED', 'Expired');
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_A1',
+          refreshToken: 'refresh_A1',
+        );
+
+    final pendingUpload = container.read(apiClientProvider).postMultipart(
+          '/users/me/payment-profile/qr',
+          fileField: 'file',
+          filePath: 'qr.png',
+          fileBytes: pngBytes,
+          fileName: 'qr.png',
+          idempotencyKey: 'qr-switch-1',
+        );
+    await refreshStarted.future;
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'access_B1',
+          refreshToken: 'refresh_B1',
+        );
+    refreshGate.complete();
+
+    await expectLater(pendingUpload, throwsA(isA<ApiError>()));
+    expect(sentAuthHeaders, ['Bearer access_A1']);
+    expect(container.read(sessionProvider).userId, 'u_binh');
+    expect(await tokenStore.readAccessToken(), 'access_B1');
+  });
+
+  test(
+      'rotated token pair is preserved when retry goes offline (mutation & restoreSession)',
+      () async {
+    // Case 1: Mutating POST refreshes (access_1, refresh_1) -> (access_2, refresh_2),
+    // retry hits connectionError -> throws NetworkUncertainException and keeps rotated pair.
+    {
+      final tokenStore = InMemoryTokenStore();
+      await tokenStore.writeTokenPair(
+        accessToken: 'access_1',
+        refreshToken: 'refresh_1',
+      );
+      var unauthorizedCalls = 0;
+
+      final adapter = _RecordingAdapter((options, _) async {
+        final authHeader = options.headers['Authorization'];
+        if (options.path == '/auth/refresh') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_2',
+              refreshToken: 'refresh_2',
+            ),
+          );
+        }
+        if (options.path == '/bills') {
+          if (authHeader == 'Bearer access_1') {
+            return _errEnvelope(401, 'TOKEN_EXPIRED', 'Expired');
+          }
+          expect(authHeader, 'Bearer access_2');
+          throw DioException.connectionError(
+            reason: 'Went offline before retry reached server',
+            requestOptions: options,
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final client = DioApiClient(
+        dio: buildDio(adapter),
+        tokenStore: tokenStore,
+        onUnauthorized: () async => unauthorizedCalls++,
+      );
+
+      await expectLater(
+        () => client.post(
+          '/bills',
+          body: {'title': 'Offline retry'},
+          idempotencyKey: 'idem-offline-1',
+        ),
+        throwsA(
+          isA<NetworkUncertainException>()
+              .having((e) => e.idempotencyKey, 'idempotencyKey', 'idem-offline-1'),
+        ),
+      );
+      expect(unauthorizedCalls, 0);
+      expect(await tokenStore.readAccessToken(), 'access_2');
+      expect(await tokenStore.readRefreshToken(), 'refresh_2');
+    }
+
+    // Case 2: restoreSession() refreshes (access_1, refresh_1) -> (access_2, refresh_2),
+    // retry of GET /users/me goes offline -> restores cached offline session WITHOUT
+    // overwriting TokenStore back to stale access_1.
+    {
+      final tokenStore = InMemoryTokenStore();
+      await tokenStore.writeTokenPair(
+        accessToken: 'access_1',
+        refreshToken: 'refresh_1',
+      );
+      await tokenStore.writeCachedUser(
+        const CachedSessionUser(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+        ),
+      );
+
+      final adapter = _RecordingAdapter((options, _) async {
+        final authHeader = options.headers['Authorization'];
+        if (options.path == '/auth/refresh') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_2',
+              refreshToken: 'refresh_2',
+            ),
+          );
+        }
+        if (options.path == '/users/me') {
+          if (authHeader == 'Bearer access_1') {
+            return _errEnvelope(401, 'TOKEN_EXPIRED', 'Expired');
+          }
+          expect(authHeader, 'Bearer access_2');
+          throw DioException.connectionError(
+            reason: 'Offline during retry',
+            requestOptions: options,
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      final restored = await container
+          .read(authControllerProvider.notifier)
+          .restoreSession();
+
+      expect(restored, isTrue);
+      expect(container.read(sessionProvider).isAuthenticated, isTrue);
+      expect(container.read(sessionProvider).isNetworkOffline, isTrue);
+      expect(await tokenStore.readAccessToken(), 'access_2');
+      expect(await tokenStore.readRefreshToken(), 'refresh_2');
+    }
+  });
 }

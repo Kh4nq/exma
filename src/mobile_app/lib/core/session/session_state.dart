@@ -88,30 +88,39 @@ abstract class TokenStore {
 
   /// Synchronously advances [sessionEpoch] without deleting stored tokens yet,
   /// so in-flight refreshes are invalidated the instant logout begins.
-  void invalidateSessionEpoch();
+  int invalidateSessionEpoch();
 
   Future<String?> readAccessToken();
   Future<void> writeAccessToken(String token);
   Future<String?> readRefreshToken();
   Future<void> writeRefreshToken(String token);
 
-  /// Atomically stores a new access/refresh pair.
+  /// Atomically stores a new access token and optional refresh token.
   ///
-  /// When [expectedEpoch] is provided (token refresh), the write is skipped and
-  /// returns `false` if the active session changed while the refresh was in flight.
+  /// When [expectedEpoch] is provided (e.g. token refresh or login completion),
+  /// the write is skipped and returns `false` if the active session changed.
+  /// When [refreshToken] is null or empty, any previously stored refresh token
+  /// is cleared so a new session never inherits another account's refresh token.
   Future<bool> writeTokenPair({
     required String accessToken,
-    required String refreshToken,
+    String? refreshToken,
     int? expectedEpoch,
   });
 
   /// Returns a persistent device UUID preserved across logout/session expiry.
   Future<String> readOrCreateDeviceId();
 
-  Future<void> clearAccessToken();
+  /// Clears stored tokens and cached user when [expectedEpoch] matches (or is null).
+  /// Returns `true` if cleared, `false` if skipped due to a newer session.
+  Future<bool> clearAccessToken({int? expectedEpoch});
+
   Future<CachedSessionUser?> readCachedUser();
-  Future<void> writeCachedUser(CachedSessionUser user);
-  Future<void> clearCachedUser();
+
+  /// Persists cached user identity when [expectedEpoch] matches (or is null).
+  Future<bool> writeCachedUser(CachedSessionUser user, {int? expectedEpoch});
+
+  /// Clears cached user identity when [expectedEpoch] matches (or is null).
+  Future<bool> clearCachedUser({int? expectedEpoch});
 }
 
 /// Default in-memory token store for tests and demo mode.
@@ -133,9 +142,7 @@ class InMemoryTokenStore implements TokenStore {
   int get sessionEpoch => _sessionEpoch;
 
   @override
-  void invalidateSessionEpoch() {
-    _sessionEpoch++;
-  }
+  int invalidateSessionEpoch() => ++_sessionEpoch;
 
   @override
   Future<String?> readAccessToken() async => _token;
@@ -156,18 +163,20 @@ class InMemoryTokenStore implements TokenStore {
   @override
   Future<bool> writeTokenPair({
     required String accessToken,
-    required String refreshToken,
+    String? refreshToken,
     int? expectedEpoch,
   }) async {
     if (expectedEpoch != null) {
       if (_sessionEpoch != expectedEpoch) return false;
       _token = accessToken;
-      _refreshToken = refreshToken;
+      _refreshToken =
+          (refreshToken != null && refreshToken.isNotEmpty) ? refreshToken : null;
       return true;
     }
     _sessionEpoch++;
     _token = accessToken;
-    _refreshToken = refreshToken;
+    _refreshToken =
+        (refreshToken != null && refreshToken.isNotEmpty) ? refreshToken : null;
     return true;
   }
 
@@ -175,24 +184,39 @@ class InMemoryTokenStore implements TokenStore {
   Future<String> readOrCreateDeviceId() async => _deviceId ??= _uuid.v4();
 
   @override
-  Future<void> clearAccessToken() async {
+  Future<bool> clearAccessToken({int? expectedEpoch}) async {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return false;
+    }
     _sessionEpoch++;
     _token = null;
     _refreshToken = null;
     _cachedUser = null;
+    return true;
   }
 
   @override
   Future<CachedSessionUser?> readCachedUser() async => _cachedUser;
 
   @override
-  Future<void> writeCachedUser(CachedSessionUser user) async {
+  Future<bool> writeCachedUser(
+    CachedSessionUser user, {
+    int? expectedEpoch,
+  }) async {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return false;
+    }
     _cachedUser = user;
+    return true;
   }
 
   @override
-  Future<void> clearCachedUser() async {
+  Future<bool> clearCachedUser({int? expectedEpoch}) async {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return false;
+    }
     _cachedUser = null;
+    return true;
   }
 }
 
@@ -212,29 +236,36 @@ class SessionNotifier extends StateNotifier<SessionState> {
     );
   }
 
-  Future<void> setAuthenticated({
+  Future<bool> setAuthenticated({
     required String userId,
     required String displayName,
     required String email,
     required String accessToken,
     String? refreshToken,
     bool? isNetworkOffline,
+    int? expectedEpoch,
   }) async {
-    if (refreshToken != null && refreshToken.isNotEmpty) {
-      await _tokenStore.writeTokenPair(
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-      );
-    } else {
-      await _tokenStore.writeAccessToken(accessToken);
+    if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
+      return false;
     }
-    await _tokenStore.writeCachedUser(
+    final saved = await _tokenStore.writeTokenPair(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expectedEpoch: expectedEpoch,
+    );
+    if (!saved) return false;
+    final activeEpoch = _tokenStore.sessionEpoch;
+    final userSaved = await _tokenStore.writeCachedUser(
       CachedSessionUser(
         userId: userId,
         displayName: displayName,
         email: email,
       ),
+      expectedEpoch: activeEpoch,
     );
+    if (!userSaved || _tokenStore.sessionEpoch != activeEpoch) {
+      return false;
+    }
     state = SessionState(
       mode: AppMode.authenticated,
       userId: userId,
@@ -242,6 +273,29 @@ class SessionNotifier extends StateNotifier<SessionState> {
       email: email,
       isNetworkOffline: isNetworkOffline ?? false,
     );
+    return true;
+  }
+
+  /// Restores an authenticated offline session from cached identity WITHOUT
+  /// overwriting stored tokens (preserving any token pair rotated before going offline).
+  bool setOfflineCachedSession({
+    required String userId,
+    required String displayName,
+    required String email,
+    required int expectedEpoch,
+  }) {
+    if (_tokenStore.sessionEpoch != expectedEpoch) {
+      return false;
+    }
+    state = SessionState(
+      mode: AppMode.authenticated,
+      userId: userId,
+      displayName: displayName,
+      email: email,
+      isNetworkOffline: true,
+      sessionExpired: false,
+    );
+    return true;
   }
 
   void setNetworkOffline(bool isOffline) {
@@ -249,25 +303,39 @@ class SessionNotifier extends StateNotifier<SessionState> {
   }
 
   /// Clears JWT and resets to unauthenticated without touching guest_* SQLite.
-  Future<void> logout() async {
-    await _tokenStore.clearAccessToken();
-    await _tokenStore.clearCachedUser();
+  /// Returns `false` and makes no change if [expectedEpoch] no longer matches.
+  Future<bool> logout({int? expectedEpoch}) async {
+    if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
+      return false;
+    }
+    final cleared = await _tokenStore.clearAccessToken(
+      expectedEpoch: expectedEpoch,
+    );
+    if (!cleared) return false;
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,
       sessionExpired: false,
     );
+    return true;
   }
 
   /// Marks the active session as expired due to 401 and clears the stored JWT.
-  Future<void> expireSession() async {
-    await _tokenStore.clearAccessToken();
-    await _tokenStore.clearCachedUser();
+  /// Returns `false` and makes no change if [expectedEpoch] no longer matches.
+  Future<bool> expireSession({int? expectedEpoch}) async {
+    if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
+      return false;
+    }
+    final cleared = await _tokenStore.clearAccessToken(
+      expectedEpoch: expectedEpoch,
+    );
+    if (!cleared) return false;
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,
       sessionExpired: true,
     );
+    return true;
   }
 }
 

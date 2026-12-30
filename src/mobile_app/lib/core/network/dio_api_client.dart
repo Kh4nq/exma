@@ -17,9 +17,10 @@ enum _RefreshStatus {
 
 class _RefreshResult {
   final _RefreshStatus status;
+  final String? accessToken;
   final ApiError? error;
 
-  const _RefreshResult(this.status, {this.error});
+  const _RefreshResult(this.status, {this.accessToken, this.error});
 }
 
 /// Dio-backed [ApiClient] implementing HD01, HD02 §4 & DP15A:
@@ -287,16 +288,26 @@ class DioApiClient implements ApiClient {
     String path, {
     required bool includeAuth,
     required bool allowRefreshRetry,
+    int? pinnedEpoch,
+    String? pinnedBearerToken,
   }) async {
     final effectiveIncludeAuth = _shouldAttachAuth(path, includeAuth);
     final cleanPath = _normalizePath(path);
-    final epochAtStart = _tokenStore.sessionEpoch;
+    final epochAtStart = pinnedEpoch ?? _tokenStore.sessionEpoch;
     var sentBearerToken = false;
     String? sentBearerValue;
     try {
       final (:headers, :hasBearer, :bearerToken) = await _buildHeaders(
         includeAuth: effectiveIncludeAuth,
+        pinnedBearerToken: pinnedBearerToken,
       );
+      if (effectiveIncludeAuth && _tokenStore.sessionEpoch != epochAtStart) {
+        throw const ApiError(
+          statusCode: 401,
+          code: 'SESSION_CHANGED',
+          message: 'Phiên đăng nhập đã thay đổi.',
+        );
+      }
       sentBearerToken = hasBearer;
       sentBearerValue = bearerToken;
       final response = await _dio.get<List<int>>(
@@ -306,7 +317,9 @@ class DioApiClient implements ApiClient {
           responseType: ResponseType.bytes,
         ),
       );
-      _onConnected?.call();
+      if (!effectiveIncludeAuth || _tokenStore.sessionEpoch == epochAtStart) {
+        _onConnected?.call();
+      }
       return response.data ?? const <int>[];
     } on DioException catch (e) {
       if (allowRefreshRetry &&
@@ -319,10 +332,17 @@ class DioApiClient implements ApiClient {
           expiredAccessToken: sentBearerValue,
         );
         if (refresh.status == _RefreshStatus.refreshed) {
+          if (_tokenStore.sessionEpoch != epochAtStart ||
+              refresh.accessToken == null ||
+              refresh.accessToken!.isEmpty) {
+            throw _toApiError(e);
+          }
           return _getBytesInternal(
             path,
             includeAuth: includeAuth,
             allowRefreshRetry: false,
+            pinnedEpoch: epochAtStart,
+            pinnedBearerToken: refresh.accessToken,
           );
         }
         if (refresh.status != _RefreshStatus.unauthorized) {
@@ -350,21 +370,38 @@ class DioApiClient implements ApiClient {
     required bool isMutating,
     required bool includeAuth,
     bool allowRefreshRetry = true,
+    int? pinnedEpoch,
+    String? pinnedBearerToken,
   }) async {
     final effectiveKey = _isIdempotentMutation(path, isMutating)
         ? (idempotencyKey ?? _uuid.v4())
         : null;
     final effectiveIncludeAuth = _shouldAttachAuth(path, includeAuth);
     final cleanPath = _normalizePath(path);
-    final epochAtStart = _tokenStore.sessionEpoch;
+    final epochAtStart = pinnedEpoch ?? _tokenStore.sessionEpoch;
     var sentBearerToken = false;
     String? sentBearerValue;
     try {
-      final requestBody = bodyBuilder != null ? await bodyBuilder() : body;
       final (:headers, :hasBearer, :bearerToken) = await _buildHeaders(
         idempotencyKey: effectiveKey,
         includeAuth: effectiveIncludeAuth,
+        pinnedBearerToken: pinnedBearerToken,
       );
+      if (effectiveIncludeAuth && _tokenStore.sessionEpoch != epochAtStart) {
+        throw const ApiError(
+          statusCode: 401,
+          code: 'SESSION_CHANGED',
+          message: 'Phiên đăng nhập đã thay đổi.',
+        );
+      }
+      final requestBody = bodyBuilder != null ? await bodyBuilder() : body;
+      if (effectiveIncludeAuth && _tokenStore.sessionEpoch != epochAtStart) {
+        throw const ApiError(
+          statusCode: 401,
+          code: 'SESSION_CHANGED',
+          message: 'Phiên đăng nhập đã thay đổi.',
+        );
+      }
       sentBearerToken = hasBearer;
       sentBearerValue = bearerToken;
       final response = await _dio.request<dynamic>(
@@ -380,13 +417,15 @@ class DioApiClient implements ApiClient {
           responseType: ResponseType.json,
         ),
       );
+      final isCurrentSession =
+          !effectiveIncludeAuth || _tokenStore.sessionEpoch == epochAtStart;
       final payload = response.data;
       if (method == 'DELETE') {
         final isEmptyPayload = payload == null ||
             (payload is String && payload.trim().isEmpty) ||
             (payload is List && payload.isEmpty);
         if (response.statusCode == 204 || isEmptyPayload) {
-          _onConnected?.call();
+          if (isCurrentSession) _onConnected?.call();
           return ApiResponse(
             data: const <String, dynamic>{},
             requestId: response.headers.value('x-request-id') ?? '',
@@ -396,7 +435,7 @@ class DioApiClient implements ApiClient {
         if (payload is Map<String, dynamic> &&
             payload['data'] == null &&
             payload['meta'] is Map<String, dynamic>) {
-          _onConnected?.call();
+          if (isCurrentSession) _onConnected?.call();
           final meta = payload['meta'] as Map<String, dynamic>;
           return ApiResponse(
             data: const <String, dynamic>{},
@@ -415,7 +454,7 @@ class DioApiClient implements ApiClient {
           message: 'Phản hồi máy chủ không đúng định dạng JSON.',
         );
       }
-      _onConnected?.call();
+      if (isCurrentSession) _onConnected?.call();
       return ApiResponse.fromJson(payload, (data) => data);
     } on DioException catch (e) {
       if (allowRefreshRetry &&
@@ -428,6 +467,11 @@ class DioApiClient implements ApiClient {
           expiredAccessToken: sentBearerValue,
         );
         if (refresh.status == _RefreshStatus.refreshed) {
+          if (_tokenStore.sessionEpoch != epochAtStart ||
+              refresh.accessToken == null ||
+              refresh.accessToken!.isEmpty) {
+            throw _toApiError(e);
+          }
           return _sendJson(
             method: method,
             path: path,
@@ -438,6 +482,8 @@ class DioApiClient implements ApiClient {
             isMutating: isMutating,
             includeAuth: includeAuth,
             allowRefreshRetry: false,
+            pinnedEpoch: epochAtStart,
+            pinnedBearerToken: refresh.accessToken,
           );
         }
         if (refresh.status != _RefreshStatus.unauthorized) {
@@ -459,8 +505,11 @@ class DioApiClient implements ApiClient {
       _buildHeaders({
     String? idempotencyKey,
     required bool includeAuth,
+    String? pinnedBearerToken,
   }) async {
-    final token = includeAuth ? await _tokenStore.readAccessToken() : null;
+    final token = !includeAuth
+        ? null
+        : (pinnedBearerToken ?? await _tokenStore.readAccessToken());
     final hasBearer = includeAuth && token != null && token.isNotEmpty;
     return (
       headers: {
@@ -550,7 +599,10 @@ class DioApiClient implements ApiClient {
         currentAccess.isNotEmpty &&
         expiredAccessToken != null &&
         currentAccess != expiredAccessToken) {
-      return const _RefreshResult(_RefreshStatus.refreshed);
+      return _RefreshResult(
+        _RefreshStatus.refreshed,
+        accessToken: currentAccess,
+      );
     }
 
     final refreshToken = await _tokenStore.readRefreshToken();
@@ -597,7 +649,10 @@ class DioApiClient implements ApiClient {
         return const _RefreshResult(_RefreshStatus.sessionChanged);
       }
       _onConnected?.call();
-      return const _RefreshResult(_RefreshStatus.refreshed);
+      return _RefreshResult(
+        _RefreshStatus.refreshed,
+        accessToken: newAccess,
+      );
     } on DioException catch (e) {
       if (_tokenStore.sessionEpoch != epochAtStart) {
         return const _RefreshResult(_RefreshStatus.sessionChanged);

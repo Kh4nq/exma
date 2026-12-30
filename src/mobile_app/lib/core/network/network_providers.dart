@@ -36,9 +36,12 @@ final apiClientProvider = Provider<ApiClient>((ref) {
       }
     },
     onUnauthorized: () async {
+      final epoch = ref.read(tokenStoreProvider).sessionEpoch;
       final prevUserId = ref.read(sessionProvider).userId;
-      await ref.read(sessionProvider.notifier).expireSession();
-      if (prevUserId != null && prevUserId.isNotEmpty) {
+      final expired = await ref
+          .read(sessionProvider.notifier)
+          .expireSession(expectedEpoch: epoch);
+      if (expired && prevUserId != null && prevUserId.isNotEmpty) {
         try {
           await ref.read(accountReadCacheProvider).clearForUser(prevUserId);
         } catch (_) {

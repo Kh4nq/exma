@@ -37,9 +37,7 @@ class SecureTokenStore implements TokenStore {
   int get sessionEpoch => _sessionEpoch;
 
   @override
-  void invalidateSessionEpoch() {
-    _sessionEpoch++;
-  }
+  int invalidateSessionEpoch() => ++_sessionEpoch;
 
   @override
   Future<String?> readAccessToken() => _storage.read(key: _accessTokenKey);
@@ -58,7 +56,7 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<bool> writeTokenPair({
     required String accessToken,
-    required String refreshToken,
+    String? refreshToken,
     int? expectedEpoch,
   }) {
     final int targetEpoch;
@@ -74,7 +72,11 @@ class SecureTokenStore implements TokenStore {
       if (_sessionEpoch != targetEpoch) return false;
       await _storage.write(key: _accessTokenKey, value: accessToken);
       if (_sessionEpoch != targetEpoch) return false;
-      await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      } else {
+        await _storage.delete(key: _refreshTokenKey);
+      }
       return _sessionEpoch == targetEpoch;
     });
   }
@@ -109,13 +111,20 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<void> clearAccessToken() {
+  Future<bool> clearAccessToken({int? expectedEpoch}) {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return Future.value(false);
+    }
     // Advance epoch synchronously so any in-flight refresh cannot restore tokens.
-    _sessionEpoch++;
+    final clearEpoch = ++_sessionEpoch;
     return _serialized(() async {
+      if (_sessionEpoch != clearEpoch) return false;
       await _storage.delete(key: _accessTokenKey);
+      if (_sessionEpoch != clearEpoch) return false;
       await _storage.delete(key: _refreshTokenKey);
+      if (_sessionEpoch != clearEpoch) return false;
       await _storage.delete(key: _cachedUserKey);
+      return _sessionEpoch == clearEpoch;
     });
   }
 
@@ -131,14 +140,36 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<void> writeCachedUser(CachedSessionUser user) => _serialized(
-        () => _storage.write(
-          key: _cachedUserKey,
-          value: jsonEncode(user.toJson()),
-        ),
+  Future<bool> writeCachedUser(
+    CachedSessionUser user, {
+    int? expectedEpoch,
+  }) {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return Future.value(false);
+    }
+    return _serialized(() async {
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        return false;
+      }
+      await _storage.write(
+        key: _cachedUserKey,
+        value: jsonEncode(user.toJson()),
       );
+      return expectedEpoch == null || _sessionEpoch == expectedEpoch;
+    });
+  }
 
   @override
-  Future<void> clearCachedUser() =>
-      _serialized(() => _storage.delete(key: _cachedUserKey));
+  Future<bool> clearCachedUser({int? expectedEpoch}) {
+    if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+      return Future.value(false);
+    }
+    return _serialized(() async {
+      if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
+        return false;
+      }
+      await _storage.delete(key: _cachedUserKey);
+      return expectedEpoch == null || _sessionEpoch == expectedEpoch;
+    });
+  }
 }
