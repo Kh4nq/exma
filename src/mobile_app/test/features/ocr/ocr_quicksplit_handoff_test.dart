@@ -20,6 +20,7 @@ import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart'
 import 'package:exma_mobile/features/ocr/data/receipt_image_memory_store.dart';
 import 'package:exma_mobile/features/ocr/data/receipt_image_picker.dart';
 import 'package:exma_mobile/features/ocr/domain/ocr_contracts.dart';
+import 'package:exma_mobile/features/ocr/presentation/ocr_review_screen.dart';
 import 'package:exma_mobile/features/ocr/presentation/ocr_scan_screen.dart';
 import 'package:exma_mobile/features/smart_ai/corrections/correction_memory.dart';
 import 'package:exma_mobile/features/smart_ai/image/correcting_receipt_image_picker.dart';
@@ -64,14 +65,30 @@ class _TrackingDiscardPicker extends CorrectingReceiptImagePicker {
   final List<String> discardedPaths = [];
   final List<({String originalPath, bool keepOriginal})> discardCalls = [];
   String? nextPickedPath;
+  Uint8List? nextPickedBytes;
+  ReceiptImageSelection? _testLastSelection;
 
-  _TrackingDiscardPicker({this.nextPickedPath})
+  _TrackingDiscardPicker({this.nextPickedPath, this.nextPickedBytes})
       : super(
           sourcePicker: _NoopPicker(),
         );
 
   @override
-  Future<String?> pickImage(ImageSource source) async => nextPickedPath;
+  ReceiptImageSelection? get lastSelection => _testLastSelection;
+
+  @override
+  Future<String?> pickImage(ImageSource source) async {
+    final path = nextPickedPath;
+    if (path == null) {
+      _testLastSelection = null;
+      return null;
+    }
+    if (nextPickedBytes != null) {
+      ReceiptImageMemoryStore.registerPickedBytes(path, nextPickedBytes!);
+    }
+    _testLastSelection = (originalPath: path, ocrPath: path, corrected: false);
+    return path;
+  }
 
   @override
   Future<void> discard(
@@ -120,6 +137,98 @@ class _MutableSession extends SessionNotifier {
   void set(SessionState next) => state = next;
 }
 
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
+GoRouter _buildGuardedProposedRouter({
+  required ProviderContainer container,
+  String initialLocation = '/bills',
+  List<String>? pushedLocations,
+}) {
+  final refreshNotifier = _RouterRefreshNotifier();
+  final sub = container.listen<SessionState>(
+    billSessionProvider,
+    (_, __) => refreshNotifier.notify(),
+  );
+  final router = GoRouter(
+    initialLocation: initialLocation,
+    refreshListenable: refreshNotifier,
+    redirect: (_, state) =>
+        guardRoute(container.read(billSessionProvider), state.matchedLocation),
+    routes: [
+      GoRoute(
+        path: '/login',
+        builder: (_, __) => const Scaffold(body: Text('Login')),
+      ),
+      GoRoute(
+        path: '/home',
+        builder: (_, __) => const Scaffold(body: Text('Home')),
+      ),
+      GoRoute(
+        path: '/guest-home',
+        builder: (_, __) => const Scaffold(body: Text('Guest Home')),
+      ),
+      GoRoute(
+        path: '/guest-require-login',
+        builder: (_, __) => const Scaffold(body: Text('Guest Require Login')),
+      ),
+      GoRoute(
+        path: '/bills',
+        builder: (_, __) => const Scaffold(body: Text('Vault')),
+      ),
+      GoRoute(
+        path: '/bills/quick',
+        builder: (_, s) => QuickSplitScreen(
+          initialScope: s.uri.queryParameters['scope'],
+          ocr: s.extra is QuickOcrInput ? s.extra as QuickOcrInput : null,
+        ),
+      ),
+      GoRoute(
+        path: '/bills/new',
+        builder: (_, s) => BillEditorScreen(
+          initialScope: s.uri.queryParameters['scope'],
+          initialGroupId: s.uri.queryParameters['groupId'],
+          autoStartOcr: s.uri.queryParameters['ocr'] == '1',
+        ),
+      ),
+      GoRoute(
+        path: '/bills/:id/ocr',
+        builder: (_, s) {
+          pushedLocations?.add(s.uri.toString());
+          final allowQuickTotal = s.pathParameters['id'] == 'new' &&
+              s.uri.queryParameters['quickTotal'] == '1';
+          final extra = s.extra;
+          if (extra is ({CorrectionScope? memoryScope, bool allowBatch})) {
+            return OcrScanScreen(
+              memoryScope: extra.memoryScope,
+              allowBatch: s.pathParameters['id'] == 'new' && extra.allowBatch,
+              allowQuickTotal: allowQuickTotal,
+            );
+          }
+          return OcrScanScreen(
+            memoryScope: extra is CorrectionScope ? extra : null,
+            allowQuickTotal: allowQuickTotal,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/bills/:id/edit',
+        builder: (_, s) => BillEditorScreen(draftId: s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/bills/:id',
+        builder: (_, s) => BillDetailScreen(billId: s.pathParameters['id']!),
+      ),
+    ],
+  );
+  addTearDown(() {
+    sub.close();
+    refreshNotifier.dispose();
+  });
+  return router;
+}
+
 GoRouter _buildProposedHandoffRouter({
   String initialLocation = '/bills',
   List<String>? pushedLocations,
@@ -165,6 +274,11 @@ GoRouter _buildProposedHandoffRouter({
               allowQuickTotal: allowQuickTotal,
             );
           },
+        ),
+        GoRoute(
+          path: '/bills/:id/edit',
+          builder: (_, s) =>
+              BillEditorScreen(draftId: s.pathParameters['id']!),
         ),
         GoRoute(
           path: '/bills/:id',
@@ -219,7 +333,9 @@ void main() {
 
   setUp(() {
     ReceiptImageMemoryStore.clearForTest();
-    ReceiptImageMemoryStore.activateSession(session.scopeNamespace);
+    ReceiptImageMemoryStore.activateSession(
+      '${session.mode.name}:${session.userId}',
+    );
     ReceiptImageMemoryStore.registerPickedBytes(sampleImagePath, fakeJpeg);
   });
 
@@ -516,7 +632,7 @@ void main() {
   );
 
   testWidgets(
-    'Itemized OCR handoff returns to BillEditorScreen without duplicating printed total or auto-saving, preserving payer & adjustments',
+    'Controller applyOcrPayload appends itemized rows without duplicating printed total or auto-saving, preserving payer & adjustments',
     (t) async {
       final router = _buildProposedHandoffRouter(initialLocation: '/bills/new');
       addTearDown(router.dispose);
@@ -676,7 +792,7 @@ void main() {
   );
 
   testWidgets(
-    'Quick Total handoff rejects account switch, revoked group membership, and preserves non-empty draft image',
+    'Quick Total handoff rejects account switch and guest GROUP scope, and allows guest DIRECT locally',
     (t) async {
       final sessionNotifier = _MutableSession(session);
       final router = _buildProposedHandoffRouter(initialLocation: '/bills/new?ocr=1');
@@ -779,6 +895,665 @@ void main() {
         ),
         isTrue,
       );
+    },
+  );
+
+  testWidgets(
+    'QuickSplit Back after image attach failure shows exit dialog: Stay keeps draft & image, Retry attaches without duplicate bill, Discard & Exit releases once keeping draft',
+    (t) async {
+      final images = _TrackingImageStore()..fail = true;
+      final picker = _TrackingDiscardPicker();
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final router = _buildProposedHandoffRouter(initialLocation: '/bills');
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(session),
+            billGroupsProvider.overrideWithValue(const []),
+            billParticipantsProvider.overrideWithValue(const [
+              BillParticipant(BillFixtures.an, 'An'),
+            ]),
+            localBillImageStoreProvider.overrideWithValue(images),
+            receiptImagePickerProvider.overrideWithValue(picker),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final QuickOcrInput extra = (
+        namespace: session.scopeNamespace,
+        payload: const OcrApplyPayload(
+          items: [],
+          quickTotalOnly: true,
+          printedTotalVnd: 95000,
+          merchantGuess: 'Katinat',
+          purchaseDateGuess: '2026-12-30',
+          imagePath: sampleImagePath,
+          preferredScope: 'PERSONAL',
+        ),
+      );
+      router.push('/bills/quick', extra: extra);
+      await t.pumpAndSettle();
+
+      // Save fails image persistence -> draft created, not confirmed.
+      await t.tap(find.byKey(const Key('quick-save')));
+      await t.pumpAndSettle();
+      expect(repo.creates, 1);
+      expect(repo.confirms, 0);
+      expect(find.byKey(const Key('quick-image-error')), findsOneWidget);
+
+      // System back / PopScope must NOT silently pop or discard image.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('quick-unattached-image-dialog')),
+        findsOneWidget,
+      );
+      expect(picker.discardedPaths, isEmpty);
+
+      // Option 1: Stay keeps draft & image on QuickSplit.
+      await t.tap(find.byKey(const Key('quick-image-stay')));
+      await t.pumpAndSettle();
+      expect(find.byType(QuickSplitScreen), findsOneWidget);
+      expect(ReceiptImageMemoryStore.getBytes(sampleImagePath), isNotNull);
+      expect(picker.discardedPaths, isEmpty);
+
+      // Option 2: Retry from dialog while still failing keeps image & no duplicate bill.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('quick-image-dialog-retry')));
+      await t.pumpAndSettle();
+      expect(repo.creates, 1);
+      expect(repo.confirms, 0);
+      expect(find.byKey(const Key('quick-image-error')), findsOneWidget);
+      expect(picker.discardedPaths, isEmpty);
+
+      // Option 3: Explicit Discard & Exit releases image copy EXACTLY ONCE and keeps draft.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('quick-unattached-image-dialog')),
+        findsOneWidget,
+      );
+      await t.tap(find.byKey(const Key('quick-image-discard-and-exit')));
+      await t.pumpAndSettle();
+      expect(find.byType(QuickSplitScreen), findsNothing);
+      expect(find.text('Vault'), findsOneWidget);
+      expect(repo.creates, 1);
+      expect(repo.confirms, 0);
+      expect(picker.discardedPaths, [sampleImagePath]);
+      expect(ReceiptImageMemoryStore.getBytes(sampleImagePath), isNull);
+    },
+  );
+
+  testWidgets(
+    'BillEditor Back after image attach failure suppresses draft-saved SnackBar and shows Stay/Retry/Discard & Exit dialog keeping draft',
+    (t) async {
+      final images = _TrackingImageStore()..fail = true;
+      final picker = _TrackingDiscardPicker();
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final router = _buildProposedHandoffRouter(initialLocation: '/bills');
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(session),
+            billGroupsProvider.overrideWithValue(const []),
+            billParticipantsProvider.overrideWithValue(const [
+              BillParticipant(BillFixtures.an, 'An'),
+            ]),
+            localBillImageStoreProvider.overrideWithValue(images),
+            receiptImagePickerProvider.overrideWithValue(picker),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      router.push('/bills/new');
+      await t.pumpAndSettle();
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      final c = container.read(billEditorProvider('new'));
+      c
+        ..title = 'Hóa đơn lỗi ảnh'
+        ..items = [
+          BillItemInput(
+            name: 'Cà phê',
+            unit: 'ly',
+            quantity: ExactQuantity.parse('1'),
+            unitPriceVnd: 45000,
+            beneficiaryIds: const [BillFixtures.an],
+          ),
+        ]
+        ..pendingImagePath = sampleImagePath;
+      c.changed();
+      await t.pumpAndSettle();
+
+      await t.tap(find.byKey(const Key('save-draft')));
+      await t.pumpAndSettle();
+      expect(repo.creates, 1);
+      expect(c.saved, isNotNull);
+      expect(c.imageError, isNotNull);
+      expect(find.text('Đã lưu bản nháp'), findsNothing);
+
+      // Back shows unattached-image dialog instead of exiting silently.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('bill-unattached-image-dialog')),
+        findsOneWidget,
+      );
+      await t.tap(find.byKey(const Key('bill-image-stay')));
+      await t.pumpAndSettle();
+      expect(find.byType(BillEditorScreen), findsOneWidget);
+      expect(picker.discardedPaths, isEmpty);
+
+      // Retry from dialog while failing does not create duplicate draft.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('bill-image-dialog-retry')));
+      await t.pumpAndSettle();
+      expect(repo.creates, 1);
+      expect(picker.discardedPaths, isEmpty);
+      expect(c.imageError, isNotNull);
+
+      // Explicit discard & exit releases image exactly once and preserves draft.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('bill-image-discard-and-exit')));
+      await t.pumpAndSettle();
+      expect(find.byType(BillEditorScreen), findsNothing);
+      expect(find.text('Vault'), findsOneWidget);
+      expect(repo.creates, 1);
+      expect(picker.discardedPaths, [sampleImagePath]);
+      expect(ReceiptImageMemoryStore.getBytes(sampleImagePath), isNull);
+    },
+  );
+
+  testWidgets(
+    'Replacing pending OCR image via itemized re-scan releases old pending image once, keeps attached image, and clears stale imageError',
+    (t) async {
+      const oldPending = 'private/old_pending.jpg';
+      const attached = 'private/already_attached.jpg';
+      const newPending = 'private/new_pending.jpg';
+      ReceiptImageMemoryStore.registerPickedBytes(oldPending, fakeJpeg);
+      ReceiptImageMemoryStore.registerPickedBytes(attached, fakeJpeg);
+      ReceiptImageMemoryStore.registerPickedBytes(newPending, fakeJpeg);
+
+      final picker = _TrackingDiscardPicker(
+        nextPickedPath: newPending,
+        nextPickedBytes: fakeJpeg,
+      );
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final router = _buildProposedHandoffRouter(initialLocation: '/bills/new');
+      addTearDown(router.dispose);
+      const parseResult = OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.readyForReview,
+        merchantGuess: 'Highlands Mới',
+        purchaseDateGuess: '2026-12-30',
+        printedTotalVnd: 55000,
+        computedTotalVnd: 55000,
+        items: [
+          ParsedReceiptItem(
+            name: 'Trà sen vàng',
+            unit: 'ly',
+            quantity: '1',
+            unitPriceVnd: 55000,
+            lineTotalVnd: 55000,
+            suggestedCategoryCode: 'FOOD_DRINK',
+            needsReview: false,
+            reviewReasons: [],
+            rawLine: 'Trà sen vàng 1 55000',
+          ),
+        ],
+      );
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(session),
+            billGroupsProvider.overrideWithValue(const []),
+            billParticipantsProvider.overrideWithValue(const [
+              BillParticipant(BillFixtures.an, 'An'),
+            ]),
+            receiptImagePickerProvider.overrideWithValue(picker),
+            receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+            isMockOcrProvider.overrideWithValue(false),
+            ocrEngineProvider.overrideWithValue(
+              const _FixedOcrEngine(
+                OcrRawResult(
+                  success: true,
+                  fullText: 'Trà sen vàng 55000',
+                  lines: ['Trà sen vàng 55000'],
+                  elapsedMs: 3,
+                ),
+              ),
+            ),
+            receiptParserProvider.overrideWithValue(
+              const _FixedParser(parseResult),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      final c = container.read(billEditorProvider('new'));
+      c
+        ..pendingImagePath = oldPending
+        ..attachedImagePath = attached
+        ..imageError = 'Lỗi lưu ảnh cũ';
+      c.changed();
+      await t.pumpAndSettle();
+
+      await t.tap(find.byKey(const Key('step0-scan-receipt')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Chọn từ thư viện'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const Key('ocr-apply')));
+      await t.tap(find.byKey(const Key('ocr-apply')));
+      await t.pumpAndSettle();
+
+      expect(c.pendingImagePath, newPending);
+      expect(c.attachedImagePath, attached);
+      expect(c.imageError, isNull);
+      expect(picker.discardedPaths, [oldPending]);
+      expect(ReceiptImageMemoryStore.getBytes(oldPending), isNull);
+      expect(ReceiptImageMemoryStore.getBytes(attached), isNotNull);
+      expect(ReceiptImageMemoryStore.getBytes(newPending), isNotNull);
+    },
+  );
+
+  testWidgets(
+    'Existing draft (/bills/:id/edit) disables Quick Total and itemized UI flow (OcrScanScreen -> OcrReviewScreen -> ocr-apply) preserves existing draft without auto-save',
+    (t) async {
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final existing = await repo.createDraft(
+        CreateBillInput(
+          title: 'Nháp sẵn có',
+          scope: 'PERSONAL',
+          currencyCode: 'VND',
+          purchaseDate: '2026-12-20',
+          items: [
+            BillItemInput(
+              name: 'Bún bò',
+              unit: 'tô',
+              quantity: ExactQuantity.parse('1'),
+              unitPriceVnd: 50000,
+              beneficiaryIds: const [BillFixtures.an],
+            ),
+          ],
+        ),
+        idempotencyKey: 'seed-existing',
+      );
+      repo.creates = 0;
+
+      final pushedLocations = <String>[];
+      final picker = _TrackingDiscardPicker(nextPickedPath: sampleImagePath);
+      final router = _buildProposedHandoffRouter(
+        initialLocation: '/bills/${existing.id}/edit',
+        pushedLocations: pushedLocations,
+      );
+      addTearDown(router.dispose);
+      const parseResult = OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.readyForReview,
+        merchantGuess: 'Quán Chè',
+        purchaseDateGuess: '2026-12-29',
+        printedTotalVnd: 25000,
+        computedTotalVnd: 25000,
+        items: [
+          ParsedReceiptItem(
+            name: 'Chè thái',
+            unit: 'ly',
+            quantity: '1',
+            unitPriceVnd: 25000,
+            lineTotalVnd: 25000,
+            suggestedCategoryCode: 'FOOD_DRINK',
+            needsReview: false,
+            reviewReasons: [],
+            rawLine: 'Chè thái 1 25000',
+          ),
+        ],
+      );
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(session),
+            billGroupsProvider.overrideWithValue(const []),
+            billParticipantsProvider.overrideWithValue(const [
+              BillParticipant(BillFixtures.an, 'An'),
+            ]),
+            receiptImagePickerProvider.overrideWithValue(picker),
+            receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+            isMockOcrProvider.overrideWithValue(false),
+            ocrEngineProvider.overrideWithValue(
+              const _FixedOcrEngine(
+                OcrRawResult(
+                  success: true,
+                  fullText: 'Chè thái 25000',
+                  lines: ['Chè thái 25000'],
+                  elapsedMs: 3,
+                ),
+              ),
+            ),
+            receiptParserProvider.overrideWithValue(
+              const _FixedParser(parseResult),
+            ),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      await t.tap(find.byKey(const Key('step0-scan-receipt')));
+      await t.pumpAndSettle();
+      expect(pushedLocations, ['/bills/${existing.id}/ocr']);
+      final scan = t.widget<OcrScanScreen>(find.byType(OcrScanScreen));
+      expect(scan.allowQuickTotal, isFalse);
+
+      await t.tap(find.text('Chọn từ thư viện'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const Key('ocr-apply')));
+      await t.tap(find.byKey(const Key('ocr-apply')));
+      await t.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      final c = container.read(billEditorProvider(existing.id));
+      expect(c.items.map((i) => i.name), ['Bún bò', 'Chè thái']);
+      expect(c.total, 75000);
+      expect(c.merchantName, 'Quán Chè');
+      expect(c.pendingImagePath, sampleImagePath);
+      expect(repo.creates, 0);
+      expect(repo.confirms, 0);
+    },
+  );
+
+  testWidgets(
+    'Authenticated group membership revoked while OCR is open rejects Quick Total handoff and releases image once',
+    (t) async {
+      final groupsProvider = StateProvider<List<BillGroup>>(
+        (_) => [
+          const BillGroup(
+            BillFixtures.groupId,
+            'Nhà chung',
+            [
+              BillParticipant(BillFixtures.an, 'An'),
+              BillParticipant(BillFixtures.binh, 'Bình'),
+            ],
+          ),
+        ],
+      );
+      final router = _buildProposedHandoffRouter(initialLocation: '/bills/new?ocr=1');
+      addTearDown(router.dispose);
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final picker = _TrackingDiscardPicker();
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            billSessionProvider.overrideWithValue(session),
+            billGroupsProvider.overrideWith((ref) => ref.watch(groupsProvider)),
+            billParticipantsProvider.overrideWithValue(const [
+              BillParticipant(BillFixtures.an, 'An'),
+              BillParticipant(BillFixtures.binh, 'Bình'),
+            ]),
+            receiptImagePickerProvider.overrideWithValue(picker),
+            receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      // Revoke membership while OCR screen is open.
+      container.read(groupsProvider.notifier).state = const [];
+      await t.pumpAndSettle();
+
+      router.pop(
+        const OcrApplyPayload(
+          items: [],
+          quickTotalOnly: true,
+          printedTotalVnd: 120000,
+          imagePath: sampleImagePath,
+          preferredScope: 'GROUP',
+          preferredGroupId: BillFixtures.groupId,
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        isNot('/bills/quick'),
+      );
+      expect(repo.creates, 0);
+      expect(picker.discardedPaths, [sampleImagePath]);
+    },
+  );
+
+  testWidgets(
+    'Production-like guarded router: A -> B account switch while OcrReviewScreen is open tears down OCR via refreshListenable and discards image once',
+    (t) async {
+      final sessionNotifier = _MutableSession(session);
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final picker = _TrackingDiscardPicker(
+        nextPickedPath: sampleImagePath,
+        nextPickedBytes: fakeJpeg,
+      );
+      const parseResult = OcrParseResult(
+        schemaVersion: '1.0.0',
+        status: OcrParseStatus.failedNoItems,
+        merchantGuess: 'Quán Cà Phê',
+        purchaseDateGuess: '2026-12-30',
+        printedTotalVnd: 77000,
+        computedTotalVnd: 0,
+        items: [],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          billRepositoryProvider.overrideWithValue(repo),
+          sessionProvider.overrideWith((_) => sessionNotifier),
+          billGroupsProvider.overrideWithValue(const []),
+          billParticipantsProvider.overrideWithValue(const [
+            BillParticipant(BillFixtures.an, 'An'),
+          ]),
+          receiptImagePickerProvider.overrideWithValue(picker),
+          receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+          isMockOcrProvider.overrideWithValue(false),
+          ocrEngineProvider.overrideWithValue(
+            const _FixedOcrEngine(
+              OcrRawResult(
+                success: true,
+                fullText: 'QUAN CA PHE\nTong cong 77000',
+                lines: ['QUAN CA PHE', 'Tong cong 77000'],
+                elapsedMs: 4,
+              ),
+            ),
+          ),
+          receiptParserProvider.overrideWithValue(
+            const _FixedParser(parseResult),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = _buildGuardedProposedRouter(
+        container: container,
+        initialLocation: '/bills/new?ocr=1',
+      );
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      // Drive real OcrScanScreen -> OcrReviewScreen so OcrScanScreen owns sampleImagePath.
+      await t.tap(find.text('Chọn từ thư viện'));
+      await t.pumpAndSettle();
+      expect(find.byType(OcrReviewScreen), findsOneWidget);
+      expect(picker.discardedPaths, isEmpty);
+
+      // Switch A -> B while OcrReviewScreen is open under guarded refreshListenable router.
+      sessionNotifier.set(
+        const SessionState(
+          mode: AppMode.authenticated,
+          userId: BillFixtures.binh,
+          displayName: 'Bình',
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(find.byType(OcrReviewScreen), findsNothing);
+      expect(find.byType(QuickSplitScreen), findsNothing);
+      expect(repo.creates, 0);
+      expect(picker.discardedPaths, [sampleImagePath]);
+      expect(ReceiptImageMemoryStore.getBytes(sampleImagePath), isNull);
+    },
+  );
+
+  testWidgets(
+    'Production-like guarded router: A -> logout -> A invalidates stale OCR handoff in both BillEditor and QuickSplit',
+    (t) async {
+      final sessionNotifier = _MutableSession(session);
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final picker = _TrackingDiscardPicker();
+      final container = ProviderContainer(
+        overrides: [
+          billRepositoryProvider.overrideWithValue(repo),
+          sessionProvider.overrideWith((_) => sessionNotifier),
+          billGroupsProvider.overrideWithValue(const []),
+          billParticipantsProvider.overrideWithValue(const [
+            BillParticipant(BillFixtures.an, 'An'),
+          ]),
+          receiptImagePickerProvider.overrideWithValue(picker),
+          receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = _buildGuardedProposedRouter(
+        container: container,
+        initialLocation: '/bills/new?ocr=1',
+      );
+      addTearDown(router.dispose);
+
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      // Same-user relogin A -> logout -> A while OCR screen is open on guarded router:
+      // logout redirects away from /bills/new/ocr to /login, destroying OCR route;
+      // logging back in as A lands on /home, never replaying into /bills/quick.
+      sessionNotifier.set(const SessionState(mode: AppMode.unauthenticated));
+      await t.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/login');
+      sessionNotifier.set(session);
+      await t.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/home');
+      expect(repo.creates, 0);
+
+      // Synchronous A -> logout -> A while QuickSplitScreen holds widget.ocr
+      // must permanently invalidate widget.ocr so it does NOT replay.
+      const quickImage = 'private/quick_relogin.jpg';
+      ReceiptImageMemoryStore.registerPickedBytes(quickImage, fakeJpeg);
+      final QuickOcrInput staleInput = (
+        namespace: session.scopeNamespace,
+        payload: const OcrApplyPayload(
+          items: [],
+          quickTotalOnly: true,
+          printedTotalVnd: 66000,
+          merchantGuess: 'Cũ',
+          purchaseDateGuess: '2026-12-30',
+          imagePath: quickImage,
+          preferredScope: 'PERSONAL',
+        ),
+      );
+      router.go('/bills/quick', extra: staleInput);
+      await t.pumpAndSettle();
+      expect(find.text('Tổng tiền từ hóa đơn'), findsOneWidget);
+
+      sessionNotifier.set(const SessionState(mode: AppMode.unauthenticated));
+      sessionNotifier.set(session);
+      await t.pumpAndSettle();
+
+      expect(find.text('Tổng tiền từ hóa đơn'), findsNothing);
+      expect(repo.creates, 0);
+    },
+  );
+
+  testWidgets(
+    'BillEditor rejects stale OCR payload returned after synchronous A -> logout -> A without navigation or saving',
+    (t) async {
+      final sessionNotifier = _MutableSession(session);
+      final router = _buildProposedHandoffRouter(initialLocation: '/bills/new?ocr=1');
+      addTearDown(router.dispose);
+      final repo = _CountingBillRepo(ownerId: BillFixtures.an);
+      final picker = _TrackingDiscardPicker();
+
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billRouterProvider.overrideWithValue(router),
+            billRepositoryProvider.overrideWithValue(repo),
+            sessionProvider.overrideWith((_) => sessionNotifier),
+            billGroupsProvider.overrideWithValue(const []),
+            billParticipantsProvider.overrideWithValue(const [
+              BillParticipant(BillFixtures.an, 'An'),
+            ]),
+            receiptImagePickerProvider.overrideWithValue(picker),
+            receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      // Synchronous relogin A -> logout -> A while OCR route is open.
+      sessionNotifier.set(const SessionState(mode: AppMode.unauthenticated));
+      sessionNotifier.set(session);
+      await t.pumpAndSettle();
+
+      router.pop(
+        const OcrApplyPayload(
+          items: [],
+          quickTotalOnly: true,
+          printedTotalVnd: 88000,
+          imagePath: sampleImagePath,
+          preferredScope: 'PERSONAL',
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        isNot('/bills/quick'),
+      );
+      expect(repo.creates, 0);
+      expect(picker.discardedPaths, [sampleImagePath]);
     },
   );
 }

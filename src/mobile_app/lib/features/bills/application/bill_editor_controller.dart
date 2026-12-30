@@ -742,8 +742,12 @@ class BillEditorController extends ChangeNotifier {
       purchaseDate = guessDate;
       purchaseDateEdited = true;
     }
-    if (scannedPath != null && scannedPath.isNotEmpty)
+    if (scannedPath != null && scannedPath.isNotEmpty) {
+      if (pendingImagePath != scannedPath) {
+        imageError = null;
+      }
       pendingImagePath = scannedPath;
+    }
     step = 1;
     changed();
     return true;

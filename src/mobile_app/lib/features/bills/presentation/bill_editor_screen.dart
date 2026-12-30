@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../../core/session/session_state.dart';
 import '../../../shared/currency_format.dart';
 import '../../groups/application/group_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
@@ -52,7 +53,27 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   bool _seededInitialQuery = false;
   bool _didAutoStartOcr = false;
   bool _discardDialogOpen = false;
+  bool _imageExitDialogOpen = false;
   String? _lastSyncedIsoDate;
+  late (AppMode, String?, String, bool) _lastSessionIdentity;
+  int _sessionGeneration = 0;
+
+  (AppMode, String?, String, bool) _sessionKeyOf(SessionState s) =>
+      (s.mode, s.userId, s.scopeNamespace, s.sessionExpired);
+
+  void _trackSessionTransition(SessionState next) {
+    final nextKey = _sessionKeyOf(next);
+    if (nextKey != _lastSessionIdentity) {
+      _lastSessionIdentity = nextKey;
+      _sessionGeneration++;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lastSessionIdentity = _sessionKeyOf(ref.read(billSessionProvider));
+  }
 
   @override
   void dispose() {
@@ -170,16 +191,39 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         c.pendingImagePath == null &&
         c.attachedImagePath == null;
     final picker = ref.read(receiptImagePickerProvider);
+    final expectedSessionGen = _sessionGeneration;
+    final previousPendingImage = c.pendingImagePath?.trim();
+    final initialAttachedImage = c.attachedImagePath?.trim();
     final result = await context.push<Object?>(
         '/bills/${widget.draftId}/ocr${allowQuickTotal ? '?quickTotal=1' : ''}',
         extra: (memoryScope: scope, allowBatch: allowBatch));
     if (result == null) return;
+    Future<void> releaseRejectedPath(String? rawPath) async {
+      final path = rawPath?.trim();
+      if (path == null || path.isEmpty) return;
+      final retainedByDraft = !c.disposed &&
+          (path == c.pendingImagePath?.trim() ||
+              path == c.attachedImagePath?.trim());
+      if (!retainedByDraft) {
+        ReceiptImageMemoryStore.releasePickedBytes(path);
+        if (picker is CorrectingReceiptImagePicker) {
+          await picker.discardCopy(path);
+        }
+      }
+    }
+    if (!mounted) {
+      if (result is OcrApplyPayload) {
+        await releaseRejectedPath(result.imagePath);
+      }
+      return;
+    }
     if (result is OcrApplyPayload && result.quickTotalOnly) {
       final liveSession = ref.read(billSessionProvider);
       final stillFreshDraft = mounted &&
           !c.disposed &&
           !c.locked &&
           allowQuickTotal &&
+          _sessionGeneration == expectedSessionGen &&
           c.saved == null &&
           c.currencyCode == 'VND' &&
           c.title.trim().isEmpty &&
@@ -198,18 +242,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       final canTransfer =
           stillFreshDraft && validSession && c.canSeedQuickTotal(result);
       if (!canTransfer) {
-        final rawPath = result.imagePath?.trim();
-        if (rawPath != null && rawPath.isNotEmpty) {
-          final retainedByDraft = !c.disposed &&
-              (rawPath == c.pendingImagePath?.trim() ||
-                  rawPath == c.attachedImagePath?.trim());
-          if (!retainedByDraft) {
-            ReceiptImageMemoryStore.releasePickedBytes(rawPath);
-            if (picker is CorrectingReceiptImagePicker) {
-              await picker.discardCopy(rawPath);
-            }
-          }
-        }
+        await releaseRejectedPath(result.imagePath);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -230,6 +263,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     var allowExistingScopeChange = false;
     var declinedScopeChange = false;
     if (mounted &&
+        _sessionGeneration == expectedSessionGen &&
         scope == c.memoryScope &&
         result is OcrApplyPayload &&
         c.ocrChangesExistingScope(result)) {
@@ -260,8 +294,14 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
           false;
       declinedScopeChange = !allowExistingScopeChange;
     }
-    final applied = mounted &&
-        !declinedScopeChange &&
+    if (!mounted) {
+      if (result is OcrApplyPayload) {
+        await releaseRejectedPath(result.imagePath);
+      }
+      return;
+    }
+    final applied = !declinedScopeChange &&
+        _sessionGeneration == expectedSessionGen &&
         scope == c.memoryScope &&
         switch (result) {
           OcrApplyPayload p => c.applyOcrPayload(p,
@@ -271,17 +311,8 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
           _ => false,
         };
     if (!applied) {
-      if (result is OcrApplyPayload && result.imagePath != null) {
-        final path = result.imagePath!.trim();
-        final retainedByDraft = !c.disposed &&
-            (path == c.pendingImagePath?.trim() ||
-                path == c.attachedImagePath?.trim());
-        if (!retainedByDraft) {
-          ReceiptImageMemoryStore.releasePickedBytes(path);
-          if (picker is CorrectingReceiptImagePicker) {
-            await picker.discardCopy(path);
-          }
-        }
+      if (result is OcrApplyPayload) {
+        await releaseRejectedPath(result.imagePath);
       }
       if (!mounted || declinedScopeChange) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -293,6 +324,19 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       );
       return;
     }
+    // Release replaced previous pending image once (never touching attached image).
+    final newPending = c.pendingImagePath?.trim();
+    if (previousPendingImage != null &&
+        previousPendingImage.isNotEmpty &&
+        previousPendingImage != newPending &&
+        previousPendingImage != initialAttachedImage &&
+        previousPendingImage != c.attachedImagePath?.trim()) {
+      ReceiptImageMemoryStore.releasePickedBytes(previousPendingImage);
+      if (picker is CorrectingReceiptImagePicker) {
+        await picker.discardCopy(previousPendingImage);
+      }
+    }
+    if (!mounted || c.disposed) return;
     if (autoTitleIfEmpty && c.title.trim().isEmpty) {
       c.title = c.merchantName.trim().isNotEmpty
           ? 'Hóa đơn ${c.merchantName.trim()}'
@@ -335,7 +379,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         confirmed: false,
         billId: c.saved!.id,
       );
-      if (c.uncertain == null && c.error == null) {
+      if (c.uncertain == null && c.error == null && c.imageError == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Đã lưu bản nháp')),
         );
@@ -343,9 +387,73 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     }
   }
 
+  bool _hasUnresolvedImageFailure(BillEditorController c) =>
+      c.saved != null && c.imageError != null && c.pendingImagePath != null;
+
+  Future<void> _handleExitWithUnattachedImage(BillEditorController c) async {
+    if (_imageExitDialogOpen || c.busy || c.disposed) return;
+    _imageExitDialogOpen = true;
+    final picker = ref.read(receiptImagePickerProvider);
+    final action = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bill-unattached-image-dialog'),
+        title: const Text('Ảnh hóa đơn chưa được lưu'),
+        content: const Text(
+          'Bản nháp đã được lưu nhưng ảnh hóa đơn chưa gắn thành công. '
+          'Bạn có thể ở lại, thử lưu lại ảnh, hoặc bỏ ảnh và thoát.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('bill-image-stay'),
+            onPressed: () => Navigator.pop(ctx, 'stay'),
+            child: const Text('Ở lại'),
+          ),
+          OutlinedButton(
+            key: const Key('bill-image-dialog-retry'),
+            onPressed: () => Navigator.pop(ctx, 'retry'),
+            child: const Text('Thử lưu ảnh lại'),
+          ),
+          FilledButton(
+            key: const Key('bill-image-discard-and-exit'),
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: const Text('Bỏ ảnh và thoát'),
+          ),
+        ],
+      ),
+    );
+    _imageExitDialogOpen = false;
+    if (!mounted || c.disposed) return;
+    if (action == 'retry') {
+      await c.retryAttachImage();
+      if (!mounted || c.disposed) return;
+      return;
+    }
+    if (action == 'discard') {
+      final removed = c.clearFailedPendingImage()?.trim();
+      if (removed != null &&
+          removed.isNotEmpty &&
+          removed != c.attachedImagePath?.trim()) {
+        ReceiptImageMemoryStore.releasePickedBytes(removed);
+        if (picker is CorrectingReceiptImagePicker) {
+          await picker.discardCopy(removed);
+        }
+      }
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/bills');
+      }
+    }
+  }
+
   Future<void> _confirmDiscardAndPop() async {
     if (_discardDialogOpen) return;
     _discardDialogOpen = true;
+    final picker = ref.read(receiptImagePickerProvider);
+    final c = ref.read(billEditorProvider(widget.draftId));
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -367,14 +475,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     );
     _discardDialogOpen = false;
     if (leave == true && mounted) {
-      final c = ref.read(billEditorProvider(widget.draftId));
-      final unattachedPath = c.pendingImagePath?.trim();
-      if (c.saved == null &&
+      final unattachedPath = c.disposed ? null : c.pendingImagePath?.trim();
+      if (!c.disposed &&
+          c.saved == null &&
           unattachedPath != null &&
           unattachedPath.isNotEmpty &&
           unattachedPath != c.attachedImagePath?.trim()) {
         ReceiptImageMemoryStore.releasePickedBytes(unattachedPath);
-        final picker = ref.read(receiptImagePickerProvider);
         if (picker is CorrectingReceiptImagePicker) {
           await picker.discardCopy(unattachedPath);
         }
@@ -390,6 +497,14 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<SessionState>(
+      sessionProvider,
+      (_, next) => _trackSessionTransition(next),
+    );
+    ref.listen<SessionState>(
+      billSessionProvider,
+      (_, next) => _trackSessionTransition(next),
+    );
     final c = ref.watch(billEditorProvider(widget.draftId));
     if (widget.draftId == 'new' &&
         !_seededInitialQuery &&
@@ -506,6 +621,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
             ? 'Định dạng dd/MM/yyyy'
             : null;
 
+    final unresolvedImage = _hasUnresolvedImageFailure(c);
     final hasMeaningfulUnsaved = c.saved == null
         ? (c.title.trim().isNotEmpty ||
             c.merchantName.trim().isNotEmpty ||
@@ -517,9 +633,13 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
         : c.hasUnsavedChanges;
 
     return PopScope(
-      canPop: !c.busy && c.step == 0 && !hasMeaningfulUnsaved,
+      canPop: !c.busy && c.step == 0 && !unresolvedImage && !hasMeaningfulUnsaved,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || c.busy) return;
+        if (unresolvedImage) {
+          _handleExitWithUnattachedImage(c);
+          return;
+        }
         if (c.step > 0) {
           setState(() => c.step--);
           return;
@@ -530,15 +650,19 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       },
       child: BillPage(
         title: widget.draftId == 'new' ? 'Thêm hóa đơn' : 'Sửa bản nháp',
-        onBack: c.step > 0
+        onBack: unresolvedImage
             ? () {
-                if (!c.busy) setState(() => c.step--);
+                if (!c.busy) _handleExitWithUnattachedImage(c);
               }
-            : hasMeaningfulUnsaved
+            : c.step > 0
                 ? () {
-                    if (!c.busy) _confirmDiscardAndPop();
+                    if (!c.busy) setState(() => c.step--);
                   }
-                : null,
+                : hasMeaningfulUnsaved
+                    ? () {
+                        if (!c.busy) _confirmDiscardAndPop();
+                      }
+                    : null,
         actions: [
           TextButton(
             key: const Key('save-draft'),

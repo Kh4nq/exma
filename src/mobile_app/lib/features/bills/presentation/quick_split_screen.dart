@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
+import '../../../core/session/session_state.dart';
 import '../../ocr/application/ocr_providers.dart';
 import '../../ocr/application/ocr_review_controller.dart';
 import '../../ocr/data/receipt_image_memory_store.dart';
@@ -23,20 +24,75 @@ import 'bill_widgets.dart';
 /// Keep receipts in memory and bind the scanner result to its source account.
 typedef QuickOcrInput = ({String namespace, OcrApplyPayload payload});
 
-class QuickSplitScreen extends ConsumerWidget {
+class QuickSplitScreen extends ConsumerStatefulWidget {
   const QuickSplitScreen({super.key, this.initialScope, this.ocr});
   final QuickOcrInput? ocr;
   final String? initialScope;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QuickSplitScreen> createState() => _QuickSplitRouterShellState();
+}
+
+class _QuickSplitRouterShellState extends ConsumerState<QuickSplitScreen> {
+  late final (AppMode, String?, String, bool) _initialSessionKey;
+  bool _ocrInvalidated = false;
+
+  (AppMode, String?, String, bool) _keyOf(SessionState s) =>
+      (s.mode, s.userId, s.scopeNamespace, s.sessionExpired);
+
+  void _checkSessionTransition(SessionState next) {
+    if (_ocrInvalidated) return;
+    if (_keyOf(next) != _initialSessionKey) {
+      if (mounted) {
+        setState(() => _ocrInvalidated = true);
+      } else {
+        _ocrInvalidated = true;
+      }
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _initialSessionKey = _keyOf(ref.read(billSessionProvider));
+  }
+
+  @override
+  void didUpdateWidget(covariant QuickSplitScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.ocr, widget.ocr)) {
+      _ocrInvalidated = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Listen to both sessionProvider (synchronous A -> logout -> A) and
+    // billSessionProvider (tests overriding billSessionProvider directly).
+    ref.listen<SessionState>(
+      sessionProvider,
+      (_, next) => _checkSessionTransition(next),
+    );
+    ref.listen<SessionState>(
+      billSessionProvider,
+      (_, next) => _checkSessionTransition(next),
+    );
     final session = ref.watch(billSessionProvider);
+    final matchesInitial = _keyOf(session) == _initialSessionKey;
+    final allowOcr = !_ocrInvalidated &&
+        matchesInitial &&
+        widget.ocr?.namespace == session.scopeNamespace &&
+        !session.sessionExpired;
     return _QuickEntry(
-        key: ValueKey((session.mode, session.userId, session.sessionExpired)),
-        initialScope: initialScope,
-        ocr: ocr?.namespace == session.scopeNamespace && !session.sessionExpired
-            ? ocr?.payload
-            : null);
+      key: ValueKey((
+        session.mode,
+        session.userId,
+        session.sessionExpired,
+        _ocrInvalidated,
+      )),
+      initialScope: widget.initialScope,
+      ocr: allowOcr ? widget.ocr?.payload : null,
+    );
   }
 }
 
@@ -116,6 +172,67 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     if (removed != null && removed != c.attachedImagePath) {
       releaseReceipt?.call();
       releaseReceipt = null;
+    }
+  }
+
+  bool _hasUnresolvedImageFailure(BillEditorController c) =>
+      c.saved != null && c.imageError != null && c.pendingImagePath != null;
+
+  bool _exitDialogOpen = false;
+
+  Future<void> _handleExitWithUnattachedImage(
+    BillEditorController c, {
+    VoidCallback? onProceed,
+  }) async {
+    if (_exitDialogOpen || c.busy || c.disposed) return;
+    _exitDialogOpen = true;
+    final fallbackRoute =
+        c.session.mode == AppMode.guestOffline ? '/guest-home' : '/home';
+    final action = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => AlertDialog(
+        key: const Key('quick-unattached-image-dialog'),
+        title: const Text('Ảnh hóa đơn chưa được lưu'),
+        content: const Text(
+          'Bản nháp đã được lưu nhưng ảnh hóa đơn chưa gắn thành công. '
+          'Bạn có thể ở lại, thử lưu lại ảnh, hoặc bỏ ảnh và thoát.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('quick-image-stay'),
+            onPressed: () => Navigator.pop(dialog, 'stay'),
+            child: const Text('Ở lại'),
+          ),
+          OutlinedButton(
+            key: const Key('quick-image-dialog-retry'),
+            onPressed: () => Navigator.pop(dialog, 'retry'),
+            child: const Text('Thử lưu ảnh lại'),
+          ),
+          FilledButton(
+            key: const Key('quick-image-discard-and-exit'),
+            onPressed: () => Navigator.pop(dialog, 'discard'),
+            child: const Text('Bỏ ảnh và thoát'),
+          ),
+        ],
+      ),
+    );
+    _exitDialogOpen = false;
+    if (!mounted || c.disposed) return;
+    if (action == 'retry') {
+      await c.retryAttachImage();
+      if (!mounted || c.disposed) return;
+      return;
+    }
+    if (action == 'discard') {
+      _discardFailedReceiptImage(c);
+      if (onProceed != null) {
+        onProceed();
+      } else if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(fallbackRoute);
+      }
     }
   }
 
@@ -350,6 +467,25 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
   }
 
   Future<void> openFullEditor(BillEditorController c) async {
+    if (_hasUnresolvedImageFailure(c)) {
+      await _handleExitWithUnattachedImage(
+        c,
+        onProceed: () {
+          if (!mounted || c.disposed) return;
+          final savedId = c.saved?.id;
+          context.pushReplacement(
+            savedId != null
+                ? '/bills/$savedId/edit'
+                : '/bills/new?scope=${c.scope}',
+          );
+        },
+      );
+      return;
+    }
+    if (c.saved != null) {
+      context.pushReplacement('/bills/${c.saved!.id}/edit');
+      return;
+    }
     if ([
           sentence,
           title.text,
@@ -460,13 +596,27 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
     const gap = SizedBox(height: 14);
     const heading = TextStyle(
         fontSize: 15, fontWeight: FontWeight.w700, color: ExmaColors.olive);
+    final unresolvedImage = _hasUnresolvedImageFailure(c);
     return PopScope(
-        canPop: !c.busy && !retry,
+        canPop: !c.busy && !retry && !unresolvedImage,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || c.busy || retry) return;
+          if (_hasUnresolvedImageFailure(c)) {
+            _handleExitWithUnattachedImage(c);
+          }
+        },
         child: BillPage(
             title: 'Ghi nhanh',
             fallbackRoute: c.session.mode == AppMode.guestOffline
                 ? '/guest-home'
                 : '/home',
+            onBack: unresolvedImage
+                ? () {
+                    if (!c.busy && !retry) {
+                      _handleExitWithUnattachedImage(c);
+                    }
+                  }
+                : null,
             actions: [
               IconButton(
                   key: const Key('quick-full-editor'),
