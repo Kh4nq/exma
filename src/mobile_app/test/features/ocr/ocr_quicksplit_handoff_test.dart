@@ -276,6 +276,10 @@ GoRouter _buildProposedHandoffRouter({
           },
         ),
         GoRoute(
+          path: '/bills/:id/claims',
+          builder: (_, __) => const Scaffold(body: Text('Claims')),
+        ),
+        GoRoute(
           path: '/bills/:id/edit',
           builder: (_, s) =>
               BillEditorScreen(draftId: s.pathParameters['id']!),
@@ -1077,6 +1081,167 @@ void main() {
       expect(ReceiptImageMemoryStore.getBytes(sampleImagePath), isNull);
     },
   );
+
+  group('Pending attachment across draft reload', () {
+    const attached = 'private/already_attached.jpg';
+    final group = BillGroup(BillFixtures.groupId, 'Group', const [
+      BillParticipant(BillFixtures.an, 'An'),
+    ]);
+    late _TrackingImageStore images;
+    late _CountingBillRepo repo;
+
+    setUp(() {
+      images = _TrackingImageStore()..fail = true;
+      repo = _CountingBillRepo(ownerId: BillFixtures.an);
+    });
+
+    Future<String> saveWithFailedImage(BillEditorController c) async {
+      c.setScope('GROUP', group: group.id);
+      c
+        ..title = 'Receipt'
+        ..items = [
+          BillItemInput(
+            name: 'Coffee',
+            unit: 'cup',
+            quantity: ExactQuantity.parse('1'),
+            unitPriceVnd: 45000,
+            beneficiaryIds: const [BillFixtures.an],
+          ),
+        ]
+        ..pendingImagePath = sampleImagePath;
+      await c.submit(confirm: false);
+      expect(c.imageError, isNotNull);
+      expect(repo.creates, 1);
+      return c.saved!.id;
+    }
+
+    testWidgets('Back after returning from claims protects the pending photo',
+        (t) async {
+      final picker = _TrackingDiscardPicker();
+      final router = _buildProposedHandoffRouter();
+      addTearDown(router.dispose);
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          billRouterProvider.overrideWithValue(router),
+          billRepositoryProvider.overrideWithValue(repo),
+          billSessionProvider.overrideWithValue(session),
+          billGroupsProvider.overrideWithValue([group]),
+          billParticipantsProvider.overrideWithValue(group.members),
+          localBillImageStoreProvider.overrideWithValue(images),
+          receiptImagePickerProvider.overrideWithValue(picker),
+        ],
+        child: const BillsApp(),
+      ));
+      await t.pumpAndSettle();
+      router.push('/bills/new');
+      await t.pumpAndSettle();
+      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+      final c = container.read(billEditorProvider('new'));
+      final id = await saveWithFailedImage(c);
+      final failure = c.imageError;
+      images.stored[(session.scopeNamespace, id)] = attached;
+      c.step = 1;
+      c.changed();
+      await t.pumpAndSettle();
+      final claims = find.byKey(const Key('editor-open-claims'));
+      await t.ensureVisible(claims);
+      await t.tap(claims);
+      await t.pumpAndSettle();
+      expect(find.text('Claims'), findsOneWidget);
+      router.pop();
+      await t.pumpAndSettle();
+      expect(c.loadFailed, isFalse);
+      expect(c.saved!.id, id);
+      expect(c.attachedImagePath, attached);
+      expect(c.pendingImagePath, sampleImagePath);
+      expect(c.imageError, failure);
+      final dialog = find.byKey(const Key('bill-unattached-image-dialog'));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      await t.tap(find.byKey(const Key('bill-image-stay')));
+      await t.pumpAndSettle();
+      expect(picker.discardedPaths, isEmpty);
+
+      repo.state = MockBillState.offline;
+      await c.load(id);
+      await t.pumpAndSettle();
+      expect(c.loadFailed, isTrue);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      await t.tap(find.byKey(const Key('bill-image-discard-and-exit')));
+      await t.pumpAndSettle();
+      expect(picker.discardedPaths, [sampleImagePath]);
+      expect(images.stored[(session.scopeNamespace, id)], attached);
+      expect(repo.creates, 1);
+      expect(repo.confirms, 0);
+    });
+
+    test('failed reload then successful reload keeps retry on the same draft',
+        () async {
+      final c = BillEditorController(repo, session, group.members, [group],
+          imageStore: images);
+      addTearDown(c.dispose);
+      final id = await saveWithFailedImage(c);
+      final failure = c.imageError;
+      repo.state = MockBillState.offline;
+      await c.load(id);
+      expect(c.loadFailed, isTrue);
+      expect(c.imageError, failure);
+      expect(c.pendingImagePath, sampleImagePath);
+      repo.state = MockBillState.success;
+      await c.load(id);
+      expect(c.loadFailed, isFalse);
+      expect(c.error, isNull);
+      expect(c.imageError, failure);
+      expect(c.attachedImagePath, isNull);
+      images.fail = false;
+      expect(await c.retryAttachImage(), isTrue);
+      expect(c.pendingImagePath, isNull);
+      expect(c.imageError, isNull);
+      expect(images.stored[(session.scopeNamespace, id)], sampleImagePath);
+      expect(repo.creates, 1);
+      expect(repo.confirms, 0);
+    });
+
+    test('switching drafts cannot transfer a failed attachment', () async {
+      final c = BillEditorController(repo, session, group.members, [group],
+          imageStore: images);
+      addTearDown(c.dispose);
+      final first = await saveWithFailedImage(c);
+      final other = await repo.createDraft(c.input, idempotencyKey: 'other');
+      expect(other.id, isNot(first));
+      await c.load(other.id);
+      expect(c.saved!.id, other.id);
+      expect(c.imageError, isNull);
+      expect(c.pendingImagePath, isNull);
+      expect(await c.retryAttachImage(), isFalse);
+      expect(images.attachCalls, 1);
+    });
+
+    test('a synchronous logout and relogin expires pending recovery', () async {
+      final auth = _MutableSession(session);
+      final container = ProviderContainer(overrides: [
+        sessionProvider.overrideWith((_) => auth),
+        billRepositoryProvider.overrideWithValue(repo),
+        billGroupsProvider.overrideWithValue([group]),
+        billParticipantsProvider.overrideWithValue(group.members),
+        localBillImageStoreProvider.overrideWithValue(images),
+      ]);
+      addTearDown(container.dispose);
+      final provider = billEditorProvider('new');
+      final sub = container.listen(provider, (_, __) {});
+      addTearDown(sub.close);
+      final c = container.read(provider);
+      await saveWithFailedImage(c);
+      auth.set(const SessionState(mode: AppMode.unauthenticated));
+      auth.set(session);
+      expect(container.read(provider).pendingImagePath, isNull);
+      expect(await c.retryAttachImage(), isFalse);
+      expect(images.attachCalls, 1);
+    });
+  });
 
   testWidgets(
     'Replacing pending OCR image via itemized re-scan releases old pending image once, keeps attached image, and clears stale imageError',

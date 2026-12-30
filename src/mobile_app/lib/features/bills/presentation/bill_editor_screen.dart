@@ -393,6 +393,9 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
   Future<void> _handleExitWithUnattachedImage(BillEditorController c) async {
     if (_imageExitDialogOpen || c.busy || c.disposed) return;
     _imageExitDialogOpen = true;
+    final generation = _sessionGeneration;
+    final draftId = c.saved!.id;
+    final pending = c.pendingImagePath;
     final picker = ref.read(receiptImagePickerProvider);
     final action = await showDialog<String>(
       context: context,
@@ -424,23 +427,35 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       ),
     );
     _imageExitDialogOpen = false;
-    if (!mounted || c.disposed) return;
+    if (!mounted ||
+        c.disposed ||
+        generation != _sessionGeneration ||
+        c.saved?.id != draftId ||
+        pending != c.pendingImagePath) return;
     if (action == 'retry') {
+      if (c.loadFailed) {
+        await c.load(draftId);
+        if (!mounted ||
+            c.disposed ||
+            c.loadFailed ||
+            generation != _sessionGeneration ||
+            c.saved?.id != draftId ||
+            pending != c.pendingImagePath) return;
+      }
       await c.retryAttachImage();
       if (!mounted || c.disposed) return;
       return;
     }
     if (action == 'discard') {
       final removed = c.clearFailedPendingImage()?.trim();
-      if (removed != null &&
-          removed.isNotEmpty &&
-          removed != c.attachedImagePath?.trim()) {
+      if (removed == null) return;
+      if (removed.isNotEmpty && removed != c.attachedImagePath?.trim()) {
         ReceiptImageMemoryStore.releasePickedBytes(removed);
         if (picker is CorrectingReceiptImagePicker) {
           await picker.discardCopy(removed);
         }
       }
-      if (!mounted) return;
+      if (!mounted || c.disposed || generation != _sessionGeneration) return;
       if (context.canPop()) {
         context.pop();
       } else {
@@ -525,7 +540,10 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     }
 
     if (c.loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return PopScope(
+        canPop: !_hasUnresolvedImageFailure(c),
+        child: const Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
     }
     if (widget.draftId == 'new' &&
         widget.autoStartOcr &&
@@ -539,15 +557,23 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       });
     }
     if (c.loadFailed) {
-      return BillPage(
-        title: 'Không mở được bản nháp',
-        children: [
-          Text(c.error ?? 'Không tải được dữ liệu'),
-          FilledButton(
-            onPressed: () => c.load(c.saved?.id ?? widget.draftId),
-            child: const Text('Tải lại bản nháp'),
-          ),
-        ],
+      final unresolved = _hasUnresolvedImageFailure(c);
+      return PopScope(
+        canPop: !unresolved,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && unresolved) _handleExitWithUnattachedImage(c);
+        },
+        child: BillPage(
+          title: 'Không mở được bản nháp',
+          onBack: unresolved ? () => _handleExitWithUnattachedImage(c) : null,
+          children: [
+            Text(c.error ?? 'Không tải được dữ liệu'),
+            FilledButton(
+              onPressed: () => c.load(c.saved?.id ?? widget.draftId),
+              child: const Text('Tải lại bản nháp'),
+            ),
+          ],
+        ),
       );
     }
     if (c.uncertain != null) {

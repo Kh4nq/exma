@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/domain/bill_splitter.dart';
+import '../../../core/session/session_state.dart' show sessionProvider;
 import '../../../core/storage/local_bill_image_store.dart';
 import '../../../core/storage/storage_providers.dart';
 import '../../groups/application/group_providers.dart';
@@ -25,8 +26,11 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
 
 BillEditorController _createEditor(Ref ref, String? id, {bool quick = false}) {
   // Connectivity can change while editing or awaiting a save response.
-  ref.watch(
-      billSessionProvider.select((s) => (s.mode, s.userId, s.sessionExpired)));
+  // The derived bill session can coalesce a synchronous logout and relogin.
+  (AppMode, String?, bool) identity(SessionState s) =>
+      (s.mode, s.userId, s.sessionExpired);
+  ref.watch(sessionProvider.select(identity));
+  ref.watch(billSessionProvider.select(identity));
   final c = BillEditorController(
     ref.read(billRepositoryProvider),
     ref.read(billSessionProvider),
@@ -45,7 +49,10 @@ BillEditorController _createEditor(Ref ref, String? id, {bool quick = false}) {
     if (c.disposed ||
         c.busy ||
         c.uncertain != null ||
-        (c.saved != null && (id == null || c.hasUnsavedChanges))) return;
+        (c.saved != null &&
+            (id == null || c.hasUnsavedChanges || c.pendingImagePath != null))) {
+      return;
+    }
     if (id == null && c.saved == null && !c.locked) {
       c._repository = next;
     } else {
@@ -847,7 +854,7 @@ class BillEditorController extends ChangeNotifier {
   }
 
   Future<bool> retryAttachImage() async {
-    if (_inactive || busy || saved == null || pendingImagePath == null) {
+    if (_inactive || locked || saved == null || pendingImagePath == null) {
       return false;
     }
     busy = true;
@@ -863,7 +870,15 @@ class BillEditorController extends ChangeNotifier {
   }
 
   String? clearFailedPendingImage() {
-    if (disposed || locked || pendingImagePath == null) return null;
+    // Failed reloads lock edits but still allow discarding the local copy.
+    if (_inactive ||
+        busy ||
+        loading ||
+        uncertain != null ||
+        saved?.status != BillStatus.draft ||
+        pendingImagePath == null) {
+      return null;
+    }
     final removed = pendingImagePath;
     pendingImagePath = null;
     imageError = null;
@@ -938,20 +953,27 @@ class BillEditorController extends ChangeNotifier {
   }
 
   Future<void> load(String id) async {
+    if (_inactive || loading || busy) return;
     loading = true;
+    if (loadFailed) error = null;
     loadFailed = false;
     hasVersionConflict = false;
     _hasPendingClaimSubmissions = false;
     notifyListeners();
     try {
       final result = await repository.getBillDetail(id);
-      if (disposed) return;
+      if (_inactive) return;
       if (result.isFromStaleCache) {
         throw StateError('Cần kết nối để sửa hóa đơn');
       }
       final b = result.data;
-      if (b.ownerId != ownerId || b.status != BillStatus.draft) {
+      if (b.id != id || b.ownerId != ownerId || b.status != BillStatus.draft) {
         throw StateError('Chỉ chủ được sửa bản nháp');
+      }
+      if (saved?.id != b.id) {
+        pendingImagePath = null;
+        attachedImagePath = null;
+        imageError = null;
       }
       saved = b;
       _edits = {};
@@ -960,7 +982,7 @@ class BillEditorController extends ChangeNotifier {
       } catch (_) {
         // An unavailable suggestion store must never block the bill editor.
       }
-      if (disposed) return;
+      if (_inactive) return;
       payerId = b.payerId;
       discountVnd = b.discountVnd;
       extraFeeVnd = b.extraFeeVnd;
@@ -974,12 +996,14 @@ class BillEditorController extends ChangeNotifier {
       exchangeRateToVnd = b.currencyCode == 'VND' ? 1 : b.exchangeRateToVnd;
       _preferredGroupId = b.groupId;
       _stashedSharedBeneficiaries = null;
+      // Reading the stored image cannot resolve a failed replacement.
+      final pendingFailure = pendingImagePath != null ? imageError : null;
       if (kIsWeb) {
         attachedImagePath = ReceiptImageMemoryStore.getBillImagePath(
           session.scopeNamespace,
           b.id,
         );
-        imageError = null;
+        imageError = pendingFailure;
       } else if (imageStore != null) {
         try {
           final loadedPath = await imageStore!.getImagePath(
@@ -988,13 +1012,13 @@ class BillEditorController extends ChangeNotifier {
                 session.scopeNamespace,
                 b.id,
               );
-          if (disposed) return;
+          if (_inactive) return;
           attachedImagePath = loadedPath;
-          imageError = null;
+          imageError = pendingFailure;
         } catch (e) {
-          if (disposed) return;
+          if (_inactive) return;
           if (!_isUnsupportedPlatformStorageError(e)) {
-            imageError = 'Chưa tải được ảnh hóa đơn cục bộ.';
+            imageError = pendingFailure ?? 'Chưa tải được ảnh hóa đơn cục bộ.';
           } else {
             attachedImagePath = ReceiptImageMemoryStore.getBillImagePath(
               session.scopeNamespace,
@@ -1029,9 +1053,9 @@ class BillEditorController extends ChangeNotifier {
               ))
           .toList();
       await refreshClaimState();
-      if (disposed) return;
+      if (_inactive) return;
     } catch (e) {
-      if (disposed) return;
+      if (_inactive) return;
       loadFailed = true;
       error = 'Không mở được bản nháp. Kiểm tra kết nối hoặc quyền chỉnh sửa.';
     } finally {
