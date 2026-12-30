@@ -3044,6 +3044,70 @@ void main() {
         };
 
     test(
+      'F-01: real logout and login rebuild the watched repository without '
+      'reviving a pending mutation',
+      () async {
+        final db = ExmaLocalDb(
+          factory: databaseFactoryFfi,
+          customPath: inMemoryDatabasePath,
+        );
+        addTearDown(db.close);
+        final started = Completer<void>();
+        final resume = Completer<void>();
+        final cache = _GatedCacheStore(db, onGet: (_, __) async {
+          if (!started.isCompleted) started.complete();
+          await resume.future;
+        });
+        final auth = SessionNotifier(
+          InMemoryTokenStore(),
+          initialState: const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+          ),
+        );
+        final api = _FakeInviteApiClient();
+        final container = ProviderContainer(overrides: [
+          sessionProvider.overrideWith((_) => auth),
+          accountReadCacheProvider.overrideWithValue(cache),
+          apiClientProvider.overrideWithValue(api),
+        ]);
+        addTearDown(container.dispose);
+        final sub = container.listen(remoteGroupRepositoryProvider, (_, __) {});
+        addTearDown(sub.close);
+        final old = container.read(remoteGroupRepositoryProvider);
+        final pending = old.leaveGroup(
+          BillFixtures.groupId,
+          idempotencyKey: 'before-logout',
+        );
+        await started.future;
+        await auth.logout();
+        // Force the intermediate signed-out build, even for the same user.
+        container.read(remoteGroupRepositoryProvider);
+        await auth.setAuthenticated(
+          userId: BillFixtures.an,
+          displayName: 'An',
+          email: 'an@example.invalid',
+          accessToken: 'test',
+        );
+        final current = container.read(remoteGroupRepositoryProvider);
+        expect(current, isNot(same(old)));
+        resume.complete();
+        await expectLater(
+          pending,
+          throwsA(isA<ApiError>().having(
+            (e) => e.code, 'code', 'SESSION_CHANGED',
+          )),
+        );
+        expect(api.calls, isEmpty);
+        await current.leaveGroup(
+          BillFixtures.groupId,
+          idempotencyKey: 'after-login',
+        );
+        expect(api.calls.single.idempotencyKey, 'after-login');
+      },
+    );
+
+    test(
       'F-01: old RemoteGroupRepository is permanently invalidated after A -> logout -> A while new instance works',
       () async {
         final sessionNotifier = _MutableSessionNotifier(

@@ -135,55 +135,23 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
 Provider<MockGroupRepository> get mockGroupSingletonProvider =>
     _mockGroupSingletonProvider;
 
-class _GroupSessionLifetime {
-  final int generation;
-  final SessionState session;
+// Watching the source catches even synchronous A -> logout -> A. The bill
+// projection can coalesce those transitions or be overridden independently.
+final _groupSessionLifetimeProvider = Provider<bool Function()>((ref) {
+  (AppMode, String?, String, bool) identity(SessionState s) =>
+      (s.mode, s.userId, s.scopeNamespace, s.sessionExpired);
 
-  const _GroupSessionLifetime(this.generation, this.session);
-}
-
-bool _isSameSessionIdentity(SessionState a, SessionState b) =>
-    a.mode == b.mode &&
-    a.userId == b.userId &&
-    a.scopeNamespace == b.scopeNamespace &&
-    a.sessionExpired == b.sessionExpired;
-
-class _GroupSessionLifetimeNotifier
-    extends StateNotifier<_GroupSessionLifetime> {
-  _GroupSessionLifetimeNotifier(SessionState initial)
-      : super(_GroupSessionLifetime(0, initial));
-
-  _GroupSessionLifetime get current => state;
-
-  void update(SessionState next) {
-    if (_isSameSessionIdentity(state.session, next)) {
-      state = _GroupSessionLifetime(state.generation, next);
-      return;
-    }
-    state = _GroupSessionLifetime(state.generation + 1, next);
-  }
-}
-
-final _groupSessionLifetimeProvider =
-    StateNotifierProvider<_GroupSessionLifetimeNotifier, _GroupSessionLifetime>(
-  (ref) {
-    final notifier =
-        _GroupSessionLifetimeNotifier(ref.read(billSessionProvider));
-    ref.listen<SessionState>(
-      sessionProvider,
-      (_, next) => notifier.update(next),
-    );
-    ref.listen<SessionState>(
-      billSessionProvider,
-      (_, next) => notifier.update(next),
-    );
-    return notifier;
-  },
-);
+  ref.watch(sessionProvider.select(identity));
+  ref.watch(billSessionProvider.select(identity));
+  // Invalidation expires every outstanding operation before the next build.
+  // Connectivity updates leave both selections unchanged.
+  var active = true;
+  ref.onDispose(() => active = false);
+  return () => active;
+});
 
 final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
-  final expectedGen =
-      ref.watch(_groupSessionLifetimeProvider.select((l) => l.generation));
+  final isCurrent = ref.watch(_groupSessionLifetimeProvider);
   final session = ref.read(billSessionProvider);
   final validAtCreation = session.isAuthenticated &&
       !session.sessionExpired &&
@@ -193,9 +161,7 @@ final remoteGroupRepositoryProvider = Provider<RemoteGroupRepository>((ref) {
   ref.onDispose(() => disposed = true);
 
   bool checkActive() {
-    if (disposed || !validAtCreation) return false;
-    final currentGen = ref.read(_groupSessionLifetimeProvider).generation;
-    if (currentGen != expectedGen) return false;
+    if (disposed || !validAtCreation || !isCurrent()) return false;
     return _isSameActiveSession(session, ref.read(billSessionProvider));
   }
 
@@ -287,16 +253,15 @@ bool _isSameActiveSession(SessionState initial, SessionState current) =>
 
 final groupDetailProvider = FutureProvider.autoDispose
     .family<DataEnvelope<GroupDetailDto>, String>((ref, groupId) async {
-  final lifetime = ref.read(_groupSessionLifetimeProvider.notifier);
-  final initialLifetimeGen = lifetime.current.generation;
+  final isCurrent = ref.read(_groupSessionLifetimeProvider);
   final initialSession = ref.read(billSessionProvider);
   try {
     return await ref.watch(groupRepositoryProvider).getGroup(groupId);
   } on ApiError catch (e) {
     if ((e.statusCode == 403 || e.statusCode == 404) &&
-        lifetime.mounted &&
-        lifetime.current.generation == initialLifetimeGen &&
-        _isSameActiveSession(initialSession, lifetime.current.session)) {
+        isCurrent() &&
+        initialSession.isAuthenticated &&
+        !initialSession.sessionExpired) {
       _invalidateAfterMembershipRevocation(ref, groupId);
     }
     rethrow;
@@ -305,8 +270,7 @@ final groupDetailProvider = FutureProvider.autoDispose
 
 final groupBillsProvider = FutureProvider.autoDispose
     .family<DataEnvelope<List<BillSummaryDto>>, String>((ref, groupId) async {
-  final lifetime = ref.read(_groupSessionLifetimeProvider.notifier);
-  final initialLifetimeGen = lifetime.current.generation;
+  final isCurrent = ref.read(_groupSessionLifetimeProvider);
   final session = ref.watch(billSessionProvider);
   final demo = ref.watch(demoModeProvider);
   if (!demo && session.mode != AppMode.authenticated) {
@@ -324,10 +288,7 @@ final groupBillsProvider = FutureProvider.autoDispose
             limit: 100,
           ),
         );
-    if (!demo &&
-        (!lifetime.mounted ||
-            lifetime.current.generation != initialLifetimeGen ||
-            !_isSameActiveSession(session, lifetime.current.session))) {
+    if (!demo && (!isCurrent() || session.sessionExpired)) {
       throw const ApiError(
         statusCode: 401,
         code: 'SESSION_CHANGED',
@@ -337,9 +298,9 @@ final groupBillsProvider = FutureProvider.autoDispose
     return result;
   } on ApiError catch (e) {
     if ((e.statusCode == 403 || e.statusCode == 404) &&
-        lifetime.mounted &&
-        lifetime.current.generation == initialLifetimeGen &&
-        _isSameActiveSession(session, lifetime.current.session)) {
+        isCurrent() &&
+        session.isAuthenticated &&
+        !session.sessionExpired) {
       _invalidateAfterMembershipRevocation(
         ref,
         groupId,
