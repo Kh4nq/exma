@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
@@ -222,13 +223,17 @@ def _collect_metrics(db_url: str) -> dict:
 
 
 def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
+    t_total_start = time.perf_counter()
     norm_source_url = _normalize_sqlalchemy_url(source_url)
     admin_url = _replace_db_name(norm_source_url, "postgres")
     drill_db = "exma_restore_drill"
     drill_url = _replace_db_name(norm_source_url, drill_db)
 
+    source_metrics_before = _collect_metrics(norm_source_url)
+
     temp_dump_file: Path | None = None
     effective_dump = dump_path
+    t_dump_start = time.perf_counter()
     if not effective_dump:
         fd, tmp_name = tempfile.mkstemp(prefix="exma_restore_drill_", suffix=".dump")
         os.close(fd)
@@ -248,6 +253,7 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
             text=True,
         )
         effective_dump = str(temp_dump_file)
+    dump_ms = round((time.perf_counter() - t_dump_start) * 1000, 2)
 
     admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     with admin_engine.connect() as conn:
@@ -255,6 +261,7 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
         conn.execute(text(f"CREATE DATABASE {drill_db}"))
 
     try:
+        t_restore_start = time.perf_counter()
         dump_sql = subprocess.run(
             ["pg_restore", "--no-owner", "--no-privileges", "-f", "-", effective_dump],
             check=True,
@@ -274,10 +281,14 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
             text=True,
             capture_output=True,
         )
+        restore_ms = round((time.perf_counter() - t_restore_start) * 1000, 2)
+
+        t_verify_start = time.perf_counter()
         source_metrics = _collect_metrics(norm_source_url)
         drill_metrics = _collect_metrics(drill_url)
+        verify_ms = round((time.perf_counter() - t_verify_start) * 1000, 2)
 
-        assert source_metrics == drill_metrics, (
+        assert source_metrics_before == source_metrics == drill_metrics, (
             f"Mismatch between source and restored DB!\nSource: {source_metrics}\nDrill: {drill_metrics}"
         )
         assert drill_metrics["ledger_invariant_violations"] == 0
@@ -288,9 +299,18 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
                 f"Expected Alembic head {EXPECTED_ALEMBIC_HEAD}, got {drill_metrics['alembic_revisions']}"
             )
 
+        total_ms = round((time.perf_counter() - t_total_start) * 1000, 2)
         return {
             "status": "RESTORE_DRILL_PASSED",
             "dump_file": dump_path or "<auto_pg_dump>",
+            "duration_ms": {
+                "dump_ms": dump_ms,
+                "restore_ms": restore_ms,
+                "verify_ms": verify_ms,
+                "total_ms": total_ms,
+            },
+            "source_metrics": source_metrics_before,
+            "restored_metrics": drill_metrics,
             "verified_metrics": drill_metrics,
         }
     finally:

@@ -178,6 +178,19 @@ class ApproveClaimRequest(BaseModel):
     )
 
 
+class ApproveAllClaimsRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    expected_version: int = Field(..., ge=1)
+    expected_content_version: int = Field(
+        ...,
+        ge=1,
+        validation_alias=AliasChoices("expected_content_version", "bill_content_version"),
+    )
+    close_collection: bool = True
+    confirm_bill: bool = False
+
+
 class RejectClaimRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 

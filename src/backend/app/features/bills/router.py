@@ -135,6 +135,9 @@ def update_draft(
     current_user: User = Depends(get_current_user),
 ):
     payload = body.model_dump(mode="json")
+    for adj_field in ("discount_vnd", "extra_fee_vnd"):
+        if adj_field not in body.model_fields_set:
+            payload.pop(adj_field, None)
     cached, req_hash = check_idempotency(
         db,
         actor_user_id=current_user.id,

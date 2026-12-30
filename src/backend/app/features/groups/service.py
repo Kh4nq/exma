@@ -14,6 +14,7 @@ from app.core.envelope import AppError
 from app.core.ids import uuid7_str
 from app.core.permissions import can_view_bill
 from app.core.time_utils import ensure_utc, to_utc_iso, utc_now
+from app.features.bills import service as bills_service
 from app.features.bills.splitter import split_amount_vnd
 from app.features.groups.schemas import (
     ClaimRequestOut,
@@ -1611,3 +1612,219 @@ def get_bill_id_for_submission(db: Session, submission_id: str) -> str:
             message="Không tìm thấy đề nghị khai phần.",
         )
     return bill_id
+
+
+def approve_all_claims(
+    db: Session,
+    *,
+    bill_id: str,
+    current_user_id: str,
+    expected_version: int,
+    expected_content_version: int,
+    close_collection: bool = True,
+    confirm_bill: bool = False,
+) -> tuple[dict, list[tuple[str, str]]]:
+    """Duyệt hàng loạt mọi đề nghị PENDING khớp content_version, đóng và chốt nguyên tử (BE-Q2)."""
+    try:
+        bill = db.scalar(
+            select(Bill)
+            .where(Bill.id == bill_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if bill is None:
+            raise AppError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy hóa đơn.",
+            )
+        if bill.owner_id != current_user_id:
+            raise AppError(
+                status_code=403,
+                code="FORBIDDEN",
+                message="Chỉ chủ hóa đơn mới có quyền duyệt đề nghị khai phần.",
+            )
+        if confirm_bill and not close_collection:
+            raise AppError(
+                status_code=422,
+                code="VALIDATION_ERROR",
+                message="Không thể chốt hóa đơn khi chưa đóng thu thập khai phần (close_collection=false).",
+            )
+        if bill.scope != "GROUP" or not bill.group_id:
+            raise AppError(
+                status_code=409,
+                code="INVALID_STATE_TRANSITION",
+                message="Chỉ hóa đơn nhóm mới hỗ trợ duyệt khai phần.",
+            )
+        if bill.status != "DRAFT":
+            raise AppError(
+                status_code=409,
+                code="INVALID_STATE_TRANSITION",
+                message="Chỉ có thể xử lý đề nghị khi hóa đơn còn ở trạng thái nháp (DRAFT).",
+            )
+        if bill.version != expected_version:
+            raise AppError(
+                status_code=409,
+                code="VERSION_CONFLICT",
+                message="Hóa đơn đã được cập nhật từ thiết bị khác. Vui lòng tải lại.",
+                details={
+                    "resource_type": "BILL",
+                    "resource_id": bill.id,
+                    "current_version": bill.version,
+                    "expected_version": expected_version,
+                },
+            )
+        if bill.content_version != expected_content_version:
+            raise AppError(
+                status_code=409,
+                code="CONTENT_VERSION_CONFLICT",
+                message="Phiên bản nội dung hóa đơn đã thay đổi.",
+                details={
+                    "current_content_version": bill.content_version,
+                    "expected_content_version": expected_content_version,
+                },
+            )
+
+        open_reqs = list(
+            db.scalars(
+                select(ClaimRequest)
+                .where(
+                    ClaimRequest.bill_id == bill.id,
+                    ClaimRequest.status == "OPEN",
+                )
+                .order_by(ClaimRequest.id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+        )
+        pending_subs = list(
+            db.scalars(
+                select(ClaimSubmission)
+                .where(
+                    ClaimSubmission.bill_id == bill.id,
+                    ClaimSubmission.status == "PENDING",
+                    ClaimSubmission.bill_content_version == bill.content_version,
+                )
+                .order_by(ClaimSubmission.submitted_at.asc(), ClaimSubmission.id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+        )
+
+        now = utc_now()
+        approved_pairs: list[tuple[str, str]] = []
+
+        if pending_subs:
+            all_items = list(
+                db.scalars(
+                    select(BillItem)
+                    .where(BillItem.bill_id == bill.id)
+                    .order_by(BillItem.sort_order.asc(), BillItem.id.asc())
+                ).all()
+            )
+            bids_by_item: dict[str, list[str]] = {
+                item.id: list(
+                    db.scalars(
+                        select(ItemAllocation.beneficiary_id).where(
+                            ItemAllocation.bill_item_id == item.id
+                        )
+                    ).all()
+                )
+                for item in all_items
+            }
+            changed_item_ids: set[str] = set()
+
+            for sub in pending_subs:
+                sub.status = "APPROVED"
+                sub.reviewed_at = now
+                sub.reviewed_by = current_user_id
+                approved_pairs.append((sub.id, sub.member_id))
+
+                selected_set = set(json.loads(sub.selected_item_ids_json))
+                for item in all_items:
+                    cur_bids = bids_by_item[item.id]
+                    if item.id in selected_set:
+                        if sub.member_id not in cur_bids:
+                            cur_bids.append(sub.member_id)
+                            changed_item_ids.add(item.id)
+                    else:
+                        if sub.member_id in cur_bids:
+                            bids_by_item[item.id] = [
+                                b for b in cur_bids if b != sub.member_id
+                            ]
+                            changed_item_ids.add(item.id)
+
+            for item in all_items:
+                if item.id not in changed_item_ids:
+                    continue
+                db.execute(
+                    delete(ItemAllocation).where(
+                        ItemAllocation.bill_item_id == item.id
+                    )
+                )
+                db.flush()
+                item.split_mode = "EQUAL"
+                updated_bids = bids_by_item[item.id]
+                if updated_bids:
+                    shares = split_amount_vnd(item.line_total_vnd, updated_bids)
+                    for bid, share_vnd in shares.items():
+                        db.add(
+                            ItemAllocation(
+                                id=uuid7_str(),
+                                bill_item_id=item.id,
+                                beneficiary_id=bid,
+                                share_amount_vnd=share_vnd,
+                            )
+                        )
+
+        closed_any = False
+        if close_collection:
+            for cr in open_reqs:
+                cr.status = "CLOSED"
+                cr.closed_at = now
+                closed_any = True
+            if bill.claim_status == "COLLECTING" or closed_any:
+                if bill.claim_status != "CLOSED":
+                    closed_any = True
+                bill.claim_status = "CLOSED"
+
+            stale_pending = list(
+                db.scalars(
+                    select(ClaimSubmission)
+                    .where(
+                        ClaimSubmission.bill_id == bill.id,
+                        ClaimSubmission.status == "PENDING",
+                        ClaimSubmission.bill_content_version != bill.content_version,
+                    )
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).all()
+            )
+            for stale_sub in stale_pending:
+                stale_sub.status = "SUPERSEDED"
+
+        db.flush()
+
+        if confirm_bill:
+            detail = bills_service.confirm_bill(
+                db,
+                bill_id=bill.id,
+                current_user_id=current_user_id,
+                expected_version=bill.version,
+            )
+            return detail, approved_pairs
+
+        if pending_subs or closed_any:
+            bill.version += 1
+            bill.updated_at = now
+            db.flush()
+
+        return (
+            bills_service.get_bill_detail(
+                db, bill_id=bill.id, current_user_id=current_user_id
+            ),
+            approved_pairs,
+        )
+    except Exception:
+        db.rollback()
+        raise

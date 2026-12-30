@@ -139,6 +139,25 @@ def list_debt_counterparties(
     return ok_response({"items": items}, request)
 
 
+@debts_router.get("/counterparties/{user_id}")
+def get_counterparty_debt_detail(
+    user_id: str,
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = service.get_counterparty_debt_detail(
+        db,
+        current_user_id=current_user.id,
+        counterparty_id=user_id,
+        limit=limit,
+        offset=offset,
+    )
+    return ok_response(data, request)
+
+
 @settlements_router.post("/preview")
 def preview_settlement(
     body: SettlementPreviewRequest,
