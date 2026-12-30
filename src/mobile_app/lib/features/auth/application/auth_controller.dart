@@ -68,6 +68,7 @@ final authControllerProvider =
 /// guest mode entry, and isolated logout (HD04 §1 & HD02 §3).
 class AuthController extends StateNotifier<AuthState> {
   final Ref _ref;
+  int _authOpId = 0;
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final _otpPattern = RegExp(r'^\d{6}$');
 
@@ -81,9 +82,8 @@ class AuthController extends StateNotifier<AuthState> {
     }
     _ref.listen<SessionState>(sessionProvider, (prev, next) {
       if (next.sessionExpired && !(prev?.sessionExpired ?? false)) {
-        _ref.read(notificationControllerProvider.notifier).reset();
-        _ref.read(addedParticipantsProvider.notifier).clear();
-        _invalidateAccountState();
+        ++_authOpId;
+        _resetAccountUiState();
         state = state.copyWith(
           isLoading: false,
           clearChallenge: true,
@@ -93,6 +93,12 @@ class AuthController extends StateNotifier<AuthState> {
         );
       }
     });
+  }
+
+  void _resetAccountUiState() {
+    _ref.read(notificationControllerProvider.notifier).reset();
+    _ref.read(addedParticipantsProvider.notifier).clear();
+    _invalidateAccountState();
   }
 
   void _invalidateAccountState() {
@@ -161,6 +167,7 @@ class AuthController extends StateNotifier<AuthState> {
       return false;
     }
 
+    final opId = ++_authOpId;
     state = state.copyWith(
       isLoading: true,
       clearError: true,
@@ -172,9 +179,11 @@ class AuthController extends StateNotifier<AuthState> {
         email: trimmedEmail,
         password: password,
       );
+      if (_authOpId != opId) return false;
       state = state.copyWith(isLoading: false, pendingChallenge: challenge);
       return true;
     } catch (e) {
+      if (_authOpId != opId) return false;
       _setError(e);
       return false;
     }
@@ -197,7 +206,8 @@ class AuthController extends StateNotifier<AuthState> {
     }
 
     final tokenStore = _ref.read(tokenStoreProvider);
-    final opEpoch = tokenStore.invalidateSessionEpoch();
+    final opId = ++_authOpId;
+    final pendingEpoch = tokenStore.invalidateSessionEpoch();
     state = state.copyWith(
       isLoading: true,
       clearError: true,
@@ -205,13 +215,17 @@ class AuthController extends StateNotifier<AuthState> {
     );
     try {
       final deviceId = await _resolveDeviceId();
-      if (tokenStore.sessionEpoch != opEpoch) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
+        return false;
+      }
       final result = await _repo.login(
         email: trimmedEmail,
         password: password,
         deviceId: deviceId,
       );
-      if (tokenStore.sessionEpoch != opEpoch) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
+        return false;
+      }
       if (!result.otpRequired && result.session != null) {
         final session = result.session!;
         final ok = await _session.setAuthenticated(
@@ -220,10 +234,10 @@ class AuthController extends StateNotifier<AuthState> {
           email: session.user.email,
           accessToken: session.accessToken,
           refreshToken: session.refreshToken,
-          expectedEpoch: opEpoch,
+          expectedEpoch: pendingEpoch,
         );
-        if (!ok) return false;
-        _invalidateAccountState();
+        if (!ok || _authOpId != opId) return false;
+        _resetAccountUiState();
         state = state.copyWith(
           isLoading: false,
           clearChallenge: true,
@@ -232,6 +246,7 @@ class AuthController extends StateNotifier<AuthState> {
         return true;
       }
       if (result.challenge != null) {
+        tokenStore.invalidateSessionEpoch();
         state = state.copyWith(
           isLoading: false,
           pendingChallenge: result.challenge,
@@ -245,7 +260,9 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return false;
     } catch (e) {
-      if (tokenStore.sessionEpoch != opEpoch) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
+        return false;
+      }
       _setError(e);
       return false;
     }
@@ -271,28 +288,33 @@ class AuthController extends StateNotifier<AuthState> {
     }
 
     final tokenStore = _ref.read(tokenStoreProvider);
-    final opEpoch = tokenStore.invalidateSessionEpoch();
+    final opId = ++_authOpId;
+    final pendingEpoch = tokenStore.invalidateSessionEpoch();
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final deviceId = await _resolveDeviceId();
-      if (tokenStore.sessionEpoch != opEpoch) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
+        return false;
+      }
       final session = await _repo.verifyOtp(
         challengeId: challenge.challengeId,
         purpose: challenge.purpose,
         code: trimmedCode,
         deviceId: deviceId,
       );
-      if (tokenStore.sessionEpoch != opEpoch) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
+        return false;
+      }
       final ok = await _session.setAuthenticated(
         userId: session.user.id,
         displayName: session.user.displayName,
         email: session.user.email,
         accessToken: session.accessToken,
         refreshToken: session.refreshToken,
-        expectedEpoch: opEpoch,
+        expectedEpoch: pendingEpoch,
       );
-      if (!ok) return false;
-      _invalidateAccountState();
+      if (!ok || _authOpId != opId) return false;
+      _resetAccountUiState();
       state = state.copyWith(
         isLoading: false,
         clearChallenge: true,
@@ -300,7 +322,9 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return true;
     } catch (e) {
-      if (tokenStore.sessionEpoch != opEpoch) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != pendingEpoch) {
+        return false;
+      }
       _setError(e);
       return false;
     }
@@ -311,12 +335,15 @@ class AuthController extends StateNotifier<AuthState> {
     final challenge = state.pendingChallenge;
     if (challenge == null) return false;
 
+    final opId = ++_authOpId;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final refreshed = await _repo.resendOtp(challengeId: challenge.challengeId);
+      if (_authOpId != opId) return false;
       state = state.copyWith(isLoading: false, pendingChallenge: refreshed);
       return true;
     } catch (e) {
+      if (_authOpId != opId) return false;
       _setError(e);
       return false;
     }
@@ -326,6 +353,7 @@ class AuthController extends StateNotifier<AuthState> {
   /// identity in offline mode (HT-02) while clearing expired 401 tokens.
   Future<bool> restoreSession() async {
     final tokenStore = _ref.read(tokenStoreProvider);
+    final opId = ++_authOpId;
     final epochAtStart = tokenStore.sessionEpoch;
     final String? token;
     try {
@@ -335,45 +363,57 @@ class AuthController extends StateNotifier<AuthState> {
     } on PlatformException {
       return false;
     }
-    if (tokenStore.sessionEpoch != epochAtStart) return false;
+    if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+      return false;
+    }
     if (token == null || token.isEmpty) return false;
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final user = await _repo.getCurrentUser();
-      if (tokenStore.sessionEpoch != epochAtStart) {
+      if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
         return false;
       }
-      // Re-read the latest token pair in case DioApiClient auto-refreshed during getCurrentUser().
+      // Verify a valid access token is still present without rewriting rotated tokens.
       final latestAccess = await tokenStore.readAccessToken();
-      final latestRefresh = await tokenStore.readRefreshToken();
-      if (tokenStore.sessionEpoch != epochAtStart ||
+      if (_authOpId != opId ||
+          tokenStore.sessionEpoch != epochAtStart ||
           latestAccess == null ||
           latestAccess.isEmpty) {
         return false;
       }
-      final ok = await _session.setAuthenticated(
+      final ok = await _session.restoreAuthenticatedSession(
         userId: user.id,
         displayName: user.displayName,
         email: user.email,
-        accessToken: latestAccess,
-        refreshToken: latestRefresh,
-        isNetworkOffline: false,
         expectedEpoch: epochAtStart,
       );
-      if (!ok) return false;
+      if (!ok || _authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+        return false;
+      }
       state = state.copyWith(isLoading: false, sessionExpiredNotice: false);
       return true;
     } on ApiError catch (e) {
-      if (tokenStore.sessionEpoch != epochAtStart) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+        return false;
+      }
       if (e.statusCode == 401 ||
           e.code == 'TOKEN_EXPIRED' ||
           e.code == 'UNAUTHORIZED') {
+        int? clearEpoch;
         try {
-          final loggedOut = await _session.logout(expectedEpoch: epochAtStart);
-          if (!loggedOut) return false;
+          final logoutFuture = _session.logout(expectedEpoch: epochAtStart);
+          clearEpoch = tokenStore.sessionEpoch;
+          final loggedOut = await logoutFuture;
+          if (!loggedOut ||
+              _authOpId != opId ||
+              tokenStore.sessionEpoch != clearEpoch) {
+            return false;
+          }
         } catch (_) {
-          if (tokenStore.sessionEpoch != epochAtStart) return false;
+          if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+            return false;
+          }
         }
         state = state.copyWith(
           isLoading: false,
@@ -388,31 +428,43 @@ class AuthController extends StateNotifier<AuthState> {
           final restoredOffline = await _tryRestoreOfflineCachedSession(
             tokenStore: tokenStore,
             epochAtStart: epochAtStart,
+            opId: opId,
           );
           if (restoredOffline) return true;
         } catch (_) {}
-        if (tokenStore.sessionEpoch != epochAtStart) return false;
+        if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+          return false;
+        }
       }
       _setError(e);
       return false;
     } on NetworkUncertainException catch (e) {
-      if (tokenStore.sessionEpoch != epochAtStart) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+        return false;
+      }
       try {
         final restoredOffline = await _tryRestoreOfflineCachedSession(
           tokenStore: tokenStore,
           epochAtStart: epochAtStart,
+          opId: opId,
         );
         if (restoredOffline) return true;
       } catch (_) {}
-      if (tokenStore.sessionEpoch != epochAtStart) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+        return false;
+      }
       _setError(e);
       return false;
     } catch (e) {
-      if (tokenStore.sessionEpoch != epochAtStart) return false;
+      if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+        return false;
+      }
       _setError(e);
       return false;
     } finally {
-      if (tokenStore.sessionEpoch == epochAtStart && state.isLoading) {
+      if (_authOpId == opId &&
+          tokenStore.sessionEpoch == epochAtStart &&
+          state.isLoading) {
         state = state.copyWith(isLoading: false);
       }
     }
@@ -421,8 +473,11 @@ class AuthController extends StateNotifier<AuthState> {
   Future<bool> _tryRestoreOfflineCachedSession({
     required TokenStore tokenStore,
     required int epochAtStart,
+    required int opId,
   }) async {
-    if (tokenStore.sessionEpoch != epochAtStart) return false;
+    if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+      return false;
+    }
     CachedSessionUser? cachedUser;
     try {
       cachedUser = await tokenStore.readCachedUser();
@@ -431,7 +486,9 @@ class AuthController extends StateNotifier<AuthState> {
     } on PlatformException {
       cachedUser = null;
     }
-    if (tokenStore.sessionEpoch != epochAtStart) return false;
+    if (_authOpId != opId || tokenStore.sessionEpoch != epochAtStart) {
+      return false;
+    }
     if (cachedUser == null || cachedUser.userId.isEmpty) return false;
     // Keep whatever latest rotated token pair is already in TokenStore.
     final applied = _session.setOfflineCachedSession(
@@ -457,8 +514,8 @@ class AuthController extends StateNotifier<AuthState> {
     required String email,
   }) async {
     if (!_ref.read(demoModeProvider)) return;
-    _ref.read(addedParticipantsProvider.notifier).clear();
-    _invalidateAccountState();
+    ++_authOpId;
+    _resetAccountUiState();
     await _session.setAuthenticated(
       userId: userId,
       displayName: displayName,
@@ -471,11 +528,10 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// Enters offline Guest mode (`guest:local`) without touching server state.
   void continueAsGuest() {
+    ++_authOpId;
     _ref.read(tokenStoreProvider).invalidateSessionEpoch();
     state = const AuthState();
-    _ref.read(notificationControllerProvider.notifier).reset();
-    _ref.read(addedParticipantsProvider.notifier).clear();
-    _invalidateAccountState();
+    _resetAccountUiState();
     _session.enterGuestMode();
   }
 
@@ -484,12 +540,14 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> logout() async {
     final tokenStore = _ref.read(tokenStoreProvider);
     final prevUserId = _ref.read(sessionProvider).userId;
+    final opId = ++_authOpId;
     // Invalidate any in-flight refresh immediately while keeping tokens readable for /auth/logout.
     final logoutEpoch = tokenStore.invalidateSessionEpoch();
+    int? postLogoutEpoch;
     var loggedOutThisSession = false;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      if (tokenStore.sessionEpoch == logoutEpoch) {
+      if (_authOpId == opId && tokenStore.sessionEpoch == logoutEpoch) {
         try {
           await _ref
               .read(notificationControllerProvider.notifier)
@@ -498,14 +556,14 @@ class AuthController extends StateNotifier<AuthState> {
           // Best-effort FCM unregister before clearing JWT.
         }
       }
-      if (tokenStore.sessionEpoch == logoutEpoch) {
+      if (_authOpId == opId && tokenStore.sessionEpoch == logoutEpoch) {
         String? currentRefreshToken;
         try {
           currentRefreshToken = await tokenStore.readRefreshToken();
         } catch (_) {
           currentRefreshToken = null;
         }
-        if (tokenStore.sessionEpoch == logoutEpoch) {
+        if (_authOpId == opId && tokenStore.sessionEpoch == logoutEpoch) {
           try {
             await _repo.logout(refreshToken: currentRefreshToken);
           } catch (_) {
@@ -513,11 +571,23 @@ class AuthController extends StateNotifier<AuthState> {
           }
         }
       }
-      try {
-        loggedOutThisSession =
-            await _session.logout(expectedEpoch: logoutEpoch);
-      } catch (_) {}
-      if (loggedOutThisSession && prevUserId != null && prevUserId.isNotEmpty) {
+      if (_authOpId == opId && tokenStore.sessionEpoch == logoutEpoch) {
+        try {
+          final logoutFuture = _session.logout(expectedEpoch: logoutEpoch);
+          postLogoutEpoch = tokenStore.sessionEpoch;
+          loggedOutThisSession = await logoutFuture;
+        } catch (_) {}
+      }
+      if (loggedOutThisSession &&
+          _authOpId == opId &&
+          postLogoutEpoch != null &&
+          tokenStore.sessionEpoch == postLogoutEpoch) {
+        _resetAccountUiState();
+      }
+      if (loggedOutThisSession &&
+          prevUserId != null &&
+          prevUserId.isNotEmpty &&
+          _ref.read(sessionProvider).userId != prevUserId) {
         try {
           await _ref.read(accountReadCacheProvider).clearForUser(prevUserId);
         } catch (_) {
@@ -526,10 +596,15 @@ class AuthController extends StateNotifier<AuthState> {
       }
     } finally {
       if (loggedOutThisSession) {
-        _ref.read(notificationControllerProvider.notifier).reset();
-        _ref.read(addedParticipantsProvider.notifier).clear();
-        _invalidateAccountState();
-        state = const AuthState();
+        if (_authOpId == opId &&
+            postLogoutEpoch != null &&
+            tokenStore.sessionEpoch == postLogoutEpoch) {
+          state = const AuthState();
+        }
+      } else if (_authOpId == opId &&
+          tokenStore.sessionEpoch == logoutEpoch &&
+          state.isLoading) {
+        state = state.copyWith(isLoading: false);
       }
     }
   }

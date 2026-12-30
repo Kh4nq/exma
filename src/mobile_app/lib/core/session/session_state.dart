@@ -99,12 +99,17 @@ abstract class TokenStore {
   ///
   /// When [expectedEpoch] is provided (e.g. token refresh or login completion),
   /// the write is skipped and returns `false` if the active session changed.
+  /// Set [advanceEpoch] to `true` when committing a new credential (login / OTP
+  /// verification / account switch) so any request or refresh started while
+  /// login was pending is invalidated immediately. Leave it `false` for
+  /// same-session token refresh rotation.
   /// When [refreshToken] is null or empty, any previously stored refresh token
   /// is cleared so a new session never inherits another account's refresh token.
   Future<bool> writeTokenPair({
     required String accessToken,
     String? refreshToken,
     int? expectedEpoch,
+    bool advanceEpoch = false,
   });
 
   /// Returns a persistent device UUID preserved across logout/session expiry.
@@ -165,15 +170,14 @@ class InMemoryTokenStore implements TokenStore {
     required String accessToken,
     String? refreshToken,
     int? expectedEpoch,
+    bool advanceEpoch = false,
   }) async {
     if (expectedEpoch != null) {
       if (_sessionEpoch != expectedEpoch) return false;
-      _token = accessToken;
-      _refreshToken =
-          (refreshToken != null && refreshToken.isNotEmpty) ? refreshToken : null;
-      return true;
+      if (advanceEpoch) _sessionEpoch++;
+    } else {
+      _sessionEpoch++;
     }
-    _sessionEpoch++;
     _token = accessToken;
     _refreshToken =
         (refreshToken != null && refreshToken.isNotEmpty) ? refreshToken : null;
@@ -248,22 +252,24 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
-    final saved = await _tokenStore.writeTokenPair(
+    final writeFuture = _tokenStore.writeTokenPair(
       accessToken: accessToken,
       refreshToken: refreshToken,
       expectedEpoch: expectedEpoch,
+      advanceEpoch: true,
     );
-    if (!saved) return false;
-    final activeEpoch = _tokenStore.sessionEpoch;
+    final committedEpoch = _tokenStore.sessionEpoch;
+    final saved = await writeFuture;
+    if (!saved || _tokenStore.sessionEpoch != committedEpoch) return false;
     final userSaved = await _tokenStore.writeCachedUser(
       CachedSessionUser(
         userId: userId,
         displayName: displayName,
         email: email,
       ),
-      expectedEpoch: activeEpoch,
+      expectedEpoch: committedEpoch,
     );
-    if (!userSaved || _tokenStore.sessionEpoch != activeEpoch) {
+    if (!userSaved || _tokenStore.sessionEpoch != committedEpoch) {
       return false;
     }
     state = SessionState(
@@ -272,6 +278,40 @@ class SessionNotifier extends StateNotifier<SessionState> {
       displayName: displayName,
       email: email,
       isNetworkOffline: isNetworkOffline ?? false,
+    );
+    return true;
+  }
+
+  /// Restores an authenticated online session WITHOUT rewriting stored tokens
+  /// or advancing [TokenStore.sessionEpoch] (so in-flight same-session refreshes
+  /// remain valid).
+  Future<bool> restoreAuthenticatedSession({
+    required String userId,
+    required String displayName,
+    required String email,
+    required int expectedEpoch,
+  }) async {
+    if (_tokenStore.sessionEpoch != expectedEpoch) {
+      return false;
+    }
+    final userSaved = await _tokenStore.writeCachedUser(
+      CachedSessionUser(
+        userId: userId,
+        displayName: displayName,
+        email: email,
+      ),
+      expectedEpoch: expectedEpoch,
+    );
+    if (!userSaved || _tokenStore.sessionEpoch != expectedEpoch) {
+      return false;
+    }
+    state = SessionState(
+      mode: AppMode.authenticated,
+      userId: userId,
+      displayName: displayName,
+      email: email,
+      isNetworkOffline: false,
+      sessionExpired: false,
     );
     return true;
   }
@@ -308,10 +348,12 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
-    final cleared = await _tokenStore.clearAccessToken(
+    final clearFuture = _tokenStore.clearAccessToken(
       expectedEpoch: expectedEpoch,
     );
-    if (!cleared) return false;
+    final clearEpoch = _tokenStore.sessionEpoch;
+    final cleared = await clearFuture;
+    if (!cleared || _tokenStore.sessionEpoch != clearEpoch) return false;
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,
@@ -326,10 +368,12 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
-    final cleared = await _tokenStore.clearAccessToken(
+    final clearFuture = _tokenStore.clearAccessToken(
       expectedEpoch: expectedEpoch,
     );
-    if (!cleared) return false;
+    final clearEpoch = _tokenStore.sessionEpoch;
+    final cleared = await clearFuture;
+    if (!cleared || _tokenStore.sessionEpoch != clearEpoch) return false;
     state = SessionState(
       mode: AppMode.unauthenticated,
       isNetworkOffline: state.isNetworkOffline,

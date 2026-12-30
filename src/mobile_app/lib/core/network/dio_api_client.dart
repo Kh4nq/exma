@@ -564,6 +564,9 @@ class DioApiClient implements ApiClient {
     required int epochAtStart,
     required String? expiredAccessToken,
   }) {
+    if (_tokenStore.sessionEpoch != epochAtStart) {
+      return Future.value(const _RefreshResult(_RefreshStatus.sessionChanged));
+    }
     final active = _inFlightRefresh;
     if (active != null && _inFlightRefreshEpoch == epochAtStart) {
       return active;
@@ -644,8 +647,9 @@ class DioApiClient implements ApiClient {
         accessToken: newAccess,
         refreshToken: newRefresh,
         expectedEpoch: epochAtStart,
+        advanceEpoch: false,
       );
-      if (!saved) {
+      if (!saved || _tokenStore.sessionEpoch != epochAtStart) {
         return const _RefreshResult(_RefreshStatus.sessionChanged);
       }
       _onConnected?.call();

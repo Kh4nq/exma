@@ -40,14 +40,16 @@ class SecureTokenStore implements TokenStore {
   int invalidateSessionEpoch() => ++_sessionEpoch;
 
   @override
-  Future<String?> readAccessToken() => _storage.read(key: _accessTokenKey);
+  Future<String?> readAccessToken() =>
+      _opQueue.then((_) => _storage.read(key: _accessTokenKey));
 
   @override
   Future<void> writeAccessToken(String token) =>
       _serialized(() => _storage.write(key: _accessTokenKey, value: token));
 
   @override
-  Future<String?> readRefreshToken() => _storage.read(key: _refreshTokenKey);
+  Future<String?> readRefreshToken() =>
+      _opQueue.then((_) => _storage.read(key: _refreshTokenKey));
 
   @override
   Future<void> writeRefreshToken(String token) =>
@@ -58,14 +60,14 @@ class SecureTokenStore implements TokenStore {
     required String accessToken,
     String? refreshToken,
     int? expectedEpoch,
+    bool advanceEpoch = false,
   }) {
     final int targetEpoch;
     if (expectedEpoch != null) {
       if (_sessionEpoch != expectedEpoch) return Future.value(false);
-      targetEpoch = expectedEpoch;
+      targetEpoch = advanceEpoch ? ++_sessionEpoch : expectedEpoch;
     } else {
-      _sessionEpoch++;
-      targetEpoch = _sessionEpoch;
+      targetEpoch = ++_sessionEpoch;
     }
 
     return _serialized(() async {
@@ -130,7 +132,7 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<CachedSessionUser?> readCachedUser() async {
-    final raw = await _storage.read(key: _cachedUserKey);
+    final raw = await _opQueue.then((_) => _storage.read(key: _cachedUserKey));
     if (raw == null || raw.trim().isEmpty) return null;
     try {
       return CachedSessionUser.tryFromJson(jsonDecode(raw));

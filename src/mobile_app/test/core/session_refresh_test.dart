@@ -10,10 +10,29 @@ import 'package:exma_mobile/core/network/api_error.dart';
 import 'package:exma_mobile/core/network/dio_api_client.dart';
 import 'package:exma_mobile/core/network/network_providers.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
+import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/auth/application/auth_controller.dart';
 import 'package:exma_mobile/features/auth/presentation/login_screen.dart';
 import 'package:exma_mobile/features/auth/presentation/verify_otp_screen.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
+import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
+
+class _DelayedAccountReadCacheStore extends AccountReadCacheStore {
+  final Completer<void> started = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+  final List<String> clearedUsers = [];
+
+  _DelayedAccountReadCacheStore() : super(ExmaLocalDb());
+
+  @override
+  Future<void> clearForUser(String userId) async {
+    clearedUsers.add(userId);
+    if (!started.isCompleted) started.complete();
+    await gate.future;
+  }
+}
 
 typedef _RecordedRequest = ({
   RequestOptions options,
@@ -1356,5 +1375,375 @@ void main() {
       expect(await tokenStore.readAccessToken(), 'access_2');
       expect(await tokenStore.readRefreshToken(), 'refresh_2');
     }
+  });
+
+  test(
+      'request A started during pending login B or verifyOtp B never retries with B token',
+      () async {
+    // Subcase (a): A's request starts while B's trusted /auth/login is pending.
+    {
+      final tokenStore = InMemoryTokenStore();
+      final loginBStarted = Completer<void>();
+      final loginBGate = Completer<void>();
+      final reqAStarted = Completer<void>();
+      final reqAGate = Completer<void>();
+      final debtAuthHeaders = <String?>[];
+      var refreshCalls = 0;
+
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          if (!loginBStarted.isCompleted) loginBStarted.complete();
+          await loginBGate.future;
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B1',
+              refreshToken: 'refresh_B1',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        if (options.path == '/debts') {
+          debtAuthHeaders.add(options.headers['Authorization'] as String?);
+          if (!reqAStarted.isCompleted) reqAStarted.complete();
+          await reqAGate.future;
+          return _errEnvelope(401, 'TOKEN_EXPIRED', 'A expired');
+        }
+        if (options.path == '/auth/refresh') {
+          refreshCalls++;
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_unexpected',
+              refreshToken: 'refresh_unexpected',
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      final auth = container.read(authControllerProvider.notifier);
+      final loginBFuture =
+          auth.login(email: 'binh@example.com', password: 'Password123!');
+      await loginBStarted.future;
+
+      // Request A starts during B's pending login (while access_A1 is still stored).
+      final reqAFuture = container.read(apiClientProvider).get('/debts');
+      await reqAStarted.future;
+      expect(debtAuthHeaders, ['Bearer access_A1']);
+
+      // B login commits before A gets 401 TOKEN_EXPIRED.
+      loginBGate.complete();
+      expect(await loginBFuture, isTrue);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+
+      reqAGate.complete();
+      await expectLater(
+        reqAFuture,
+        throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(debtAuthHeaders, ['Bearer access_A1']);
+      expect(refreshCalls, 0);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(container.read(sessionProvider).sessionExpired, isFalse);
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+    }
+
+    // Subcase (b): A's request starts while B's /auth/verify-otp is pending.
+    {
+      final tokenStore = InMemoryTokenStore();
+      final verifyBStarted = Completer<void>();
+      final verifyBGate = Completer<void>();
+      final reqAStarted = Completer<void>();
+      final reqAGate = Completer<void>();
+      final debtAuthHeaders = <String?>[];
+      var refreshCalls = 0;
+
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope({
+            'otp_required': true,
+            'challenge': {
+              'challenge_id': 'ch_B',
+              'purpose': 'LOGIN',
+              'masked_email': 'bi***@example.com',
+              'expires_in_seconds': 300,
+              'resend_after_seconds': 60,
+            },
+          });
+        }
+        if (options.path == '/auth/verify-otp') {
+          if (!verifyBStarted.isCompleted) verifyBStarted.complete();
+          await verifyBGate.future;
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B_otp',
+              refreshToken: 'refresh_B_otp',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+            ),
+          );
+        }
+        if (options.path == '/debts') {
+          debtAuthHeaders.add(options.headers['Authorization'] as String?);
+          if (!reqAStarted.isCompleted) reqAStarted.complete();
+          await reqAGate.future;
+          return _errEnvelope(401, 'TOKEN_EXPIRED', 'A expired');
+        }
+        if (options.path == '/auth/refresh') {
+          refreshCalls++;
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_unexpected',
+              refreshToken: 'refresh_unexpected',
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      final auth = container.read(authControllerProvider.notifier);
+      expect(
+        await auth.login(email: 'binh@example.com', password: 'Password123!'),
+        isTrue,
+      );
+      final verifyBFuture = auth.verifyOtp('123456');
+      await verifyBStarted.future;
+
+      final reqAFuture = container.read(apiClientProvider).get('/debts');
+      await reqAStarted.future;
+      expect(debtAuthHeaders, ['Bearer access_A1']);
+
+      verifyBGate.complete();
+      expect(await verifyBFuture, isTrue);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B_otp');
+
+      reqAGate.complete();
+      await expectLater(
+        reqAFuture,
+        throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(debtAuthHeaders, ['Bearer access_A1']);
+      expect(refreshCalls, 0);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(container.read(sessionProvider).sessionExpired, isFalse);
+      expect(await tokenStore.readAccessToken(), 'access_B_otp');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B_otp');
+    }
+  });
+
+  test(
+      'refresh A started during pending login B never overwrites B tokens or retries A',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    final loginBStarted = Completer<void>();
+    final loginBGate = Completer<void>();
+    final refreshAStarted = Completer<void>();
+    final refreshAGate = Completer<void>();
+    final debtAuthHeaders = <String?>[];
+    String? refreshRequestToken;
+
+    final adapter = _RecordingAdapter((options, bytes) async {
+      if (options.path == '/auth/login') {
+        if (!loginBStarted.isCompleted) loginBStarted.complete();
+        await loginBGate.future;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_B1',
+            refreshToken: 'refresh_B1',
+            id: 'u_binh',
+            email: 'binh@example.com',
+            displayName: 'Bình',
+            includeOtpFalse: true,
+          ),
+        );
+      }
+      if (options.path == '/debts') {
+        debtAuthHeaders.add(options.headers['Authorization'] as String?);
+        return _errEnvelope(401, 'TOKEN_EXPIRED', 'A expired');
+      }
+      if (options.path == '/auth/refresh') {
+        final body = _decodeJsonBody(options, bytes);
+        refreshRequestToken = body['refresh_token'] as String?;
+        if (!refreshAStarted.isCompleted) refreshAStarted.complete();
+        await refreshAGate.future;
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_A2',
+            refreshToken: 'refresh_A2',
+            id: 'u_an',
+            email: 'an@example.com',
+            displayName: 'An',
+          ),
+        );
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_A1',
+          refreshToken: 'refresh_A1',
+        );
+
+    final auth = container.read(authControllerProvider.notifier);
+    final loginBFuture =
+        auth.login(email: 'binh@example.com', password: 'Password123!');
+    await loginBStarted.future;
+
+    // A's request gets 401 and begins refreshing with refresh_A1 during B's pending login.
+    final reqAFuture = container.read(apiClientProvider).get('/debts');
+    await refreshAStarted.future;
+    expect(refreshRequestToken, 'refresh_A1');
+
+    // B's login completes and commits B's token pair.
+    loginBGate.complete();
+    expect(await loginBFuture, isTrue);
+    expect(container.read(sessionProvider).userId, 'u_binh');
+    expect(await tokenStore.readAccessToken(), 'access_B1');
+    expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+
+    // A's stale refresh returns (access_A2, refresh_A2) after B logged in.
+    refreshAGate.complete();
+    await expectLater(
+      reqAFuture,
+      throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+    expect(debtAuthHeaders, ['Bearer access_A1']);
+    expect(container.read(sessionProvider).userId, 'u_binh');
+    expect(container.read(sessionProvider).sessionExpired, isFalse);
+    expect(await tokenStore.readAccessToken(), 'access_B1');
+    expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+  });
+
+  test(
+      'slow logout A awaiting clearForUser never wipes B OTP challenge or blocks verifyOtp B',
+      () async {
+    final tokenStore = InMemoryTokenStore();
+    final delayedCache = _DelayedAccountReadCacheStore();
+
+    final adapter = _RecordingAdapter((options, _) async {
+      if (options.path == '/auth/logout') {
+        return _okEnvelope({'logged_out': true, 'user_id': 'u_an'});
+      }
+      if (options.path == '/auth/login') {
+        return _okEnvelope({
+          'otp_required': true,
+          'challenge': {
+            'challenge_id': 'ch_B_during_logout',
+            'purpose': 'LOGIN',
+            'masked_email': 'bi***@example.com',
+            'expires_in_seconds': 300,
+            'resend_after_seconds': 60,
+          },
+        });
+      }
+      if (options.path == '/auth/verify-otp') {
+        return _okEnvelope(
+          _tokenPayload(
+            accessToken: 'access_B_otp',
+            refreshToken: 'refresh_B_otp',
+            id: 'u_binh',
+            email: 'binh@example.com',
+            displayName: 'Bình',
+          ),
+        );
+      }
+      throw StateError('Unexpected path: ${options.path}');
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        tokenStoreProvider.overrideWithValue(tokenStore),
+        dioProvider.overrideWithValue(buildDio(adapter)),
+        accountReadCacheProvider.overrideWithValue(delayedCache),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'access_A1',
+          refreshToken: 'refresh_A1',
+        );
+    container.read(notificationControllerProvider.notifier).state =
+        NotificationsState(
+      items: [
+        NotificationItemDto.fromJson({
+          'id': 'n_an',
+          'event_type': 'BILL_CONFIRMED',
+          'resource_type': 'BILL',
+          'resource_id': 'b1',
+          'title': 'Thông báo của An',
+          'body': 'Chi tiết',
+          'is_read': false,
+          'created_at': '2026-12-29T12:00:00Z',
+        }),
+      ],
+    );
+
+    final auth = container.read(authControllerProvider.notifier);
+    final logoutAFuture = auth.logout();
+    await delayedCache.started.future;
+
+    // A's session and UI notifications are already cleared while clearForUser awaits.
+    expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+    expect(container.read(notificationControllerProvider).items, isEmpty);
+
+    // B logs in and receives an OTP challenge while logout A is suspended in clearForUser.
+    expect(
+      await auth.login(email: 'binh@example.com', password: 'Password123!'),
+      isTrue,
+    );
+    expect(
+      container.read(authControllerProvider).pendingChallenge?.challengeId,
+      'ch_B_during_logout',
+    );
+
+    // Logout A finishes its finally block -> must NOT wipe B's OTP challenge.
+    delayedCache.gate.complete();
+    await logoutAFuture;
+
+    expect(delayedCache.clearedUsers, ['u_an']);
+    expect(
+      container.read(authControllerProvider).pendingChallenge?.challengeId,
+      'ch_B_during_logout',
+    );
+    expect(container.read(authControllerProvider).isLoading, isFalse);
+
+    // B can complete OTP verification cleanly.
+    expect(await auth.verifyOtp('123456'), isTrue);
+    expect(container.read(sessionProvider).userId, 'u_binh');
+    expect(await tokenStore.readAccessToken(), 'access_B_otp');
+    expect(await tokenStore.readRefreshToken(), 'refresh_B_otp');
   });
 }
