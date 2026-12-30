@@ -49,6 +49,46 @@ class _FailingWriteCachedUserTokenStore extends InMemoryTokenStore {
   }
 }
 
+class _DelayedWriteCachedUserTokenStore extends InMemoryTokenStore {
+  bool delayNextWriteCachedUser = false;
+  bool failWriteTokenPair = false;
+  Completer<void> writeCachedUserStarted = Completer<void>();
+  Completer<void> writeCachedUserGate = Completer<void>();
+
+  @override
+  Future<bool> writeCachedUser(
+    CachedSessionUser user, {
+    int? expectedEpoch,
+  }) async {
+    if (delayNextWriteCachedUser) {
+      delayNextWriteCachedUser = false;
+      if (!writeCachedUserStarted.isCompleted) {
+        writeCachedUserStarted.complete();
+      }
+      await writeCachedUserGate.future;
+    }
+    return super.writeCachedUser(user, expectedEpoch: expectedEpoch);
+  }
+
+  @override
+  Future<bool> writeTokenPair({
+    required String accessToken,
+    String? refreshToken,
+    int? expectedEpoch,
+    bool advanceEpoch = false,
+  }) async {
+    if (failWriteTokenPair) {
+      throw Exception('Simulated keystore writeTokenPair failure');
+    }
+    return super.writeTokenPair(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expectedEpoch: expectedEpoch,
+      advanceEpoch: advanceEpoch,
+    );
+  }
+}
+
 typedef _RecordedRequest = ({
   RequestOptions options,
   Uint8List bodyBytes,
@@ -430,13 +470,17 @@ void main() {
       accessToken: 'access_old',
       refreshToken: 'refresh_old',
     );
+    final refreshStarted = Completer<void>();
+    final allInitial401sSent = Completer<void>();
     final refreshGate = Completer<void>();
+    var initialExpiredCount = 0;
     var refreshCalls = 0;
 
     final adapter = _RecordingAdapter((options, bytes) async {
       final authHeader = options.headers['Authorization'];
       if (options.path == '/auth/refresh') {
         refreshCalls++;
+        if (!refreshStarted.isCompleted) refreshStarted.complete();
         await refreshGate.future;
         return _okEnvelope(
           _tokenPayload(
@@ -446,6 +490,10 @@ void main() {
         );
       }
       if (authHeader == 'Bearer access_old') {
+        initialExpiredCount++;
+        if (initialExpiredCount == 3 && !allInitial401sSent.isCompleted) {
+          allInitial401sSent.complete();
+        }
         return _errEnvelope(401, 'TOKEN_EXPIRED', 'Token expired');
       }
       expect(authHeader, 'Bearer access_new');
@@ -465,7 +513,8 @@ void main() {
       idempotencyKey: 'idem-p2',
     );
 
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await Future.wait([allInitial401sSent.future, refreshStarted.future]);
+    await Future<void>(() {});
     expect(refreshCalls, 1);
     refreshGate.complete();
 
@@ -1932,6 +1981,131 @@ void main() {
       expect(container.read(sessionProvider).userId, 'u_binh');
       expect(await tokenStore.readAccessToken(), 'access_B_otp');
       expect(await tokenStore.readRefreshToken(), 'refresh_B_otp');
+    }
+  });
+
+  test(
+      'request during writeCachedUser never uses token B while session is A, and writeTokenPair failure rolls back',
+      () async {
+    // 1. Delayed writeCachedUser() during account switch A -> B.
+    {
+      final tokenStore = _DelayedWriteCachedUserTokenStore();
+      final reqStarted = Completer<void>();
+      final reqGate = Completer<void>();
+      final debtAuthHeaders = <String?>[];
+
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B1',
+              refreshToken: 'refresh_B1',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        if (options.path == '/debts') {
+          debtAuthHeaders.add(options.headers['Authorization'] as String?);
+          if (!reqStarted.isCompleted) reqStarted.complete();
+          await reqGate.future;
+          return _errEnvelope(401, 'TOKEN_EXPIRED', 'A expired');
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container =
+          buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      tokenStore.delayNextWriteCachedUser = true;
+      final auth = container.read(authControllerProvider.notifier);
+      final loginBFuture =
+          auth.login(email: 'binh@example.com', password: 'Password123!');
+      await tokenStore.writeCachedUserStarted.future;
+
+      // While awaiting writeCachedUser(), identity is still A AND token is still A.
+      expect(container.read(sessionProvider).userId, 'u_an');
+      expect(await tokenStore.readAccessToken(), 'access_A1');
+
+      final reqDuringCommit = container.read(apiClientProvider).get('/debts');
+      await reqStarted.future;
+      expect(debtAuthHeaders, ['Bearer access_A1']);
+      expect(debtAuthHeaders, isNot(contains('Bearer access_B1')));
+
+      // Release writeCachedUser -> B's tokens and session commit together.
+      tokenStore.writeCachedUserGate.complete();
+      expect(await loginBFuture, isTrue);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+      expect((await tokenStore.readCachedUser())?.userId, 'u_binh');
+
+      // Releasing A's 401 never retries with token B or disturbs B's session.
+      reqGate.complete();
+      await expectLater(
+        reqDuringCommit,
+        throwsA(isA<ApiError>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(debtAuthHeaders, ['Bearer access_A1']);
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(container.read(sessionProvider).sessionExpired, isFalse);
+      expect(await tokenStore.readAccessToken(), 'access_B1');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B1');
+    }
+
+    // 2. writeTokenPair() throws after writeCachedUser() succeeds during A -> B.
+    {
+      final tokenStore = _DelayedWriteCachedUserTokenStore();
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B_fail',
+              refreshToken: 'refresh_B_fail',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final container =
+          buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'access_A1',
+            refreshToken: 'refresh_A1',
+          );
+
+      tokenStore.failWriteTokenPair = true;
+      final auth = container.read(authControllerProvider.notifier);
+      expect(
+        await auth.login(email: 'binh@example.com', password: 'Password123!'),
+        isFalse,
+      );
+
+      final authState = container.read(authControllerProvider);
+      expect(authState.isLoading, isFalse);
+      expect(authState.errorCode, 'UNKNOWN_ERROR');
+      expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+      expect(container.read(sessionProvider).userId, isNull);
+      expect(await tokenStore.readAccessToken(), isNull);
+      expect(await tokenStore.readRefreshToken(), isNull);
+      expect(await tokenStore.readCachedUser(), isNull);
     }
   });
 }

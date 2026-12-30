@@ -281,38 +281,48 @@ class SessionNotifier extends StateNotifier<SessionState> {
     if (expectedEpoch != null && _tokenStore.sessionEpoch != expectedEpoch) {
       return false;
     }
-    final epochBeforeWrite = _tokenStore.sessionEpoch;
-    int? committedEpoch;
+    final targetEpoch = expectedEpoch ?? _tokenStore.invalidateSessionEpoch();
+    int? writeEpoch;
+    var enteringTokenWrite = false;
     try {
-      final writeFuture = _tokenStore.writeTokenPair(
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-        expectedEpoch: expectedEpoch,
-        advanceEpoch: true,
-      );
-      committedEpoch = _tokenStore.sessionEpoch;
-      final saved = await writeFuture;
-      if (!saved || _tokenStore.sessionEpoch != committedEpoch) {
-        if (_tokenStore.sessionEpoch == committedEpoch &&
-            committedEpoch != epochBeforeWrite) {
-          await _cleanupFailedCommit(committedEpoch);
-        }
-        return false;
-      }
+      // Persist cached identity BEFORE writing new tokens so no request can
+      // ever read Token B while sessionProvider still exposes Account A.
       final userSaved = await _tokenStore.writeCachedUser(
         CachedSessionUser(
           userId: userId,
           displayName: displayName,
           email: email,
         ),
-        expectedEpoch: committedEpoch,
+        expectedEpoch: targetEpoch,
       );
-      if (!userSaved || _tokenStore.sessionEpoch != committedEpoch) {
-        if (_tokenStore.sessionEpoch == committedEpoch) {
-          await _cleanupFailedCommit(committedEpoch);
+      if (!userSaved || _tokenStore.sessionEpoch != targetEpoch) {
+        if (_tokenStore.sessionEpoch == targetEpoch) {
+          await _cleanupFailedCommit(targetEpoch);
         }
         return false;
       }
+
+      enteringTokenWrite = true;
+      final writeFuture = _tokenStore.writeTokenPair(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        expectedEpoch: targetEpoch,
+        advanceEpoch: true,
+      );
+      writeEpoch = _tokenStore.sessionEpoch;
+      enteringTokenWrite = false;
+      final saved = await writeFuture;
+      if (!saved || _tokenStore.sessionEpoch != writeEpoch) {
+        if (_tokenStore.sessionEpoch == writeEpoch &&
+            writeEpoch != targetEpoch) {
+          await _cleanupFailedCommit(writeEpoch);
+        }
+        return false;
+      }
+
+      // Synchronously advance epoch right as state switches so any request
+      // that started mid-writeTokenPair (under the old identity) is rejected.
+      _tokenStore.invalidateSessionEpoch();
       state = SessionState(
         mode: AppMode.authenticated,
         userId: userId,
@@ -322,16 +332,13 @@ class SessionNotifier extends StateNotifier<SessionState> {
       );
       return true;
     } catch (_) {
-      if (committedEpoch == null) {
-        if (_tokenStore.sessionEpoch != epochBeforeWrite) {
-          await _cleanupFailedCommit(_tokenStore.sessionEpoch);
-        }
-        rethrow;
-      }
-      if (_tokenStore.sessionEpoch != committedEpoch) {
+      final expectedCleanupEpoch = enteringTokenWrite
+          ? _tokenStore.sessionEpoch
+          : (writeEpoch ?? targetEpoch);
+      if (_tokenStore.sessionEpoch != expectedCleanupEpoch) {
         return false;
       }
-      final cleaned = await _cleanupFailedCommit(committedEpoch);
+      final cleaned = await _cleanupFailedCommit(expectedCleanupEpoch);
       if (!cleaned) return false;
       rethrow;
     }
