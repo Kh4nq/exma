@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../../core/session/session_state.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/auth_controller.dart';
@@ -33,7 +34,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           password: _passwordController.text,
         );
     if (ok && mounted) {
-      context.go('/verify-otp');
+      if (ref.read(authControllerProvider).pendingChallenge != null) {
+        context.go('/verify-otp');
+      } else if (ref.read(sessionProvider).isAuthenticated) {
+        context.go('/home');
+      }
     }
   }
 

@@ -96,12 +96,16 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<OtpChallengeDto> login({
+  Future<LoginResultDto> login({
     required String email,
     required String password,
+    String? deviceId,
   }) async {
     final user = _resolveOrCreateUser(email);
-    return _issueChallenge(user: user, purpose: OtpPurpose.login);
+    return LoginResultDto(
+      otpRequired: true,
+      challenge: _issueChallenge(user: user, purpose: OtpPurpose.login),
+    );
   }
 
   @override
@@ -109,6 +113,7 @@ class MockAuthRepository implements AuthRepository {
     required String challengeId,
     required String purpose,
     required String code,
+    String? deviceId,
   }) async {
     if (code.trim() == '000000') {
       throw const ApiError(
@@ -122,6 +127,7 @@ class MockAuthRepository implements AuthRepository {
     _currentUser = user;
     return AuthSessionDto(
       accessToken: 'demo_jwt_${user.id}',
+      refreshToken: 'demo_refresh_${user.id}',
       tokenType: 'Bearer',
       expiresAt: DateTime.now().toUtc().add(const Duration(days: 7)),
       user: user,
@@ -154,5 +160,5 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {}
+  Future<void> logout({String? refreshToken}) async {}
 }

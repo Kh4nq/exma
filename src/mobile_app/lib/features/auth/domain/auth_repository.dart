@@ -8,15 +8,17 @@ abstract class AuthRepository {
     required String password,
   });
 
-  Future<OtpChallengeDto> login({
+  Future<LoginResultDto> login({
     required String email,
     required String password,
+    String? deviceId,
   });
 
   Future<AuthSessionDto> verifyOtp({
     required String challengeId,
     required String purpose,
     required String code,
+    String? deviceId,
   });
 
   Future<OtpChallengeDto> resendOtp({required String challengeId});
@@ -25,6 +27,7 @@ abstract class AuthRepository {
 
   Future<AuthUserDto> lookupUserByEmail(String email);
 
-  /// Best-effort server logout to clear FCM token when online; never blocks local logout.
-  Future<void> logout();
+  /// Best-effort server logout to clear FCM token and revoke refresh token when online;
+  /// never blocks local logout.
+  Future<void> logout({String? refreshToken});
 }

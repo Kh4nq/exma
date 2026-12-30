@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
+import '../../groups/application/group_providers.dart';
 import '../application/bill_providers.dart';
 import '../domain/bill_repository.dart';
 import 'bill_widgets.dart';
@@ -183,6 +184,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(groupBillsProvider);
     ref.invalidate(billDetailProvider(billId));
   }
 
@@ -194,6 +196,7 @@ class _BillTrashScreenState extends ConsumerState<BillTrashScreen> {
     ref.invalidate(billTrashListProvider);
     ref.invalidate(billListProvider);
     ref.invalidate(unfilteredBillListProvider);
+    ref.invalidate(groupBillsProvider);
     ref.invalidate(billDetailProvider(restored.id));
     if (context.canPop()) {
       context.pushReplacement('/bills/${restored.id}');

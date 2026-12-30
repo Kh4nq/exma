@@ -70,8 +70,13 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
 
   Future<void> _resend() async {
     final ok = await ref.read(authControllerProvider.notifier).resendOtp();
-    if (ok && mounted) {
+    if (!mounted) return;
+    if (ok) {
       _otpController.clear();
+    } else if (ref.read(authControllerProvider).errorCode ==
+        'EMAIL_DELIVERY_FAILED') {
+      // Allow immediate retry when the email gateway failed before locking cooldown.
+      setState(() => _resendRemaining = 0);
     }
   }
 
@@ -214,7 +219,9 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     }
 
     final isExpired = _expiresRemaining <= 0;
-    final canResend = _resendRemaining <= 0 && !authState.isLoading;
+    final canResend = (_resendRemaining <= 0 ||
+            authState.errorCode == 'EMAIL_DELIVERY_FAILED') &&
+        !authState.isLoading;
 
     return Scaffold(
       backgroundColor: ExmaColors.cream,

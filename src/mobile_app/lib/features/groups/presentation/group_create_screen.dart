@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
 import '../../../core/network/api_error.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
 
@@ -19,9 +20,37 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
+  int _sessionGeneration = 0;
   bool _busy = false;
   String? _error;
   String? _pendingKey;
+
+  bool _didSessionChange(SessionState? prev, SessionState next) {
+    if (prev == null) return false;
+    return prev.mode != next.mode ||
+        prev.userId != next.userId ||
+        prev.scopeNamespace != next.scopeNamespace ||
+        prev.sessionExpired != next.sessionExpired;
+  }
+
+  bool _isSameSession(
+    SessionState current, {
+    required AppMode expectedMode,
+    required String expectedUserId,
+    required String expectedNamespace,
+  }) =>
+      current.isAuthenticated &&
+      !current.sessionExpired &&
+      current.mode == expectedMode &&
+      current.userId == expectedUserId &&
+      current.scopeNamespace == expectedNamespace;
+
+  void _resetSessionScopedState() {
+    _sessionGeneration++;
+    _busy = false;
+    _error = null;
+    _pendingKey = null;
+  }
 
   @override
   void dispose() {
@@ -33,7 +62,18 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
   Future<void> _submit() async {
     if (_busy) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final session = ref.read(billSessionProvider);
+    if (!session.isAuthenticated ||
+        session.sessionExpired ||
+        session.userId == null ||
+        session.userId!.isEmpty) {
+      return;
+    }
 
+    final expectedGen = _sessionGeneration;
+    final expectedMode = session.mode;
+    final expectedUserId = session.userId!;
+    final expectedNamespace = session.scopeNamespace;
     final key = _pendingKey ?? const Uuid().v4();
     setState(() {
       _busy = true;
@@ -47,8 +87,17 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
             description: _descCtrl.text,
             idempotencyKey: key,
           );
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameSession(
+            ref.read(billSessionProvider),
+            expectedMode: expectedMode,
+            expectedUserId: expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
+        return;
+      }
       _pendingKey = null;
-      if (!mounted) return;
       ref.invalidate(groupsListProvider);
       if (context.canPop()) {
         context.pushReplacement('/groups/${created.id}');
@@ -56,19 +105,37 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
         context.go('/groups/${created.id}');
       }
     } on NetworkUncertainException {
-      if (!mounted) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameSession(
+            ref.read(billSessionProvider),
+            expectedMode: expectedMode,
+            expectedUserId: expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
+        return;
+      }
       setState(() {
         _busy = false;
         _error =
             'Kết nối gián đoạn khi tạo nhóm. Bấm lại để kiểm tra với cùng khóa giao dịch.';
       });
     } on ApiError catch (e) {
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameSession(
+            ref.read(billSessionProvider),
+            expectedMode: expectedMode,
+            expectedUserId: expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
+        return;
+      }
       if (e.code != 'IDEMPOTENCY_IN_PROGRESS' &&
           e.code != 'NETWORK_ERROR' &&
           e.code != 'OFFLINE') {
         _pendingKey = null;
       }
-      if (!mounted) return;
       setState(() {
         _busy = false;
         _error = formatGroupApiError(
@@ -77,8 +144,17 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
         );
       });
     } catch (_) {
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameSession(
+            ref.read(billSessionProvider),
+            expectedMode: expectedMode,
+            expectedUserId: expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
+        return;
+      }
       _pendingKey = null;
-      if (!mounted) return;
       setState(() {
         _busy = false;
         _error = 'Không thể tạo nhóm. Vui lòng thử lại.';
@@ -88,6 +164,11 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<SessionState>(billSessionProvider, (prev, next) {
+      if (_didSessionChange(prev, next)) {
+        setState(_resetSessionScopedState);
+      }
+    });
     final canPop = Navigator.of(context).canPop();
     return PopScope(
       canPop: !_busy,
@@ -106,7 +187,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
           key: const Key('submit-create-group'),
           onPressed: _busy ? null : _submit,
           child: Text(
-            _busy ? 'Đang tạo…' : 'Tạo nhóm và mời người',
+            _busy ? 'Đang tạo…' : 'Tạo nhóm',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -161,7 +242,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                   title: 'Thành viên',
                   accentBar: true,
                   child: Text(
-                    'Bạn trở thành Chủ nhóm và có thể mời người quen qua email ngay sau khi tạo.',
+                    'Bạn trở thành Chủ nhóm và có thể tạo mã mời hoặc mời người quen qua email ngay sau khi tạo.',
                     style: TextStyle(color: ExmaColors.pastelInk),
                   ),
                 ),

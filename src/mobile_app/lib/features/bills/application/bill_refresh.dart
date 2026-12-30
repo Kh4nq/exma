@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../groups/application/group_providers.dart';
 import '../../home/application/home_providers.dart';
 import '../../guest/application/guest_ledger_providers.dart';
 import '../../search_stats/application/search_stats_providers.dart';
@@ -12,6 +13,7 @@ void invalidateBillViews(
 }) {
   ref.invalidate(billListProvider);
   ref.invalidate(unfilteredBillListProvider);
+  ref.invalidate(groupBillsProvider);
   ref.invalidate(searchStatsVaultBillsProvider);
   ref.invalidate(monthlyStatsProvider);
   ref.invalidate(itemSearchResultsProvider);

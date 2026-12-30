@@ -81,4 +81,14 @@ abstract class GroupRepository {
     String memberUserId, {
     required String idempotencyKey,
   });
+
+  Future<GroupInviteCodeDto> getOrCreateInviteCode(
+    String groupId, {
+    required String idempotencyKey,
+  });
+
+  Future<JoinGroupByCodeResultDto> joinGroupByCode({
+    required String code,
+    required String idempotencyKey,
+  });
 }

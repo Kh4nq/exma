@@ -28,19 +28,23 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<OtpChallengeDto> login({
+  Future<LoginResultDto> login({
     required String email,
     required String password,
+    String? deviceId,
   }) async {
+    final trimmedDeviceId = deviceId?.trim();
     final res = await _client.post(
       '/auth/login',
       body: {
         'email': email.trim(),
         'password': password,
+        if (trimmedDeviceId != null && trimmedDeviceId.isNotEmpty)
+          'device_id': trimmedDeviceId,
       },
       includeAuth: false,
     );
-    return OtpChallengeDto.fromJson(res.data, issuedAt: res.serverTime);
+    return LoginResultDto.fromJson(res.data, issuedAt: res.serverTime);
   }
 
   @override
@@ -48,13 +52,17 @@ class RemoteAuthRepository implements AuthRepository {
     required String challengeId,
     required String purpose,
     required String code,
+    String? deviceId,
   }) async {
+    final trimmedDeviceId = deviceId?.trim();
     final res = await _client.post(
       '/auth/verify-otp',
       body: {
         'challenge_id': challengeId,
         'purpose': purpose,
         'code': code.trim(),
+        if (trimmedDeviceId != null && trimmedDeviceId.isNotEmpty)
+          'device_id': trimmedDeviceId,
       },
       includeAuth: false,
     );
@@ -87,9 +95,15 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {
+  Future<void> logout({String? refreshToken}) async {
+    final trimmedRefresh = refreshToken?.trim();
     try {
-      await _client.post('/auth/logout');
+      await _client.post(
+        '/auth/logout',
+        body: (trimmedRefresh != null && trimmedRefresh.isNotEmpty)
+            ? {'refresh_token': trimmedRefresh}
+            : null,
+      );
     } on ApiError {
       // Best-effort: local logout always succeeds even when token expired or offline.
     } on NetworkUncertainException {

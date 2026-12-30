@@ -109,12 +109,15 @@ class _LookupOnlyAuthRepo implements AuthRepository {
   Future<AuthUserDto> getCurrentUser() => throw UnimplementedError();
 
   @override
-  Future<OtpChallengeDto> login(
-          {required String email, required String password}) =>
+  Future<LoginResultDto> login({
+    required String email,
+    required String password,
+    String? deviceId,
+  }) =>
       throw UnimplementedError();
 
   @override
-  Future<void> logout() async {}
+  Future<void> logout({String? refreshToken}) async {}
 
   @override
   Future<OtpChallengeDto> register(
@@ -128,10 +131,12 @@ class _LookupOnlyAuthRepo implements AuthRepository {
       throw UnimplementedError();
 
   @override
-  Future<AuthSessionDto> verifyOtp(
-          {required String challengeId,
-          required String purpose,
-          required String code}) =>
+  Future<AuthSessionDto> verifyOtp({
+    required String challengeId,
+    required String purpose,
+    required String code,
+    String? deviceId,
+  }) =>
       throw UnimplementedError();
 }
 

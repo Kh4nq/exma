@@ -35,14 +35,15 @@ class _SpyStartupAuthRepo implements AuthRepository {
   }
 
   @override
-  Future<OtpChallengeDto> login({
+  Future<LoginResultDto> login({
     required String email,
     required String password,
+    String? deviceId,
   }) =>
       throw UnimplementedError();
 
   @override
-  Future<void> logout() async {}
+  Future<void> logout({String? refreshToken}) async {}
 
   @override
   Future<AuthUserDto> lookupUserByEmail(String email) =>
@@ -65,6 +66,7 @@ class _SpyStartupAuthRepo implements AuthRepository {
     required String challengeId,
     required String purpose,
     required String code,
+    String? deviceId,
   }) =>
       throw UnimplementedError();
 }

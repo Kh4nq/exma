@@ -15,7 +15,11 @@ class MockGroupRepository implements GroupRepository {
   final Map<String, GroupDetailDto> _groups = {};
   final Map<String, GroupInvitationDto> _invitations = {};
   final Map<String, ClaimRequestDto> _claimsByBillId = {};
+  final Map<String, ({String code, DateTime expiresAt, String groupId})>
+      _inviteCodesByGroupId = {};
   int _seq = 10;
+
+  static const _inviteAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
   String currentUserId;
   String currentDisplayName;
@@ -1003,6 +1007,196 @@ class MockGroupRepository implements GroupRepository {
       resourceId: groupId,
       title: 'Bạn đã được gỡ khỏi nhóm',
       body: g.name,
+    );
+  }
+
+  /// Test helper to seed an active or expired invite code for [groupId].
+  void seedInviteCode(
+    String groupId, {
+    required String code,
+    DateTime? expiresAt,
+  }) {
+    _inviteCodesByGroupId[groupId] = (
+      code: normalizeGroupInviteCode(code),
+      expiresAt:
+          (expiresAt ?? DateTime.now().toUtc().add(const Duration(days: 7)))
+              .toUtc(),
+      groupId: groupId,
+    );
+  }
+
+  String _mintInviteCode() {
+    var seed = (++_seq * 2654435761) ^ DateTime.now().microsecondsSinceEpoch;
+    final buf = StringBuffer();
+    for (var i = 0; i < 8; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      buf.write(_inviteAlphabet[seed % _inviteAlphabet.length]);
+    }
+    return buf.toString();
+  }
+
+  @override
+  Future<GroupInviteCodeDto> getOrCreateInviteCode(
+    String groupId, {
+    required String idempotencyKey,
+  }) async {
+    final g = _groups[groupId];
+    if (g == null) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Không tìm thấy nhóm.',
+      );
+    }
+    if (g.ownerId != currentUserId) {
+      throw const ApiError(
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Chỉ chủ nhóm mới có quyền tạo mã mời nhóm.',
+      );
+    }
+    if (g.isArchived) {
+      throw const ApiError(
+        statusCode: 409,
+        code: 'GROUP_ARCHIVED',
+        message: 'Nhóm đã được lưu trữ, không thể tạo mã mời.',
+      );
+    }
+    final now = DateTime.now().toUtc();
+    final existing = _inviteCodesByGroupId[groupId];
+    if (existing != null && existing.expiresAt.isAfter(now)) {
+      return GroupInviteCodeDto(
+        code: existing.code,
+        expiresAt: existing.expiresAt.toIso8601String(),
+        groupId: groupId,
+      );
+    }
+    final used = _inviteCodesByGroupId.values.map((e) => e.code).toSet();
+    var code = _mintInviteCode();
+    while (used.contains(code)) {
+      code = _mintInviteCode();
+    }
+    final expiresAt = now.add(const Duration(days: 7));
+    _inviteCodesByGroupId[groupId] = (
+      code: code,
+      expiresAt: expiresAt,
+      groupId: groupId,
+    );
+    return GroupInviteCodeDto(
+      code: code,
+      expiresAt: expiresAt.toIso8601String(),
+      groupId: groupId,
+    );
+  }
+
+  @override
+  Future<JoinGroupByCodeResultDto> joinGroupByCode({
+    required String code,
+    required String idempotencyKey,
+  }) async {
+    final normalized = normalizeGroupInviteCode(code);
+    if (normalized.isEmpty) {
+      throw const ApiError(
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Mã mời nhóm không được để trống.',
+      );
+    }
+    if (normalized.length > 32) {
+      throw const ApiError(
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Mã mời nhóm không hợp lệ.',
+      );
+    }
+    final now = DateTime.now().toUtc();
+    final match = _inviteCodesByGroupId.values
+        .where((e) => e.code == normalized && e.expiresAt.isAfter(now))
+        .firstOrNull;
+    if (match == null) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Mã mời nhóm không hợp lệ hoặc đã hết hạn.',
+      );
+    }
+    final g = _groups[match.groupId];
+    if (g == null || g.isArchived) {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Mã mời nhóm không hợp lệ hoặc đã hết hạn.',
+      );
+    }
+
+    final existingMember =
+        g.members.where((m) => m.userId == currentUserId).firstOrNull;
+    final nowIso = now.toIso8601String();
+    for (final entry in _invitations.entries.toList()) {
+      final inv = entry.value;
+      if (inv.groupId == g.id &&
+          inv.inviteeUserId == currentUserId &&
+          inv.status == 'PENDING') {
+        _invitations[entry.key] = GroupInvitationDto(
+          id: inv.id,
+          groupId: inv.groupId,
+          groupName: inv.groupName,
+          inviterId: inv.inviterId,
+          inviterName: inv.inviterName,
+          inviteeUserId: inv.inviteeUserId,
+          inviteeEmail: inv.inviteeEmail,
+          inviteeDisplayName: inv.inviteeDisplayName,
+          status: 'ACCEPTED',
+          createdAt: inv.createdAt,
+          respondedAt: nowIso,
+        );
+      }
+    }
+
+    if (existingMember != null) {
+      return JoinGroupByCodeResultDto(
+        groupId: g.id,
+        groupName: g.name,
+        role: existingMember.role,
+        alreadyMember: true,
+        group: g,
+      );
+    }
+
+    final emailEntry = _knownUsersByEmail.entries
+        .where((e) => e.value.$1 == currentUserId)
+        .firstOrNull;
+    final resolvedName = currentDisplayName.trim().isNotEmpty
+        ? currentDisplayName.trim()
+        : (emailEntry?.value.$2 ?? 'Thành viên');
+    final updatedGroup = GroupDetailDto(
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      ownerId: g.ownerId,
+      isArchived: g.isArchived,
+      version: g.version + 1,
+      createdAt: g.createdAt,
+      members: [
+        ...g.members,
+        GroupMemberDto(
+          userId: currentUserId,
+          displayName: resolvedName,
+          email: emailEntry?.key ?? '',
+          role: 'MEMBER',
+          joinedAt: nowIso,
+        ),
+      ],
+      pendingInvitations: g.pendingInvitations,
+    );
+    _groups[g.id] = updatedGroup;
+    onGroupChanged?.call(updatedGroup);
+    return JoinGroupByCodeResultDto(
+      groupId: updatedGroup.id,
+      groupName: updatedGroup.name,
+      role: 'MEMBER',
+      alreadyMember: false,
+      group: updatedGroup,
     );
   }
 }
