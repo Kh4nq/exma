@@ -55,15 +55,18 @@ class AuthUserDto {
       );
 }
 
-/// Session payload returned by `/auth/verify-otp` (HD04 §1.2).
+/// Session payload returned by `/auth/verify-otp`, `/auth/refresh`, and trusted
+/// `/auth/login` (`otp_required: false`) responses (HD04 §1.2, BE13).
 class AuthSessionDto {
   final String accessToken;
+  final String? refreshToken;
   final String tokenType;
   final DateTime expiresAt;
   final AuthUserDto user;
 
   const AuthSessionDto({
     required this.accessToken,
+    this.refreshToken,
     required this.tokenType,
     required this.expiresAt,
     required this.user,
@@ -71,8 +74,46 @@ class AuthSessionDto {
 
   factory AuthSessionDto.fromJson(Map<String, dynamic> json) => AuthSessionDto(
         accessToken: json['access_token'] as String,
+        refreshToken: json['refresh_token'] as String?,
         tokenType: (json['token_type'] as String?) ?? 'Bearer',
         expiresAt: DateTime.parse(json['expires_at'] as String),
         user: AuthUserDto.fromJson(json['user'] as Map<String, dynamic>),
       );
+}
+
+/// Discriminated response returned by `POST /auth/login` (BE13):
+/// - `otpRequired == true`: challenge is populated and OTP verification is required.
+/// - `otpRequired == false`: session is populated for a trusted device.
+class LoginResultDto {
+  final bool otpRequired;
+  final OtpChallengeDto? challenge;
+  final AuthSessionDto? session;
+
+  const LoginResultDto({
+    required this.otpRequired,
+    this.challenge,
+    this.session,
+  });
+
+  factory LoginResultDto.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? issuedAt,
+  }) {
+    final otpRequired = json['otp_required'] is bool
+        ? json['otp_required'] as bool
+        : json['access_token'] == null;
+    if (!otpRequired) {
+      return LoginResultDto(
+        otpRequired: false,
+        session: AuthSessionDto.fromJson(json),
+      );
+    }
+    final challengeJson = json['challenge'] is Map<String, dynamic>
+        ? json['challenge'] as Map<String, dynamic>
+        : json;
+    return LoginResultDto(
+      otpRequired: true,
+      challenge: OtpChallengeDto.fromJson(challengeJson, issuedAt: issuedAt),
+    );
+  }
 }
