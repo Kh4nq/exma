@@ -12,20 +12,30 @@ class RemoteGroupRepository implements GroupRepository {
   final AccountReadCacheStore? _cacheStore;
   final String? _userId;
   final String? Function()? _activeUserId;
+  final bool Function()? _isSessionActiveOverride;
 
   const RemoteGroupRepository(
     this._client, {
     AccountReadCacheStore? cacheStore,
     String? userId,
     String? Function()? activeUserId,
+    bool Function()? isSessionActive,
   })  : _cacheStore = cacheStore,
         _userId = userId,
-        _activeUserId = activeUserId;
+        _activeUserId = activeUserId,
+        _isSessionActiveOverride = isSessionActive;
+
+  bool get _hasSessionGuard =>
+      _activeUserId != null || _isSessionActiveOverride != null;
 
   bool get _isSessionActive {
+    final activeGuard = _isSessionActiveOverride;
+    if (activeGuard != null && !activeGuard()) return false;
     final resolver = _activeUserId;
-    if (resolver == null) return true;
-    return _userId != null && _userId.isNotEmpty && resolver() == _userId;
+    if (resolver != null) {
+      return _userId != null && _userId.isNotEmpty && resolver() == _userId;
+    }
+    return true;
   }
 
   void _ensureSessionActive() {
@@ -53,28 +63,19 @@ class RemoteGroupRepository implements GroupRepository {
     return false;
   }
 
-  Future<int> _readStartEpochGuarded({required bool requireSession}) async {
-    if (requireSession || _activeUserId != null) {
-      _ensureSessionActive();
-    }
-    final startEpoch = _canUseCache
-        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
-        : 0;
-    if (requireSession || _activeUserId != null) {
-      _ensureSessionActive();
-    }
-    return startEpoch;
-  }
-
   bool _isSessionChangedError(Object error) =>
       error is ApiError && error.code == 'SESSION_CHANGED';
 
   @override
   Future<DataEnvelope<List<GroupDetailDto>>> listGroups() async {
-    final startEpoch = await _readStartEpochGuarded(requireSession: false);
+    if (_hasSessionGuard) _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
+    if (_hasSessionGuard) _ensureSessionActive();
     try {
       final res = await _client.get('/groups');
-      if (_activeUserId != null) _ensureSessionActive();
+      if (_hasSessionGuard) _ensureSessionActive();
       final raw = (res.data['items'] as List?) ?? const [];
       final groups = raw
           .map((e) => GroupDetailDto.fromJson(e as Map<String, dynamic>))
@@ -90,11 +91,11 @@ class RemoteGroupRepository implements GroupRepository {
           );
         } catch (_) {}
       }
-      if (_activeUserId != null) _ensureSessionActive();
+      if (_hasSessionGuard) _ensureSessionActive();
       return DataEnvelope(data: groups, fetchedAt: res.serverTime);
     } catch (error) {
       if (_isSessionChangedError(error)) rethrow;
-      if (_activeUserId != null && !_isSessionActive) _ensureSessionActive();
+      if (_hasSessionGuard && !_isSessionActive) _ensureSessionActive();
       if (_canUseCache && _isOfflineError(error)) {
         Map<String, dynamic>? cached;
         try {
@@ -104,7 +105,7 @@ class RemoteGroupRepository implements GroupRepository {
             entityId: 'my_groups',
           );
         } catch (_) {}
-        if (_activeUserId != null) _ensureSessionActive();
+        if (_hasSessionGuard) _ensureSessionActive();
         if (cached != null) {
           try {
             final payload = cached['payload'] as Map<String, dynamic>;
@@ -125,10 +126,14 @@ class RemoteGroupRepository implements GroupRepository {
 
   @override
   Future<DataEnvelope<GroupDetailDto>> getGroup(String groupId) async {
-    final startEpoch = await _readStartEpochGuarded(requireSession: false);
+    if (_hasSessionGuard) _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
+    if (_hasSessionGuard) _ensureSessionActive();
     try {
       final res = await _client.get('/groups/$groupId');
-      if (_activeUserId != null) _ensureSessionActive();
+      if (_hasSessionGuard) _ensureSessionActive();
       final group = GroupDetailDto.fromJson(res.data);
       if (group.id != groupId) {
         throw const ApiError(
@@ -146,11 +151,11 @@ class RemoteGroupRepository implements GroupRepository {
           );
         } catch (_) {}
       }
-      if (_activeUserId != null) _ensureSessionActive();
+      if (_hasSessionGuard) _ensureSessionActive();
       return DataEnvelope(data: group, fetchedAt: res.serverTime);
     } on ApiError catch (e) {
       if (_isSessionChangedError(e)) rethrow;
-      if (_activeUserId != null && !_isSessionActive) _ensureSessionActive();
+      if (_hasSessionGuard && !_isSessionActive) _ensureSessionActive();
       if (e.statusCode == 403 || e.statusCode == 404) {
         final applied = await _invalidateGroupCache(
           groupId,
@@ -161,19 +166,19 @@ class RemoteGroupRepository implements GroupRepository {
         if (!applied) {
           await _reconcileGroupMembershipAfterAmbiguousRace(groupId);
         }
-        if (_activeUserId != null && !_isSessionActive) _ensureSessionActive();
+        if (_hasSessionGuard && !_isSessionActive) _ensureSessionActive();
       }
       if (_canUseCache && _isOfflineError(e)) {
         final cached = await _readCachedGroup(groupId);
-        if (_activeUserId != null) _ensureSessionActive();
+        if (_hasSessionGuard) _ensureSessionActive();
         if (cached != null) return cached;
       }
       rethrow;
     } catch (error) {
-      if (_activeUserId != null && !_isSessionActive) _ensureSessionActive();
+      if (_hasSessionGuard && !_isSessionActive) _ensureSessionActive();
       if (_canUseCache && _isOfflineError(error)) {
         final cached = await _readCachedGroup(groupId);
-        if (_activeUserId != null) _ensureSessionActive();
+        if (_hasSessionGuard) _ensureSessionActive();
         if (cached != null) return cached;
       }
       rethrow;
@@ -260,9 +265,9 @@ class RemoteGroupRepository implements GroupRepository {
 
   @override
   Future<DataEnvelope<List<GroupInvitationDto>>> listIncomingInvitations() async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     final res = await _client.get('/invitations/incoming');
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     final raw = (res.data['items'] as List?) ?? const [];
     final items = raw
         .map((e) => GroupInvitationDto.fromJson(e as Map<String, dynamic>))
@@ -292,7 +297,7 @@ class RemoteGroupRepository implements GroupRepository {
     int? expectedVersion,
     required String idempotencyKey,
   }) async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     final res = await _client.post(
       '/bills/$billId/claim-requests',
       idempotencyKey: idempotencyKey,
@@ -300,7 +305,7 @@ class RemoteGroupRepository implements GroupRepository {
         if (expectedVersion != null) 'expected_version': expectedVersion,
       },
     );
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     return ClaimRequestDto.fromJson(res.data);
   }
 
@@ -310,7 +315,7 @@ class RemoteGroupRepository implements GroupRepository {
     int? expectedVersion,
     required String idempotencyKey,
   }) async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     final res = await _client.post(
       '/bills/$billId/claim-requests/close',
       idempotencyKey: idempotencyKey,
@@ -318,19 +323,19 @@ class RemoteGroupRepository implements GroupRepository {
         if (expectedVersion != null) 'expected_version': expectedVersion,
       },
     );
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     return ClaimRequestDto.fromJson(res.data);
   }
 
   @override
   Future<ClaimRequestDto?> getBillClaims(String billId) async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     try {
       final res = await _client.get('/bills/$billId/claims');
-      if (_activeUserId != null) _ensureSessionActive();
+      if (_hasSessionGuard) _ensureSessionActive();
       return ClaimRequestDto.fromJson(res.data);
     } on ApiError catch (e) {
-      if (_activeUserId != null && !_isSessionActive) _ensureSessionActive();
+      if (_hasSessionGuard && !_isSessionActive) _ensureSessionActive();
       if (e.statusCode == 404) {
         return null;
       }
@@ -340,13 +345,13 @@ class RemoteGroupRepository implements GroupRepository {
 
   @override
   Future<ClaimRequestDto?> getClaimRequestById(String requestId) async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     try {
       final res = await _client.get('/claim-requests/$requestId');
-      if (_activeUserId != null) _ensureSessionActive();
+      if (_hasSessionGuard) _ensureSessionActive();
       return ClaimRequestDto.fromJson(res.data);
     } on ApiError catch (e) {
-      if (_activeUserId != null && !_isSessionActive) _ensureSessionActive();
+      if (_hasSessionGuard && !_isSessionActive) _ensureSessionActive();
       if (e.statusCode == 404) {
         return null;
       }
@@ -362,7 +367,7 @@ class RemoteGroupRepository implements GroupRepository {
     bool notUsed = false,
     required String idempotencyKey,
   }) async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     final cleanIds = notUsed ? const <String>[] : selectedItemIds;
     final res = await _client.post(
       '/claim-requests/$claimRequestId/proposals',
@@ -373,7 +378,7 @@ class RemoteGroupRepository implements GroupRepository {
         'not_used': notUsed || cleanIds.isEmpty,
       },
     );
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     return ClaimRequestDto.fromJson(res.data);
   }
 
@@ -386,7 +391,7 @@ class RemoteGroupRepository implements GroupRepository {
     String? rejectReason,
     required String idempotencyKey,
   }) async {
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     final trimmedReason = rejectReason?.trim();
     final res = await _client.post(
       '/claim-proposals/$proposalId/review',
@@ -400,7 +405,7 @@ class RemoteGroupRepository implements GroupRepository {
           'reject_reason': trimmedReason,
       },
     );
-    if (_activeUserId != null) _ensureSessionActive();
+    if (_hasSessionGuard) _ensureSessionActive();
     return ProposalReviewResultDto.fromJson(res.data);
   }
 
@@ -460,7 +465,11 @@ class RemoteGroupRepository implements GroupRepository {
     String groupId, {
     required String idempotencyKey,
   }) async {
-    final startEpoch = await _readStartEpochGuarded(requireSession: true);
+    _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
+    _ensureSessionActive();
     await _client.post(
       '/groups/$groupId/leave',
       idempotencyKey: idempotencyKey,
@@ -485,7 +494,11 @@ class RemoteGroupRepository implements GroupRepository {
     String memberUserId, {
     required String idempotencyKey,
   }) async {
-    final startEpoch = await _readStartEpochGuarded(requireSession: true);
+    _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
+    _ensureSessionActive();
     await _client.delete(
       '/groups/$groupId/members/$memberUserId',
       idempotencyKey: idempotencyKey,
@@ -510,7 +523,11 @@ class RemoteGroupRepository implements GroupRepository {
     String groupId, {
     required String idempotencyKey,
   }) async {
-    final startEpoch = await _readStartEpochGuarded(requireSession: true);
+    _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
+    _ensureSessionActive();
     try {
       final res = await _client.post(
         '/groups/$groupId/invite-code',
@@ -550,7 +567,11 @@ class RemoteGroupRepository implements GroupRepository {
     required String code,
     required String idempotencyKey,
   }) async {
-    final startEpoch = await _readStartEpochGuarded(requireSession: true);
+    _ensureSessionActive();
+    final startEpoch = _canUseCache
+        ? await _cacheStore!.readGroupCacheEpoch(userId: _userId!)
+        : 0;
+    _ensureSessionActive();
     final normalized = normalizeGroupInviteCode(code);
     final res = await _client.post(
       '/groups/join-by-code',

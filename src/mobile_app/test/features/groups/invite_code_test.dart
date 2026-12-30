@@ -8,8 +8,10 @@ import 'package:exma_mobile/app/bills_app.dart';
 import 'package:exma_mobile/app/router.dart';
 import 'package:exma_mobile/core/network/api_client.dart';
 import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/network/network_providers.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
@@ -3016,6 +3018,520 @@ void main() {
       },
     );
   });
+
+  group('FE-K1 F-01/F-02 session lifetime & pre-dispatch guards', () {
+    Map<String, dynamic> groupJson({
+      String id = BillFixtures.groupId,
+      String name = 'Nhóm test',
+      String ownerId = BillFixtures.an,
+    }) =>
+        {
+          'id': id,
+          'name': name,
+          'owner_id': ownerId,
+          'version': 1,
+          'created_at': '2026-12-01T08:00:00Z',
+          'is_archived': false,
+          'members': [
+            {
+              'user_id': ownerId,
+              'display_name': 'An',
+              'email': 'an@example.com',
+              'role': 'OWNER',
+              'joined_at': '2026-12-01T08:00:00Z',
+            },
+          ],
+        };
+
+    test(
+      'F-01: old RemoteGroupRepository is permanently invalidated after A -> logout -> A while new instance works',
+      () async {
+        final sessionNotifier = _MutableSessionNotifier(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final api = _FakeInviteApiClient();
+        api.handler = (call) async {
+          if (call.path == '/groups/join-by-code') {
+            return ApiResponse(
+              data: {
+                'group_id': BillFixtures.groupId,
+                'group_name': 'Nhóm test',
+                'role': 'MEMBER',
+                'already_member': false,
+                'group': groupJson(),
+              },
+              requestId: 'req_join',
+              serverTime: DateTime.utc(2026, 12, 30, 10, 0),
+            );
+          }
+          if (call.path.endsWith('/invite-code')) {
+            return ApiResponse(
+              data: {
+                'code': 'EXMA7K9P',
+                'expires_at': '2027-01-05T10:00:00Z',
+                'group_id': BillFixtures.groupId,
+              },
+              requestId: 'req_ic',
+              serverTime: DateTime.utc(2026, 12, 30, 10, 0),
+            );
+          }
+          return ApiResponse(
+            data: const {},
+            requestId: 'req_ok',
+            serverTime: DateTime.utc(2026, 12, 30, 10, 0),
+          );
+        };
+        final db = ExmaLocalDb(
+          factory: databaseFactoryFfi,
+          customPath: inMemoryDatabasePath,
+        );
+        addTearDown(db.close);
+        final cache = AccountReadCacheStore(db);
+        final container = ProviderContainer(
+          overrides: [
+            sessionProvider.overrideWith((_) => sessionNotifier),
+            apiClientProvider.overrideWithValue(api),
+            accountReadCacheProvider.overrideWithValue(cache),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final oldRepo = container.read(remoteGroupRepositoryProvider);
+        // Logout A -> login A again with same userId
+        sessionNotifier.set(
+          const SessionState(mode: AppMode.unauthenticated),
+        );
+        sessionNotifier.set(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final newRepo = container.read(remoteGroupRepositoryProvider);
+        expect(identical(oldRepo, newRepo), isFalse);
+
+        final callsBefore = api.calls.length;
+        for (final op in [
+          () => oldRepo.joinGroupByCode(
+                code: 'EXMA7K9P',
+                idempotencyKey: 'old-join',
+              ),
+          () => oldRepo.leaveGroup(
+                BillFixtures.groupId,
+                idempotencyKey: 'old-leave',
+              ),
+          () => oldRepo.removeMember(
+                BillFixtures.groupId,
+                BillFixtures.an,
+                idempotencyKey: 'old-remove',
+              ),
+          () => oldRepo.getOrCreateInviteCode(
+                BillFixtures.groupId,
+                idempotencyKey: 'old-ic',
+              ),
+        ]) {
+          await expectLater(
+            op(),
+            throwsA(
+              isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+            ),
+          );
+        }
+        expect(api.calls.length, callsBefore);
+
+        // New repository for the fresh A session remains functional.
+        final code = await newRepo.getOrCreateInviteCode(
+          BillFixtures.groupId,
+          idempotencyKey: 'new-ic',
+        );
+        expect(code.code, 'EXMA7K9P');
+        expect(api.calls.length, callsBefore + 1);
+      },
+    );
+
+    test(
+      'F-01: old RemoteGroupRepository is permanently invalidated after A -> B -> A while new instance works',
+      () async {
+        final sessionNotifier = _MutableSessionNotifier(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final api = _FakeInviteApiClient();
+        api.handler = (call) async => ApiResponse(
+              data: {'items': [groupJson()]},
+              requestId: 'req_list',
+              serverTime: DateTime.utc(2026, 12, 30, 10, 1),
+            );
+        final db = ExmaLocalDb(
+          factory: databaseFactoryFfi,
+          customPath: inMemoryDatabasePath,
+        );
+        addTearDown(db.close);
+        final cache = AccountReadCacheStore(db);
+        final container = ProviderContainer(
+          overrides: [
+            sessionProvider.overrideWith((_) => sessionNotifier),
+            apiClientProvider.overrideWithValue(api),
+            accountReadCacheProvider.overrideWithValue(cache),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final oldRepo = container.read(remoteGroupRepositoryProvider);
+        sessionNotifier.set(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.binh,
+            displayName: 'Bình',
+          ),
+        );
+        sessionNotifier.set(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final newRepo = container.read(remoteGroupRepositoryProvider);
+        expect(identical(oldRepo, newRepo), isFalse);
+
+        final callsBefore = api.calls.length;
+        await expectLater(
+          oldRepo.leaveGroup(
+            BillFixtures.groupId,
+            idempotencyKey: 'aba-leave',
+          ),
+          throwsA(
+            isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+          ),
+        );
+        expect(api.calls.length, callsBefore);
+
+        final list = await newRepo.listGroups();
+        expect(list.data.length, 1);
+        expect(api.calls.length, callsBefore + 1);
+      },
+    );
+
+    test(
+      'F-01: old repository resumed after in-flight await during A -> logout -> A does not reconcile or evict cache',
+      () async {
+        final db = ExmaLocalDb(
+          factory: databaseFactoryFfi,
+          customPath: inMemoryDatabasePath,
+        );
+        addTearDown(db.close);
+        final cache = AccountReadCacheStore(db);
+        await cache.putGroupListSnapshot(
+          userId: BillFixtures.an,
+          groups: [groupJson()],
+          fetchedAt: DateTime.utc(2026, 12, 29, 9, 0),
+          expectedEpoch: 0,
+        );
+        final sessionNotifier = _MutableSessionNotifier(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final httpStarted = Completer<void>();
+        final httpGate = Completer<void>();
+        final api = _FakeInviteApiClient();
+        api.handler = (call) async {
+          if (call.path.endsWith('/leave')) {
+            if (!httpStarted.isCompleted) httpStarted.complete();
+            await httpGate.future;
+          }
+          return ApiResponse(
+            data: call.path == '/groups' ? {'items': [groupJson()]} : const {},
+            requestId: 'req_resume',
+            serverTime: DateTime.utc(2026, 12, 30, 10, 2),
+          );
+        };
+        final container = ProviderContainer(
+          overrides: [
+            sessionProvider.overrideWith((_) => sessionNotifier),
+            apiClientProvider.overrideWithValue(api),
+            accountReadCacheProvider.overrideWithValue(cache),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final oldRepo = container.read(remoteGroupRepositoryProvider);
+        final leaveFuture = oldRepo.leaveGroup(
+          BillFixtures.groupId,
+          idempotencyKey: 'resume-leave',
+        );
+        await httpStarted.future;
+
+        // Replace session A -> logout -> A while oldRepo HTTP request is in flight.
+        sessionNotifier.set(const SessionState(mode: AppMode.unauthenticated));
+        sessionNotifier.set(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        httpGate.complete();
+
+        await expectLater(
+          leaveFuture,
+          throwsA(
+            isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+          ),
+        );
+        final cachedList = await cache.get(
+          userId: BillFixtures.an,
+          entityType: 'GROUP_LIST',
+          entityId: 'my_groups',
+        );
+        expect(cachedList, isNotNull);
+        expect(
+          api.calls.where((c) => c.method == 'GET' && c.path == '/groups'),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'F-01: connectivity-only changes within the same valid session preserve repository instance and keep it functional',
+      () async {
+        final sessionNotifier = _MutableSessionNotifier(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+            isNetworkOffline: false,
+          ),
+        );
+        final api = _FakeInviteApiClient();
+        api.handler = (call) async => ApiResponse(
+              data: {'items': [groupJson()]},
+              requestId: 'req_conn',
+              serverTime: DateTime.utc(2026, 12, 30, 10, 3),
+            );
+        final db = ExmaLocalDb(
+          factory: databaseFactoryFfi,
+          customPath: inMemoryDatabasePath,
+        );
+        addTearDown(db.close);
+        final cache = AccountReadCacheStore(db);
+        final container = ProviderContainer(
+          overrides: [
+            sessionProvider.overrideWith((_) => sessionNotifier),
+            apiClientProvider.overrideWithValue(api),
+            accountReadCacheProvider.overrideWithValue(cache),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final repoBefore = container.read(remoteGroupRepositoryProvider);
+        sessionNotifier.set(
+          sessionNotifier.current.copyWith(isNetworkOffline: true),
+        );
+        final repoOffline = container.read(remoteGroupRepositoryProvider);
+        sessionNotifier.set(
+          sessionNotifier.current.copyWith(isNetworkOffline: false),
+        );
+        final repoOnline = container.read(remoteGroupRepositoryProvider);
+
+        expect(identical(repoBefore, repoOffline), isTrue);
+        expect(identical(repoBefore, repoOnline), isTrue);
+        final groups = await repoBefore.listGroups();
+        expect(groups.data.length, 1);
+        expect(api.calls.length, 1);
+      },
+    );
+
+    test(
+      'F-01: groupDetailProvider and groupBillsProvider do not invalidate after A -> logout -> A stale 403/404',
+      () async {
+        final sessionNotifier = _MutableSessionNotifier(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final detailStarted = Completer<void>();
+        final detailGate = Completer<DataEnvelope<GroupDetailDto>>();
+        final billsStarted = Completer<void>();
+        final billsGate = Completer<DataEnvelope<List<BillSummaryDto>>>();
+        final groupRepo = _GatedReadGroupRepository(
+          onGetGroup: (_) {
+            if (!detailStarted.isCompleted) detailStarted.complete();
+            return detailGate.future;
+          },
+        );
+        final billRepo = _GatedListBillsRepository(
+          onListBills: (_) {
+            if (!billsStarted.isCompleted) billsStarted.complete();
+            return billsGate.future;
+          },
+        );
+        var groupsListBuildCount = 0;
+        final container = ProviderContainer(
+          overrides: [
+            sessionProvider.overrideWith((_) => sessionNotifier),
+            groupRepositoryProvider.overrideWithValue(groupRepo),
+            billRepositoryProvider.overrideWithValue(billRepo),
+            groupsListProvider.overrideWith((ref) async {
+              groupsListBuildCount++;
+              return DataEnvelope(
+                data: const <GroupDetailDto>[],
+                fetchedAt: DateTime.utc(2026, 12, 30, 10, 4),
+              );
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(groupsListProvider.future);
+        final detailSub = container.listen(
+          groupDetailProvider(BillFixtures.groupId),
+          (_, __) {},
+        );
+        final billsSub = container.listen(
+          groupBillsProvider(BillFixtures.groupId),
+          (_, __) {},
+        );
+        addTearDown(detailSub.close);
+        addTearDown(billsSub.close);
+
+        await detailStarted.future;
+        await billsStarted.future;
+
+        sessionNotifier.set(const SessionState(mode: AppMode.unauthenticated));
+        sessionNotifier.set(
+          const SessionState(
+            mode: AppMode.authenticated,
+            userId: BillFixtures.an,
+            displayName: 'An',
+          ),
+        );
+        final countAfterRelogin = groupsListBuildCount;
+
+        detailGate.completeError(
+          const ApiError(statusCode: 403, code: 'FORBIDDEN', message: 'Denied'),
+        );
+        billsGate.completeError(
+          const ApiError(statusCode: 404, code: 'NOT_FOUND', message: 'Missing'),
+        );
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(groupsListBuildCount, countAfterRelogin);
+      },
+    );
+
+    test(
+      'F-02: cacheStore-null has zero pre-dispatch gap and blocks already-invalidated sessions across all guarded ops',
+      () async {
+        final ops = <String, Future<void> Function(RemoteGroupRepository)>{
+          'joinGroupByCode': (r) => r.joinGroupByCode(
+                code: 'EXMA7K9P',
+                idempotencyKey: 'f02-join',
+              ),
+          'leaveGroup': (r) => r.leaveGroup(
+                BillFixtures.groupId,
+                idempotencyKey: 'f02-leave',
+              ),
+          'removeMember': (r) => r.removeMember(
+                BillFixtures.groupId,
+                BillFixtures.an,
+                idempotencyKey: 'f02-remove',
+              ),
+          'getOrCreateInviteCode': (r) => r.getOrCreateInviteCode(
+                BillFixtures.groupId,
+                idempotencyKey: 'f02-ic',
+              ),
+          'listGroups': (r) => r.listGroups(),
+          'getGroup': (r) => r.getGroup(BillFixtures.groupId),
+        };
+        for (final entry in ops.entries) {
+          // Case 1: synchronous pre-dispatch with no hidden async hop when cacheStore == null.
+          var activeUser = BillFixtures.an;
+          var dispatchedUnderWrongSession = false;
+          final api = _FakeInviteApiClient();
+          api.handler = (call) async {
+            if (activeUser != BillFixtures.an) {
+              dispatchedUnderWrongSession = true;
+            }
+            return ApiResponse(
+              data: const {},
+              requestId: 'req_${entry.key}',
+              serverTime: DateTime.utc(2026, 12, 30, 10, 5),
+            );
+          };
+          final repo = RemoteGroupRepository(
+            api,
+            cacheStore: null,
+            userId: BillFixtures.an,
+            activeUserId: () => activeUser,
+          );
+
+          final future = entry.value(repo);
+          final callsBeforeSwitch = api.calls.length;
+          // Switch session immediately after invoking the method.
+          activeUser = BillFixtures.binh;
+
+          await expectLater(
+            future,
+            throwsA(
+              isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+            ),
+            reason: '${entry.key} must throw SESSION_CHANGED after session switch',
+          );
+          expect(
+            callsBeforeSwitch,
+            1,
+            reason: '${entry.key} must dispatch synchronously with no hidden pre-dispatch await when cacheStore is null',
+          );
+          expect(
+            dispatchedUnderWrongSession,
+            isFalse,
+            reason: '${entry.key} dispatched under wrong session',
+          );
+          expect(
+            api.calls.length,
+            callsBeforeSwitch,
+            reason: '${entry.key} dispatched HTTP call(s) after session switch',
+          );
+
+          // Case 2: already-invalidated session under cacheStore == null dispatches 0 HTTP calls.
+          final staleApi = _FakeInviteApiClient();
+          staleApi.handler = (call) async => ApiResponse(
+                data: const {},
+                requestId: 'req_stale_${entry.key}',
+                serverTime: DateTime.utc(2026, 12, 30, 10, 6),
+              );
+          final staleRepo = RemoteGroupRepository(
+            staleApi,
+            cacheStore: null,
+            userId: BillFixtures.an,
+            activeUserId: () => BillFixtures.binh,
+          );
+          await expectLater(
+            entry.value(staleRepo),
+            throwsA(
+              isA<ApiError>().having((e) => e.code, 'code', 'SESSION_CHANGED'),
+            ),
+          );
+          expect(staleApi.calls, isEmpty);
+        }
+      },
+    );
+  });
 }
 
 class _GatedCacheStore extends AccountReadCacheStore {
@@ -3080,6 +3596,8 @@ class _GatedListBillsRepository extends MockBillRepository {
 class _MutableSessionNotifier extends SessionNotifier {
   _MutableSessionNotifier(SessionState initial)
       : super(InMemoryTokenStore(), initialState: initial);
+
+  SessionState get current => state;
 
   void set(SessionState next) => state = next;
 }
