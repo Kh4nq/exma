@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/domain/vi_text_normalizer.dart';
+import '../../ocr/application/ocr_providers.dart';
+import '../../ocr/application/ocr_review_controller.dart';
+import '../../ocr/data/receipt_image_memory_store.dart';
+import '../../ocr/presentation/receipt_image_screen.dart';
+import '../../smart_ai/image/correcting_receipt_image_picker.dart';
 import '../../smart_ai/application/ai_quick_parser_provider.dart';
 import '../../smart_ai/domain/quick_expense.dart';
 import '../application/bill_editor_controller.dart';
@@ -13,21 +20,29 @@ import '../domain/bill_repository.dart';
 import 'bill_item_dialog.dart';
 import 'bill_widgets.dart';
 
+/// Keep receipts in memory and bind the scanner result to its source account.
+typedef QuickOcrInput = ({String namespace, OcrApplyPayload payload});
+
 class QuickSplitScreen extends ConsumerWidget {
-  const QuickSplitScreen({super.key, this.initialScope});
+  const QuickSplitScreen({super.key, this.initialScope, this.ocr});
+  final QuickOcrInput? ocr;
   final String? initialScope;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(billSessionProvider);
     return _QuickEntry(
-        key: ValueKey((session.mode, session.userId)),
-        initialScope: initialScope);
+        key: ValueKey((session.mode, session.userId, session.sessionExpired)),
+        initialScope: initialScope,
+        ocr: ocr?.namespace == session.scopeNamespace && !session.sessionExpired
+            ? ocr?.payload
+            : null);
   }
 }
 
 class _QuickEntry extends ConsumerStatefulWidget {
-  const _QuickEntry({super.key, this.initialScope});
+  const _QuickEntry({super.key, this.initialScope, this.ocr});
+  final OcrApplyPayload? ocr;
   final String? initialScope;
   @override
   ConsumerState<_QuickEntry> createState() => _QuickSplitScreenState();
@@ -48,16 +63,49 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
   final unresolved = <String>{};
   var category = ItemCategory.uncategorized;
 
+  bool fromReceipt = false;
+  VoidCallback? releaseReceipt;
+
   @override
   void initState() {
     super.initState();
     final c = ref.read(quickEditorProvider);
-    c.applyInitialQuery(initialScope: widget.initialScope);
-    selected.add(c.ownerId);
+    final payload = widget.ocr;
+    if (payload == null) {
+      c.applyInitialQuery(initialScope: widget.initialScope);
+      selected.add(c.ownerId);
+      return;
+    }
+    final path = payload.imagePath?.trim();
+    if (path != null && path.isNotEmpty) {
+      final picker = ref.read(receiptImagePickerProvider);
+      releaseReceipt = () {
+        if (c.busy || c.uncertain != null || c.attachedImagePath == path)
+          return;
+        ReceiptImageMemoryStore.releasePickedBytes(path);
+        if (picker is CorrectingReceiptImagePicker)
+          unawaited(picker.discardCopy(path));
+      };
+    }
+    fromReceipt = c.seedQuickTotal(payload);
+    if (!fromReceipt) {
+      selected.add(c.ownerId);
+      c.error = 'Chưa áp dụng OCR. Kiểm tra tổng tiền và quyền truy cập nhóm.';
+      return;
+    }
+    title.text = c.title;
+    amount.text = payload.printedTotalVnd.toString();
+    if (c.scope == 'GROUP') {
+      selected.addAll(c.allowedParticipants.map((p) => p.id));
+    } else {
+      selected.add(c.ownerId);
+    }
+    refresh(c, notify: false);
   }
 
   @override
   void dispose() {
+    releaseReceipt?.call();
     title.dispose();
     amount.dispose();
     super.dispose();
@@ -194,7 +242,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
 
   // Only explicit edits or parser suggestions change the request. The editor
   // owns both the preview calculation and the immutable snapshot used on retry.
-  void refresh(BillEditorController c) {
+  void refresh(BillEditorController c, {bool notify = true}) {
     if (c.locked) return;
     c.title = title.text.trim();
     c.items = [];
@@ -228,7 +276,7 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
             beneficiaryWeights: percent ? weights : const {})
       ];
     }
-    c.changed();
+    if (notify) c.changed();
   }
 
   Map<String, int> nameCounts(List<BillParticipant> people) {
@@ -417,9 +465,27 @@ class _QuickSplitScreenState extends ConsumerState<_QuickEntry> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         gap,
-                        field(
-                            'quick-entry', 'Nhập một câu', (v) => suggest(c, v),
-                            hint: 'Lẩu 480k chia Bình Chi', money: false),
+                        if (fromReceipt)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.receipt_long_outlined),
+                            title: const Text('Tổng tiền từ hóa đơn'),
+                            subtitle: Text(formatDateVi(c.purchaseDate)),
+                            trailing: c.pendingImagePath == null
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Xem ảnh hóa đơn',
+                                    icon: const Icon(Icons.image_outlined),
+                                    onPressed: () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                            builder: (_) => ReceiptImageScreen(
+                                                path: c.pendingImagePath!))),
+                                  ),
+                          )
+                        else
+                          field('quick-entry', 'Nhập một câu',
+                              (v) => suggest(c, v),
+                              hint: 'Lẩu 480k chia Bình Chi', money: false),
                         gap,
                         Row(children: [
                           Expanded(

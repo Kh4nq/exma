@@ -582,6 +582,7 @@ class BillPage extends StatelessWidget {
   final String? fallbackRoute;
   final Key? fallbackBackKey;
   final bool showBackLabel;
+  final VoidCallback? onBack;
   final ExmaWaveVariant waveVariant;
 
   const BillPage({
@@ -595,6 +596,7 @@ class BillPage extends StatelessWidget {
     this.fallbackRoute,
     this.fallbackBackKey,
     this.showBackLabel = true,
+    this.onBack,
     this.waveVariant = ExmaWaveVariant.hills,
   });
 
@@ -653,7 +655,7 @@ class BillPage extends StatelessWidget {
       }
     }
 
-    final showBack = canPopRoute || effectiveFallback != null;
+    final showBack = onBack != null || canPopRoute || effectiveFallback != null;
     final Widget? backButton = !showBack
         ? null
         : Tooltip(
@@ -665,7 +667,7 @@ class BillPage extends StatelessWidget {
                   ? null
                   : (fallbackBackKey ?? const Key('bill-page-fallback-back')),
               borderRadius: BorderRadius.circular(999),
-              onTap: () {
+              onTap: onBack ?? () {
                 if (canPopNavigator) {
                   Navigator.of(context).maybePop();
                   return;

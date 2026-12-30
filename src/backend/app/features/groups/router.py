@@ -12,6 +12,7 @@ from app.database import get_db
 from app.features.auth.deps import get_current_user
 from app.features.groups import service
 from app.features.groups.schemas import (
+    ApproveAllClaimsRequest,
     ApproveClaimRequest,
     ClaimVersionRequest,
     CreateGroupRequest,
@@ -807,6 +808,85 @@ def approve_submission(
         if sub and sub["member_id"] != current_user.id
         else []
     )
+    saved_events = persist_notifications(db, events)
+    db.commit()
+    if saved_events:
+        background_tasks.add_task(dispatch_fcm_background, saved_events)
+    return resp
+
+
+@claims_router.post("/{bill_id}/claims/approve-all")
+def approve_all_claims(
+    bill_id: str,
+    body: ApproveAllClaimsRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payload = body.model_dump(mode="json")
+    cached, req_hash = check_idempotency(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        payload=payload,
+        authorize=lambda: _authorize_bill_owner(db, bill_id, current_user.id),
+    )
+    if cached is not None:
+        return cached
+
+    data, approved_pairs = service.approve_all_claims(
+        db,
+        bill_id=bill_id,
+        current_user_id=current_user.id,
+        expected_version=body.expected_version,
+        expected_content_version=body.expected_content_version,
+        close_collection=body.close_collection,
+        confirm_bill=body.confirm_bill,
+    )
+    resp = ok_response(data, request)
+    save_idempotency_record(
+        db,
+        actor_user_id=current_user.id,
+        request=request,
+        idempotency_key=idempotency_key,
+        request_hash=req_hash,
+        response=resp,
+    )
+    events = [
+        NotificationEvent(
+            user_id=member_id,
+            event_type="CLAIM_APPROVED",
+            resource_type="BILL",
+            resource_id=bill_id,
+            event_dedup_key=f"claim_approved:{sub_id}",
+            title="Đề nghị khai phần được duyệt",
+            body=f"Chủ hóa đơn đã duyệt phần bạn khai trên \"{data['title']}\".",
+        )
+        for sub_id, member_id in approved_pairs
+        if member_id != current_user.id
+    ]
+    if body.confirm_bill and data.get("status") == "CONFIRMED":
+        notify_targets = {
+            *(ob["debtor_id"] for ob in data.get("obligations", [])),
+            data["payer_id"],
+        } - {current_user.id}
+        events.extend(
+            NotificationEvent(
+                user_id=target_uid,
+                event_type="BILL_CONFIRMED",
+                resource_type="BILL",
+                resource_id=bill_id,
+                event_dedup_key=(
+                    f"bill_confirmed:{bill_id}:{target_uid}:v{data['version']}"
+                ),
+                title="Có hóa đơn mới được xác nhận",
+                body=f"Hóa đơn \"{data['title']}\" đã được xác nhận.",
+            )
+            for target_uid in sorted(notify_targets)
+        )
     saved_events = persist_notifications(db, events)
     db.commit()
     if saved_events:

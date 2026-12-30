@@ -1216,6 +1216,62 @@ void main() {
     });
   });
 
+  test('Repeated batches remap reordered rows and respect category edits', () async {
+    final source = _CountingSource([
+      for (final id in ['one','two'])
+        BeneficiaryHistoryItem(
+          billId: id,
+          scopeNamespace: 'user:an',
+          groupId: null,
+          status: BillStatus.confirmed,
+          itemName: 'Phở',
+          categoryCode: 'FOOD_DRINK',
+          beneficiaryIds: ['binh'],
+        )
+    ]);
+    final suggester = HistoryBeneficiarySuggester(source);
+    Future<Map<int, BeneficiarySuggestion>> run(List<String> names, List<String> categories) =>
+        suggester.suggestBatch(
+            itemNames: names,
+            categoryCodes: categories,
+            scopeNamespace: 'user:an',
+            allowedParticipantIds: ['binh']);
+    expect((await run(['Phở', 'Xe'], ['FOOD_DRINK', 'TRANSPORT'])).keys, [0]);
+    expect((await run(['Xe', 'Phở'], ['TRANSPORT', 'FOOD_DRINK'])).keys, [1]);
+    expect((await run(['Xe', 'Phở'], ['FOOD_DRINK', 'FOOD_DRINK'])).keys, [0,1]);
+  });
+
+  test('Repeated batch rechecks history, group and allowed people', () async {
+    BeneficiaryHistoryItem row(String id) => BeneficiaryHistoryItem(
+          billId: 'bill',
+          scopeNamespace: 'user:an',
+          groupId: 'group',
+          status: BillStatus.confirmed,
+          itemName: 'Phở',
+          beneficiaryIds: [id],
+        );
+    final source = _CountingSource([row('binh')]);
+    final suggester = HistoryBeneficiarySuggester(source);
+    Future<List<String>?> read(
+        {String group = 'group', List<String> ids = const ['binh', 'chi']}) async {
+      final result = await suggester.suggestBatch(
+          itemNames: ['Phở'],
+          scopeNamespace: 'user:an',
+          groupId: group,
+          allowedParticipantIds: ids);
+      return result[0]?.beneficiaryIds;
+    }
+
+    expect(await read(), ['binh']);
+    expect(await read(), ['binh']);
+    expect(await read(ids: ['chi']), isNull);
+    expect(await read(), ['binh']);
+    source.items[0] = row('chi');
+    expect(await read(), ['chi']);
+    expect(await read(group: 'other'), isNull);
+    expect(source.loadCalls, 6);
+  });
+
   for (final diverse in [false, true]) {
     final distinct = diverse ? 300 : 10;
     test('benchmark: 20 items, $distinct unique names, zero HTTP', () async {

@@ -160,3 +160,5 @@ def test_sprint4_seed_fixtures_idempotent_and_e2e_partial_settlement_and_restore
     ):
         drill_res = run_restore_drill(db_url)
         assert drill_res["status"] == "RESTORE_DRILL_PASSED"
+        assert drill_res["source_metrics"] == drill_res["restored_metrics"]
+        assert drill_res["duration_ms"]["total_ms"] > 0
