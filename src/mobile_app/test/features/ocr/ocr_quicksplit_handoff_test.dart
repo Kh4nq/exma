@@ -494,9 +494,9 @@ void main() {
   );
 
   testWidgets(
-    'Real createBillRouter stays compatible with untouched router.dart when BillEditorScreen pushes /bills/new/ocr?quickTotal=1',
+    'Production router rejects a bare Quick Total URL and existing draft OCR',
     (t) async {
-      final router = createBillRouter(initialLocation: '/bills/new?ocr=1');
+      final router = createBillRouter(initialLocation: '/bills/new/ocr?quickTotal=1', session: session);
       addTearDown(router.dispose);
       final repo = _CountingBillRepo(ownerId: BillFixtures.an);
 
@@ -517,128 +517,148 @@ void main() {
       );
       await t.pumpAndSettle();
 
-      // Untouched router.dart still builds OcrScanScreen cleanly (allowQuickTotal defaults false).
+      // A URL alone is not an editor handoff.
       expect(find.byType(OcrScanScreen), findsOneWidget);
       final scan = t.widget<OcrScanScreen>(find.byType(OcrScanScreen));
       expect(scan.allowQuickTotal, isFalse);
+      const CorrectionScope? scope = null;
+      router.go('/bills/existing/ocr?quickTotal=1',
+          extra: (memoryScope: scope, allowBatch: true));
+      await t.pumpAndSettle();
+      final existing = t.widget<OcrScanScreen>(find.byType(OcrScanScreen));
+      expect(existing.allowQuickTotal, isFalse);
+      expect(existing.allowBatch, isFalse);
       expect(repo.creates, 0);
       expect(repo.confirms, 0);
     },
   );
 
-  testWidgets(
-    'Proposed router wiring: Quick Total handoff preserves amount, merchant, date, scope, group, image, no auto-save, and transfers ownership once',
-    (t) async {
-      const an = BillFixtures.an;
-      const binh = BillFixtures.binh;
-      const chi = BillFixtures.chi;
-      final group = BillGroup(
-        BillFixtures.groupId,
-        'Nhà chung',
-        const [
-          BillParticipant(an, 'An'),
-          BillParticipant(binh, 'Bình'),
-          BillParticipant(chi, 'Chi'),
-        ],
-      );
-      final pushedLocations = <String>[];
-      final router = _buildProposedHandoffRouter(
-        initialLocation: '/bills/new?ocr=1',
-        pushedLocations: pushedLocations,
-      );
-      addTearDown(router.dispose);
-      final repo = _CountingBillRepo(ownerId: an);
-      final images = _TrackingImageStore();
-      final picker = _TrackingDiscardPicker(nextPickedPath: sampleImagePath);
-      const parseResult = OcrParseResult(
-        schemaVersion: '1.0.0',
-        status: OcrParseStatus.failedNoItems,
-        merchantGuess: 'Cơm tấm Cali',
-        purchaseDateGuess: '2026-12-28',
-        printedTotalVnd: 150000,
-        computedTotalVnd: 0,
-        items: [],
-      );
+  for (final confirm in [false, true]) {
+    testWidgets(
+      'Production navigation: Quick Total handoff then ${confirm ? "confirm" : "cancel"}',
+      (t) async {
+        const an = BillFixtures.an;
+        const binh = BillFixtures.binh;
+        const chi = BillFixtures.chi;
+        final group = BillGroup(
+          BillFixtures.groupId,
+          'Nhà chung',
+          const [
+            BillParticipant(an, 'An'),
+            BillParticipant(binh, 'Bình'),
+            BillParticipant(chi, 'Chi'),
+          ],
+        );
+        final router = createBillRouter(
+          initialLocation: '/bills/new?ocr=1',
+          session: session,
+        );
+        addTearDown(router.dispose);
+        final repo = _CountingBillRepo(ownerId: an);
+        final images = _TrackingImageStore();
+        final picker = _TrackingDiscardPicker(nextPickedPath: sampleImagePath);
+        const parseResult = OcrParseResult(
+          schemaVersion: '1.0.0',
+          status: OcrParseStatus.failedNoItems,
+          merchantGuess: 'Cơm tấm Cali',
+          purchaseDateGuess: '2026-12-28',
+          printedTotalVnd: 150000,
+          computedTotalVnd: 0,
+          items: [],
+        );
 
-      await t.pumpWidget(
-        ProviderScope(
-          overrides: [
-            billRouterProvider.overrideWithValue(router),
-            billRepositoryProvider.overrideWithValue(repo),
-            billSessionProvider.overrideWithValue(session),
-            billGroupsProvider.overrideWithValue([group]),
-            billParticipantsProvider.overrideWithValue(group.members),
-            localBillImageStoreProvider.overrideWithValue(images),
-            receiptImagePickerProvider.overrideWithValue(picker),
-            receiptPhotoOcrSupportedProvider.overrideWithValue(true),
-            isMockOcrProvider.overrideWithValue(false),
-            ocrEngineProvider.overrideWithValue(
-              const _FixedOcrEngine(
-                OcrRawResult(
-                  success: true,
-                  fullText: 'COM TAM CALI\nTong cong 150000',
-                  lines: ['COM TAM CALI', 'Tong cong 150000'],
-                  elapsedMs: 5,
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              billRouterProvider.overrideWithValue(router),
+              billRepositoryProvider.overrideWithValue(repo),
+              billSessionProvider.overrideWithValue(session),
+              billGroupsProvider.overrideWithValue([group]),
+              billParticipantsProvider.overrideWithValue(group.members),
+              localBillImageStoreProvider.overrideWithValue(images),
+              receiptImagePickerProvider.overrideWithValue(picker),
+              receiptPhotoOcrSupportedProvider.overrideWithValue(true),
+              isMockOcrProvider.overrideWithValue(false),
+              ocrEngineProvider.overrideWithValue(
+                const _FixedOcrEngine(
+                  OcrRawResult(
+                    success: true,
+                    fullText: 'COM TAM CALI\nTong cong 150000',
+                    lines: ['COM TAM CALI', 'Tong cong 150000'],
+                    elapsedMs: 5,
+                  ),
                 ),
               ),
-            ),
-            receiptParserProvider.overrideWithValue(
-              const _FixedParser(parseResult),
-            ),
-          ],
-          child: const BillsApp(),
-        ),
-      );
-      await t.pumpAndSettle();
+              receiptParserProvider.overrideWithValue(
+                const _FixedParser(parseResult),
+              ),
+            ],
+            child: const BillsApp(),
+          ),
+        );
+        await t.pumpAndSettle();
 
-      expect(pushedLocations, ['/bills/new/ocr?quickTotal=1']);
-      final scan = t.widget<OcrScanScreen>(find.byType(OcrScanScreen));
-      expect(scan.allowQuickTotal, isTrue);
+        final scan = t.widget<OcrScanScreen>(find.byType(OcrScanScreen));
+        expect(scan.allowQuickTotal, isTrue);
 
-      await t.tap(find.text('Chọn từ thư viện'));
-      await t.pumpAndSettle();
+        await t.tap(find.text('Chọn từ thư viện'));
+        await t.pumpAndSettle();
 
-      // Edit reviewed quick total and select GROUP scope.
-      await t.enterText(find.byKey(const Key('ocr-quick-total-input')), '180000');
-      await t.pumpAndSettle();
-      await t.ensureVisible(find.byKey(const Key('ocr-scope-group')));
-      await t.tap(find.byKey(const Key('ocr-scope-group')));
-      await t.pumpAndSettle();
+        expect(find.byType(OcrReviewScreen), findsOneWidget);
+        // Edit reviewed quick total and select GROUP scope.
+        await t.enterText(find.byKey(const Key('ocr-quick-total-input')), '180000');
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.byKey(const Key('ocr-scope-group')));
+        await t.tap(find.byKey(const Key('ocr-scope-group')));
+        await t.pumpAndSettle();
 
-      // Handoff to QuickSplit — must NOT save/confirm automatically.
-      await t.ensureVisible(find.byKey(const Key('ocr-quick-total')));
-      await t.tap(find.byKey(const Key('ocr-quick-total')));
-      await t.pumpAndSettle();
+        // Handoff to QuickSplit — must NOT save/confirm automatically.
+        await t.ensureVisible(find.byKey(const Key('ocr-quick-total')));
+        await t.tap(find.byKey(const Key('ocr-quick-total')));
+        await t.pumpAndSettle();
 
-      expect(router.routerDelegate.currentConfiguration.uri.path, '/bills/quick');
-      expect(repo.creates, 0);
-      expect(repo.confirms, 0);
-      expect(picker.discardedPaths, isEmpty);
+        expect(router.routerDelegate.currentConfiguration.uri.path, '/bills/quick');
+        expect(repo.creates, 0);
+        expect(repo.confirms, 0);
+        expect(picker.discardedPaths, isEmpty);
 
-      final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
-      final c = container.read(quickEditorProvider);
-      expect(c.items.length, 1);
-      expect(c.items.single.lineTotalVnd, 180000);
-      expect(c.title, 'Cơm tấm Cali');
-      expect(c.merchantName, 'Cơm tấm Cali');
-      expect(c.purchaseDate, '2026-12-28');
-      expect(c.scope, 'GROUP');
-      expect(c.groupId, BillFixtures.groupId);
-      expect(c.pendingImagePath, sampleImagePath);
+        final container = ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+        final c = container.read(quickEditorProvider);
+        expect(c.items.length, 1);
+        expect(c.items.single.lineTotalVnd, 180000);
+        expect(c.title, 'Cơm tấm Cali');
+        expect(c.merchantName, 'Cơm tấm Cali');
+        expect(c.purchaseDate, '2026-12-28');
+        expect(c.scope, 'GROUP');
+        expect(c.groupId, BillFixtures.groupId);
+        expect(c.pendingImagePath, sampleImagePath);
 
-      // Cancel / leave QuickSplit without saving -> releases image copy once.
-      router.go('/bills');
-      await t.pumpAndSettle();
-      expect(repo.creates, 0);
-      expect(repo.confirms, 0);
-      expect(picker.discardedPaths, [sampleImagePath]);
-    },
-  );
+        if (confirm) {
+          await t.tap(find.byKey(const Key('quick-save')));
+          await t.pumpAndSettle();
+          expect(repo.creates, 1);
+          expect(repo.confirms, 1);
+          expect(images.attachCalls, 1);
+          expect(picker.discardedPaths, isEmpty);
+          expect(find.byType(BillDetailScreen), findsOneWidget);
+          expect(find.byType(QuickSplitScreen), findsNothing);
+          return;
+        }
+
+        // Cancel / leave QuickSplit without saving -> releases image copy once.
+        router.go('/bills');
+        await t.pumpAndSettle();
+        expect(repo.creates, 0);
+        expect(repo.confirms, 0);
+        expect(picker.discardedPaths, [sampleImagePath]);
+      },
+    );
+  }
 
   testWidgets(
     'Controller applyOcrPayload appends itemized rows without duplicating printed total or auto-saving, preserving payer & adjustments',
     (t) async {
-      final router = _buildProposedHandoffRouter(initialLocation: '/bills/new');
+      final router = createBillRouter(initialLocation: '/bills/new', session: session);
       addTearDown(router.dispose);
       final repo = _CountingBillRepo(ownerId: BillFixtures.an);
       final picker = _TrackingDiscardPicker(nextPickedPath: sampleImagePath);
@@ -734,12 +754,12 @@ void main() {
       await t.pumpAndSettle();
 
       // Open OCR from non-empty draft -> quickTotal must NOT be enabled.
-      final pushedLocations = <String>[];
-      final nonEmptyRouter = _buildProposedHandoffRouter(
-        initialLocation: '/bills/new',
-        pushedLocations: pushedLocations,
-      );
-      addTearDown(nonEmptyRouter.dispose);
+      await t.tap(find.byKey(const Key('step0-scan-receipt')));
+      await t.pumpAndSettle();
+      expect(t.widget<OcrScanScreen>(find.byType(OcrScanScreen)).allowQuickTotal,
+          isFalse);
+      router.pop();
+      await t.pumpAndSettle();
       expect(
         c.canSeedQuickTotal(
           const OcrApplyPayload(
