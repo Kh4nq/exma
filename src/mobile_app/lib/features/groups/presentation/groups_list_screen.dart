@@ -63,6 +63,13 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
     } catch (_) {}
   }
 
+  bool _isSameActiveUser(String expectedUserId) {
+    final current = ref.read(billSessionProvider);
+    return current.isAuthenticated &&
+        !current.sessionExpired &&
+        current.userId == expectedUserId;
+  }
+
   Future<void> _respond(GroupInvitationDto inv, String action) async {
     if (_busyInvitationId != null || _uncertain != null) return;
     final session = ref.read(billSessionProvider);
@@ -90,7 +97,11 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
             action: action,
             idempotencyKey: key,
           );
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _clearPending();
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
@@ -113,13 +124,21 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
         context.push('/groups/${inv.groupId}');
       }
     } on NetworkUncertainException catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       setState(() {
         _busyInvitationId = null;
         _uncertain = e;
       });
     } on ApiError catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _clearPending();
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
@@ -140,7 +159,11 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
         _isErrorFeedback = true;
       });
     } catch (_) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _clearPending();
       setState(() {
         _busyInvitationId = null;
@@ -175,7 +198,11 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
     try {
       final incoming =
           await ref.read(groupRepositoryProvider).listIncomingInvitations();
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       final stillPending = incoming.data.any((i) => i.id == invId);
       if (stillPending) {
         await ref.read(groupRepositoryProvider).respondInvitation(
@@ -184,7 +211,11 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
               idempotencyKey: key,
             );
       }
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _clearPending();
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);
@@ -204,13 +235,21 @@ class _GroupsListScreenState extends ConsumerState<GroupsListScreen> {
         _isErrorFeedback = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       setState(() {
         _busyInvitationId = null;
         _uncertain = e;
       });
     } on ApiError catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _clearPending();
       ref.invalidate(incomingInvitationsProvider);
       ref.invalidate(groupsListProvider);

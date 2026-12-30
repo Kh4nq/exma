@@ -215,12 +215,21 @@ void _invalidateAfterMembershipRevocation(
   ref.invalidate(myPersonalDebtsProvider);
 }
 
+bool _isSameActiveSession(SessionState initial, SessionState current) =>
+    current.isAuthenticated &&
+    !current.sessionExpired &&
+    current.mode == initial.mode &&
+    current.userId == initial.userId &&
+    current.scopeNamespace == initial.scopeNamespace;
+
 final groupDetailProvider = FutureProvider.autoDispose
     .family<DataEnvelope<GroupDetailDto>, String>((ref, groupId) async {
+  final initialSession = ref.read(billSessionProvider);
   try {
     return await ref.watch(groupRepositoryProvider).getGroup(groupId);
   } on ApiError catch (e) {
-    if (e.statusCode == 403 || e.statusCode == 404) {
+    if ((e.statusCode == 403 || e.statusCode == 404) &&
+        _isSameActiveSession(initialSession, ref.read(billSessionProvider))) {
       _invalidateAfterMembershipRevocation(ref, groupId);
     }
     rethrow;
@@ -238,7 +247,7 @@ final groupBillsProvider = FutureProvider.autoDispose
     );
   }
   try {
-    return await ref.watch(billRepositoryProvider).listBills(
+    final result = await ref.watch(billRepositoryProvider).listBills(
           BillFilterQuery(
             view: 'VAULT',
             scope: 'GROUP',
@@ -246,8 +255,17 @@ final groupBillsProvider = FutureProvider.autoDispose
             limit: 100,
           ),
         );
+    if (!demo && !_isSameActiveSession(session, ref.read(billSessionProvider))) {
+      throw const ApiError(
+        statusCode: 401,
+        code: 'SESSION_CHANGED',
+        message: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.',
+      );
+    }
+    return result;
   } on ApiError catch (e) {
-    if (e.statusCode == 403 || e.statusCode == 404) {
+    if ((e.statusCode == 403 || e.statusCode == 404) &&
+        _isSameActiveSession(session, ref.read(billSessionProvider))) {
       _invalidateAfterMembershipRevocation(
         ref,
         groupId,

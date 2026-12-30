@@ -143,6 +143,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     } catch (_) {}
   }
 
+  bool _isSameActiveUser(String expectedUserId, {String? expectedNamespace}) {
+    final current = ref.read(billSessionProvider);
+    return current.isAuthenticated &&
+        !current.sessionExpired &&
+        current.userId == expectedUserId &&
+        (expectedNamespace == null ||
+            current.scopeNamespace == expectedNamespace);
+  }
+
   String _formatInviteCodeError(ApiError e) {
     if (e.statusCode == 403 || e.code == 'FORBIDDEN') {
       return 'Chỉ chủ nhóm mới có quyền tạo mã mời nhóm.';
@@ -259,7 +268,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (!mounted ||
           expectedGen != _sessionGeneration ||
           expectedSeq != _inviteCodeRequestSeq ||
-          widget.groupId != expectedGroupId) {
+          widget.groupId != expectedGroupId ||
+          !_isSameActiveUser(
+            expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
         return;
       }
       setState(() {
@@ -273,7 +286,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (!mounted ||
           expectedGen != _sessionGeneration ||
           expectedSeq != _inviteCodeRequestSeq ||
-          widget.groupId != expectedGroupId) {
+          widget.groupId != expectedGroupId ||
+          !_isSameActiveUser(
+            expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
         return;
       }
       if (!_shouldRetainIdempotencyKey(e)) {
@@ -302,7 +319,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (!mounted ||
           expectedGen != _sessionGeneration ||
           expectedSeq != _inviteCodeRequestSeq ||
-          widget.groupId != expectedGroupId) {
+          widget.groupId != expectedGroupId ||
+          !_isSameActiveUser(
+            expectedUserId,
+            expectedNamespace: expectedNamespace,
+          )) {
         return;
       }
       _pendingInviteCodeKey = null;
@@ -400,7 +421,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             email: email,
             idempotencyKey: key,
           );
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _pendingInviteKey = null;
       final normalized = email.toLowerCase();
       _invitedEmailsByInvId[createdInv.id] = normalized;
@@ -415,7 +440,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       setState(() {
         _sendingInvite = false;
         _statusMessage = e.message;
@@ -423,7 +452,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       if (!_shouldRetainIdempotencyKey(e)) {
         _pendingInviteKey = null;
       }
@@ -438,7 +471,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } catch (_) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _pendingInviteKey = null;
       setState(() {
         _sendingInvite = false;
@@ -485,7 +522,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             description: _editDescCtrl.text,
             idempotencyKey: key,
           );
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _pendingSaveInfoKey = null;
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(groupBillsProvider(widget.groupId));
@@ -502,7 +543,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       setState(() {
         _savingInfo = false;
         _statusMessage = e.message;
@@ -510,7 +555,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       if (!_shouldRetainIdempotencyKey(e)) {
         _pendingSaveInfoKey = null;
       }
@@ -528,7 +577,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } catch (_) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(expectedUserId)) {
+        return;
+      }
       _pendingSaveInfoKey = null;
       setState(() {
         _savingInfo = false;
@@ -612,7 +665,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             member.userId,
             idempotencyKey: const Uuid().v4(),
           );
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(groupBillsProvider(widget.groupId));
       ref.invalidate(groupsListProvider);
@@ -627,7 +684,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       setState(() {
         _removingMemberId = null;
         _statusMessage = e.message;
@@ -635,7 +696,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       setState(() {
         _removingMemberId = null;
         _statusMessage = e.message.trim().isNotEmpty
@@ -648,7 +713,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } catch (_) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       setState(() {
         _removingMemberId = null;
         _statusMessage = 'Không thể gỡ thành viên lúc này.';
@@ -707,7 +776,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             group.id,
             idempotencyKey: const Uuid().v4(),
           );
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       ref.invalidate(groupsListProvider);
       ref.invalidate(groupDetailProvider(widget.groupId));
       ref.invalidate(groupBillsProvider(widget.groupId));
@@ -721,7 +794,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         context.go('/groups');
       }
     } on NetworkUncertainException catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       setState(() {
         _leavingGroup = false;
         _statusMessage = e.message;
@@ -729,7 +806,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       setState(() {
         _leavingGroup = false;
         _statusMessage = e.message.trim().isNotEmpty
@@ -742,7 +823,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         _isError = true;
       });
     } catch (_) {
-      if (!mounted || expectedGen != _sessionGeneration) return;
+      if (!mounted ||
+          expectedGen != _sessionGeneration ||
+          !_isSameActiveUser(session.userId!)) {
+        return;
+      }
       setState(() {
         _leavingGroup = false;
         _statusMessage = 'Không thể rời nhóm lúc này.';
