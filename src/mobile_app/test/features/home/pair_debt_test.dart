@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:go_router/go_router.dart';
 import 'package:exma_mobile/core/network/network_providers.dart';
+import 'package:exma_mobile/core/session/session_state.dart'
+    show tokenStoreProvider;
 import 'package:exma_mobile/shared/data_envelope.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -161,6 +163,7 @@ void main() {
     expect(find.byKey(const Key('transfer-a')), findsOneWidget);
     expect(find.byKey(const Key('transfer-b')), findsOneWidget);
     expect(find.text('An mua hộ'), findsOneWidget);
+    expect(find.textContaining('19/12/2026'), findsOneWidget);
     await t.ensureVisible(find.text('Xem thêm'));
     await t.tap(find.text('Xem thêm'));
     await t.pumpAndSettle();
@@ -249,6 +252,27 @@ void main() {
     await t.pump();
     client.wait = null;
     container.read(account.notifier).state = 'other';
+    await t.pump();
+    pending.complete();
+    await t.pumpAndSettle();
+    expect(client.posts, isEmpty);
+    expect(find.text('Tạo yêu cầu'), findsNothing);
+  });
+
+  testWidgets(
+      'invalidated session with unchanged user ID cancels quick payment',
+      (t) async {
+    final client = _Client();
+    final container = await show(t, client);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trả nhanh'));
+    await t.pumpAndSettle();
+    final pending = Completer<void>();
+    client.wait = pending;
+    await t.tap(find.text('Tạo yêu cầu'));
+    await t.pump();
+    client.wait = null;
+    container.read(tokenStoreProvider).invalidateSessionEpoch();
     await t.pump();
     pending.complete();
     await t.pumpAndSettle();

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/network/network_providers.dart';
+import '../../../core/session/session_state.dart' show tokenStoreProvider;
 import '../../../shared/vnd_format.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../home/application/home_providers.dart';
@@ -12,15 +13,20 @@ import '../domain/settlement_models.dart';
 /// Returns a transfer ID, an empty string for a required refresh, or null on cancel.
 Future<String?> showQuickPairSheet(BuildContext context,
     {required String owner, required PairDebt pair}) {
+  final epoch = ProviderScope.containerOf(context, listen: false)
+      .read(tokenStoreProvider)
+      .sessionEpoch;
   return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _QuickPairSheet(owner: owner, pair: pair));
+      builder: (_) => _QuickPairSheet(owner: owner, pair: pair, epoch: epoch));
 }
 
 class _QuickPairSheet extends ConsumerStatefulWidget {
-  const _QuickPairSheet({required this.owner, required this.pair});
+  const _QuickPairSheet(
+      {required this.owner, required this.pair, required this.epoch});
+  final int epoch;
   final String owner;
   final PairDebt pair;
   @override
@@ -32,7 +38,8 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
   final key = const Uuid().v4();
   bool get allowed {
     final s = ref.read(billSessionProvider);
-    return s.isAuthenticated &&
+    return ref.read(tokenStoreProvider).sessionEpoch == widget.epoch &&
+        s.isAuthenticated &&
         !s.isOffline &&
         !s.sessionExpired &&
         s.userId == widget.owner &&
