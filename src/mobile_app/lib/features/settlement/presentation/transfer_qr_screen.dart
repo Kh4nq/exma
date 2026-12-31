@@ -1,274 +1,200 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../app/theme.dart';
-import '../../bills/domain/bill_repository.dart';
+import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/settlement_providers.dart';
+import 'qr_export.dart';
 
-/// `/transfers/:id/qr` screen (`UI-31`–`UI-32` / `UC-16`): fetches private QR
-/// bytes via JWT (`ApiClient.getBytes`), surfaces recipient bank details + copy
-/// shortcuts, and opens external banking app without mutating transfer state.
 class TransferQrScreen extends ConsumerStatefulWidget {
   final String transferId;
   const TransferQrScreen({super.key, required this.transferId});
-
   @override
   ConsumerState<TransferQrScreen> createState() => _TransferQrScreenState();
 }
 
 class _TransferQrScreenState extends ConsumerState<TransferQrScreen> {
-  String? _hint;
+  bool busy = false;
+  List<int>? _source;
+  late Uint8List _image;
 
-  Future<void> _copyToClipboard(String value, String snackMessage) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(snackMessage)),
-    );
+  // Keep the same decoded image while the save/share buttons change state.
+  Uint8List imageBytes(List<int> bytes) {
+    if (!identical(bytes, _source)) {
+      _source = bytes;
+      _image = Uint8List.fromList(bytes);
+    }
+    return _image;
+  }
+
+  void notify(String message) {
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> export(List<int> bytes, {required bool share}) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final exporter = ref.read(qrExportProvider);
+      final data = Uint8List.fromList(bytes);
+      if (share) {
+        await exporter.share(data);
+      } else {
+        final saved = await exporter.save(data);
+        notify(saved ? 'Đã lưu mã QR.' : 'Đã hủy lưu mã QR.');
+      }
+    } catch (_) {
+      notify(share
+          ? 'Không thể chia sẻ mã QR trên thiết bị này.'
+          : 'Không thể lưu mã QR. Hãy kiểm tra quyền lưu tệp.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget line(String label, String? value, String key, {String? copy}) {
+    final text = value?.trim() ?? '';
+    return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(label),
+        subtitle: Text(text.isEmpty ? 'Chưa cập nhật' : text),
+        trailing: IconButton(
+            key: Key(key),
+            tooltip: 'Sao chép $label',
+            icon: const Icon(Icons.copy_rounded),
+            onPressed: text.isEmpty
+                ? null
+                : () async {
+                    try {
+                      await Clipboard.setData(
+                          ClipboardData(text: copy ?? text));
+                      notify('Đã sao chép $label');
+                    } catch (_) {
+                      notify('Không thể sao chép.');
+                    }
+                  }));
   }
 
   @override
   Widget build(BuildContext context) {
+    final session = ref.watch(billSessionProvider);
     final detailAsync = ref.watch(transferDetailProvider(widget.transferId));
-    final qrAsync = ref.watch(transferRecipientQrProvider(widget.transferId));
-
-    final detail = detailAsync.valueOrNull?.data;
-    final recipientName = detail?.recipientName ?? 'Người nhận';
-    final cleanAccount =
-        detail?.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
-    final memo = detail == null
-        ? null
-        : 'ExMa ${detail.fromDisplayName} chuyen $recipientName';
-
+    if (detailAsync.isLoading)
+      return const BillPage(
+          title: 'Mã QR',
+          children: [Center(child: CircularProgressIndicator())]);
+    final env = detailAsync.asData?.value;
+    final t = env?.data;
+    if (t == null ||
+        t.id != widget.transferId ||
+        t.toUserId != t.recipientId ||
+        !session.isAuthenticated ||
+        session.sessionExpired ||
+        session.isOffline ||
+        env!.isFromStaleCache ||
+        (session.userId != t.fromUserId && session.userId != t.toUserId)) {
+      return const BillPage(title: 'Mã QR', children: [
+        Text(
+            'Không thể xác minh quyền xem mã QR. Hãy kiểm tra kết nối và quyền truy cập.')
+      ]);
+    }
+    final qr = ref.watch(transferRecipientQrProvider(widget.transferId));
+    final memo = 'ExMa ${t.fromDisplayName} chuyen ${t.recipientName}';
+    final account = t.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
+    final canLaunch = session.userId == t.fromUserId && canOpenVietQr(t);
     return BillPage(
-      title: 'Mã QR của $recipientName',
-      bottom: FilledButton(
-        key: const Key('qr-open-bank-app'),
-        onPressed: () async {
-          if (cleanAccount.isEmpty) {
-            setState(() {
-              _hint =
-                  '$recipientName chưa cập nhật số tài khoản nhận tiền. Hãy quét mã QR trong ứng dụng ngân hàng hoặc hỏi trực tiếp.';
-            });
-            return;
-          }
-          final uri = buildVietQrQuickLinkUri(
-            bankName: detail?.bankName,
-            accountNumber: cleanAccount,
-            amountVnd: detail?.amountVnd ?? 0,
-            accountHolder: detail?.accountHolder,
-            memo: memo,
-          );
-          await ref.read(externalBankLauncherProvider).openBankApp(uri);
-          if (!mounted) return;
-          setState(() {
-            _hint =
-                'Sau khi thanh toán trong ứng dụng ngân hàng, hãy quay lại màn khoản chuyển để bấm báo đã chuyển.';
-          });
-        },
-        child: const Text('Mở ứng dụng ngân hàng'),
-      ),
-      children: [
-        if (detail != null) ...[
-          Text(
-            '${detail.fromDisplayName} cần chuyển ${formatVnd(detail.amountVnd)} cho $recipientName',
-          ),
-          const SizedBox(height: 10),
+        title: 'Mã QR của ${t.recipientName}',
+        bottom: canLaunch
+            ? FilledButton(
+                key: const Key('qr-open-bank-app'),
+                onPressed: () async {
+                  final uri = buildVietQrQuickLinkUri(
+                      bankName: t.bankName,
+                      accountNumber: account,
+                      amountVnd: t.amountVnd,
+                      accountHolder: t.accountHolder,
+                      memo: memo);
+                  final opened = await ref
+                      .read(externalBankLauncherProvider)
+                      .openBankApp(uri);
+                  notify(opened
+                      ? 'Sau khi chuyển, hãy quay lại khoản chuyển để báo đã chuyển.'
+                      : 'Không mở được VietQR. Hãy kiểm tra ứng dụng ngân hàng.');
+                },
+                child: const Text('Mở VietQR'))
+            : null,
+        children: [
+          qr.when(
+              skipLoadingOnRefresh: false,
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, __) => const ExmaCalloutCard(
+                  child: Text(
+                      'Không tải được ảnh QR. Hãy kiểm tra thông tin nhận tiền bên dưới.')),
+              data: (bytes) {
+                if (bytes.length < 8 ||
+                    !(bytes.first == 0x89 && bytes[1] == 0x50 ||
+                        bytes.first == 0xff && bytes[1] == 0xd8)) {
+                  return const Text('Ảnh QR không hợp lệ.');
+                }
+                return Card(
+                    key: const Key('recipient-qr-image-card'),
+                    child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(children: [
+                          Image.memory(imageBytes(bytes),
+                              key: const Key('recipient-qr-image'),
+                              width: 220,
+                              height: 220,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) =>
+                                  const Text('Không đọc được ảnh QR.'),
+                              frameBuilder: (_, child, frame, __) => frame ==
+                                      null
+                                  ? child
+                                  : Column(children: [
+                                      child,
+                                      Wrap(
+                                          alignment: WrapAlignment.center,
+                                          children: [
+                                            TextButton.icon(
+                                                onPressed: busy
+                                                    ? null
+                                                    : () => export(bytes,
+                                                        share: false),
+                                                icon: const Icon(
+                                                    Icons.download_outlined),
+                                                label: const Text('Lưu QR')),
+                                            TextButton.icon(
+                                                onPressed: busy
+                                                    ? null
+                                                    : () => export(bytes,
+                                                        share: true),
+                                                icon: const Icon(
+                                                    Icons.share_outlined),
+                                                label: const Text('Chia sẻ QR'))
+                                          ])
+                                    ])),
+                        ])));
+              }),
+          const Text(
+              'Kiểm tra người nhận và số tiền trong ứng dụng ngân hàng trước khi chuyển.'),
           Card(
-            key: const Key('qr-bank-summary-card'),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${detail.bankName ?? 'Chưa cập nhật ngân hàng'} · ${detail.accountHolder ?? recipientName}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Số tài khoản: ${detail.accountNumber ?? 'Chưa cập nhật'}',
-                  ),
-                  const SizedBox(height: 4),
-                  Text('Số tiền: ${formatVnd(detail.amountVnd)}'),
-                  if (memo != null) ...[
-                    const SizedBox(height: 4),
-                    Text('Nội dung gợi ý: $memo'),
-                  ],
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.tonalIcon(
-                        key: const Key('qr-copy-account-number'),
-                        onPressed: cleanAccount.isEmpty
-                            ? null
-                            : () => _copyToClipboard(
-                                  cleanAccount,
-                                  'Đã sao chép số tài khoản',
-                                ),
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        label: const Text('Sao chép STK'),
-                      ),
-                      FilledButton.tonalIcon(
-                        key: const Key('qr-copy-amount'),
-                        onPressed: () => _copyToClipboard(
-                          '${detail.amountVnd}',
-                          'Đã sao chép số tiền ${detail.amountVnd} đ',
-                        ),
-                        icon: const Icon(Icons.payments_outlined, size: 18),
-                        label: const Text('Sao chép số tiền'),
-                      ),
-                      if (memo != null)
-                        FilledButton.tonalIcon(
-                          key: const Key('qr-copy-memo'),
-                          onPressed: () => _copyToClipboard(
-                            memo,
-                            'Đã sao chép nội dung chuyển khoản',
-                          ),
-                          icon: const Icon(Icons.notes_rounded, size: 18),
-                          label: const Text('Sao chép nội dung'),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 6),
-        const ExmaCalloutCard(
-          title: 'Lưu ý khi quét mã QR',
-          accentBar: true,
-          child: Text(
-            'Kiểm tra đúng tên người nhận và số tiền trong ứng dụng ngân hàng. Mở ứng dụng ngân hàng không tự đổi trạng thái khoản chuyển.',
-            style: TextStyle(color: ExmaColors.pastelInk),
-          ),
-        ),
-        if (_hint != null) ...[
-          const SizedBox(height: 10),
-          Text(
-            _hint!,
-            style: const TextStyle(
-              color: ExmaColors.olive,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        qrAsync.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) {
-            final fallbackUri = cleanAccount.isEmpty
-                ? null
-                : buildVietQrQuickLinkUri(
-                    bankName: detail?.bankName,
-                    accountNumber: cleanAccount,
-                    amountVnd: detail?.amountVnd ?? 0,
-                    accountHolder: detail?.accountHolder,
-                    memo: memo,
-                  );
-            if (fallbackUri != null) {
-              return Card(
-                key: const Key('recipient-vietqr-fallback-card'),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    children: [
-                      Image.network(
-                        fallbackUri.toString(),
-                        key: const Key('recipient-vietqr-image'),
-                        width: 220,
-                        height: 220,
-                        cacheWidth: 660,
-                        fit: BoxFit.contain,
-                        loadingBuilder: (_, child, progress) {
-                          if (progress == null) return child;
-                          return const SizedBox(
-                            width: 220,
-                            height: 220,
-                            child: Center(child: CircularProgressIndicator()),
-                          );
-                        },
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.qr_code_2_rounded,
-                          size: 160,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'VIETQR TỰ ĐỘNG · ${recipientName.toUpperCase()}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: ExmaColors.olive,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-            return Card(
+              key: const Key('qr-bank-summary-card'),
               child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    const Icon(
-                      Icons.qr_code_scanner_rounded,
-                      size: 48,
-                      color: ExmaColors.olive,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      e is ApiError
-                          ? e.message
-                          : 'Người nhận chưa đăng tải mã QR hoặc bạn không có quyền xem.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-          data: (bytes) => Card(
-            key: const Key('recipient-qr-image-card'),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  Image.memory(
-                    Uint8List.fromList(bytes),
-                    key: const Key('recipient-qr-image'),
-                    width: 220,
-                    height: 220,
-                    cacheWidth: 660,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.qr_code_2_rounded,
-                      size: 160,
-                      color: ExmaColors.olive,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'QR NHẬN TIỀN · ${recipientName.toUpperCase()}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: ExmaColors.olive,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(children: [
+                    line('Ngân hàng', t.bankName, 'qr-copy-bank'),
+                    line('Chủ tài khoản', t.accountHolder ?? t.recipientName,
+                        'qr-copy-holder'),
+                    line('Số tài khoản', t.accountNumber,
+                        'qr-copy-account-number',
+                        copy: account),
+                    line('Số tiền', formatVnd(t.amountVnd), 'qr-copy-amount',
+                        copy: t.amountVnd.toString()),
+                    line('Nội dung', memo, 'qr-copy-memo'),
+                  ]))),
+        ]);
   }
 }

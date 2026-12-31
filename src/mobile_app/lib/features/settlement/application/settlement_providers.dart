@@ -115,6 +115,20 @@ String? _resolveVietQrBankCode(String? bankName) {
   return null;
 }
 
+bool canOpenVietQr(TransferDetailDto t) {
+  final account = t.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
+  final code = _resolveVietQrBankCode(t.bankName);
+  return code != null &&
+      _vietQrBankCodeMap.containsValue(code) &&
+      RegExp(r'^[0-9]{4,19}$').hasMatch(account) &&
+      t.amountVnd > 0 &&
+      t.amountVnd <= 1000000000000 &&
+      t.recipientId == t.toUserId &&
+      t.toUserId.isNotEmpty &&
+      t.batchStatus == 'ISSUED' &&
+      (t.status == 'UNREPORTED' || t.status == 'DISPUTED');
+}
+
 /// Builds a valid Napas247 VietQR QuickLink URI (or `dl.vietqr.io` fallback when
 /// the recipient bank code is unknown) without mutating transfer state (UC-16).
 Uri buildVietQrQuickLinkUri({

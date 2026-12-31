@@ -7,7 +7,10 @@ import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../../groups/application/group_providers.dart';
+import '../../home/application/home_providers.dart';
+import '../application/quick_pair_providers.dart';
 import '../application/settlement_providers.dart';
+import 'quick_pair_sheet.dart';
 
 /// `/debts` screen (`UI-22` / `UC-13`): displays `Cần nhận` / `Cần trả`,
 /// open obligation sources, active batches, group/pair settlement shortcuts,
@@ -28,6 +31,33 @@ class DebtsScreen extends ConsumerStatefulWidget {
 class _DebtsScreenState extends ConsumerState<DebtsScreen> {
   String _scope = 'PERSONAL';
   String? _selectedGroupId;
+  String? _opening;
+
+  Future<void> _quick(String peer, String owner) async {
+    if (_opening != null || !canSendFor(ref, owner)) return;
+    setState(() => _opening = peer);
+    try {
+      final env =
+          await ref.read(remoteCounterpartyDebtRepositoryProvider).pair(peer);
+      if (!mounted || !canSendFor(ref, owner)) return;
+      if (env.isFromStaleCache || env.data.available == 0) {
+        await context.push('/debts/pair/${Uri.encodeComponent(peer)}');
+        return;
+      }
+      final id =
+          await showQuickPairSheet(context, owner: owner, pair: env.data);
+      if (!mounted || !canSendFor(ref, owner) || id == null || id.isEmpty)
+        return;
+      await context.push('/transfers/${Uri.encodeComponent(id)}');
+    } catch (_) {
+      if (mounted && canSendFor(ref, owner)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Chưa tải được số khả dụng. Hãy tải lại sổ nợ.')));
+      }
+    } finally {
+      if (mounted) setState(() => _opening = null);
+    }
+  }
 
   @override
   void initState() {
@@ -53,10 +83,11 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
 
     final groupValid = _scope == 'GROUP' &&
         _selectedGroupId != null &&
-        (groupsAsync.isLoading ||
-            groups.any((g) => g.id == _selectedGroupId));
-    final effectiveScope = _scope == 'GROUP' && !groupValid ? 'PERSONAL' : _scope;
-    final effectiveGroupId = effectiveScope == 'GROUP' ? _selectedGroupId : null;
+        (groupsAsync.isLoading || groups.any((g) => g.id == _selectedGroupId));
+    final effectiveScope =
+        _scope == 'GROUP' && !groupValid ? 'PERSONAL' : _scope;
+    final effectiveGroupId =
+        effectiveScope == 'GROUP' ? _selectedGroupId : null;
 
     final queryArgs = (
       scope: effectiveScope,
@@ -65,7 +96,11 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
     );
     final summaryAsync = ref.watch(debtsSummaryProvider(queryArgs));
     final isStale = summaryAsync.valueOrNull?.isFromStaleCache ?? false;
-    final isOffline = isStale || session.isOffline;
+    final isOffline = isStale || session.isOffline || session.sessionExpired;
+    final quick = effectiveScope == 'PERSONAL' &&
+        !ref.watch(demoModeProvider) &&
+        session.isAuthenticated &&
+        session.userId != null;
     final myProfile = isOffline
         ? null
         : ref.watch(myPaymentProfileProvider).valueOrNull?.data;
@@ -111,7 +146,9 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                 );
                 context.push(uri.toString());
               },
-        child: const Text('Chọn hóa đơn cần trả'),
+        child: Text(effectiveScope == 'GROUP'
+            ? 'Tất toán nhóm'
+            : 'Chọn hóa đơn cần trả'),
       ),
       children: [
         OfflineBanner(
@@ -173,6 +210,13 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
           ],
           data: (env) {
             final summary = env.data;
+            final balances =
+                {for (final m in summary.memberBalances) m.userId: m}.values;
+            final sources =
+                {for (final s in summary.openSources) s.obligationId: s}.values;
+            final batches = {
+              for (final a in summary.activeBatches) a.batchId: a
+            }.values.toList();
             final namesById = <String, String>{
               for (final g in groups)
                 for (final m in g.members)
@@ -313,10 +357,10 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                 ),
               if (summary.activeBatches.isNotEmpty) ...[
                 const ExmaSectionLabel('ĐỢT THANH TOÁN ĐANG MỞ'),
-                for (var i = 0; i < summary.activeBatches.length; i++)
+                for (var i = 0; i < batches.length; i++)
                   Builder(builder: (context) {
-                    final ab = summary.activeBatches[i];
-                    final batchTitle = summary.activeBatches.length > 1
+                    final ab = batches[i];
+                    final batchTitle = batches.length > 1
                         ? 'Đợt tất toán đang mở #${i + 1}'
                         : 'Đợt tất toán đang mở';
                     return Card(
@@ -340,11 +384,12 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     );
                   }),
               ],
-              if (summary.memberBalances.isNotEmpty) ...[
+              if (balances.isNotEmpty) ...[
                 const ExmaSectionLabel('SỐ DƯ RÒNG THEO THÀNH VIÊN'),
-                for (final mb in summary.memberBalances)
+                for (final mb in balances)
                   Builder(builder: (context) {
                     final isSelf = mb.userId == session.userId;
+                    final usePair = quick && !isSelf;
                     final canTapPair =
                         !isSelf && !isOffline && mb.netBalanceVnd != 0;
                     final baseStatus = mb.netBalanceVnd > 0
@@ -359,17 +404,21 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                           horizontal: 16,
                           vertical: 8,
                         ),
-                        onTap: canTapPair
-                            ? () => context.push(
-                                  Uri(
-                                    path: '/settlements/new',
-                                    queryParameters: {
-                                      'scope': 'PAIR',
-                                      'counterpartyId': mb.userId,
-                                    },
-                                  ).toString(),
-                                )
-                            : null,
+                        onTap: usePair
+                            ? (isOffline || _opening != null
+                                ? null
+                                : () => _quick(mb.userId, session.userId!))
+                            : canTapPair
+                                ? () => context.push(
+                                      Uri(
+                                        path: '/settlements/new',
+                                        queryParameters: {
+                                          'scope': 'PAIR',
+                                          'counterpartyId': mb.userId,
+                                        },
+                                      ).toString(),
+                                    )
+                                : null,
                         leading: ExmaAvatar(mb.displayName),
                         title: Text(
                           isSelf ? '${mb.displayName} (Bạn)' : mb.displayName,
@@ -378,9 +427,17 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
-                          canTapPair && mb.netBalanceVnd != 0
-                              ? '$baseStatus · Chạm để tất toán 1-1'
-                              : baseStatus,
+                          usePair
+                              ? (_opening == mb.userId
+                                  ? 'Đang kiểm tra…'
+                                  : mb.netBalanceVnd == 0
+                                      ? 'Xem sổ nợ'
+                                      : mb.netBalanceVnd > 0
+                                          ? 'Bạn cần trả · Trả nhanh'
+                                          : 'Bạn cần nhận · Thu nhanh')
+                              : canTapPair && mb.netBalanceVnd != 0
+                                  ? '$baseStatus · Chạm để tất toán 1-1'
+                                  : baseStatus,
                         ),
                         trailing: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 132),
@@ -388,12 +445,17 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerRight,
                             child: Text(
-                              mb.netBalanceVnd > 0
-                                  ? '+${formatVnd(mb.netBalanceVnd)}'
-                                  : formatVnd(mb.netBalanceVnd),
+                              usePair
+                                  ? formatVnd(mb.netBalanceVnd.abs())
+                                  : mb.netBalanceVnd > 0
+                                      ? '+${formatVnd(mb.netBalanceVnd)}'
+                                      : formatVnd(mb.netBalanceVnd),
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
-                                color: mb.netBalanceVnd < 0
+                                color: (usePair
+                                            ? -mb.netBalanceVnd
+                                            : mb.netBalanceVnd) <
+                                        0
                                     ? ExmaColors.dangerInk
                                     : ExmaColors.olive,
                               ),
@@ -435,7 +497,7 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                       'Không còn khoản nợ mở nào cần tạo đợt mới.',
                     ),
                   ),
-              for (final src in summary.openSources)
+              for (final src in sources)
                 Card(
                   key: Key('open-source-${src.obligationId}'),
                   child: ListTile(
@@ -469,7 +531,9 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
                     ),
                   ),
                 ),
-              if (groups.isNotEmpty && !isOffline) ...[
+              if (groups.isNotEmpty &&
+                  !isOffline &&
+                  effectiveScope != 'GROUP') ...[
                 const SizedBox(height: 10),
                 for (final g in groups)
                   Card(

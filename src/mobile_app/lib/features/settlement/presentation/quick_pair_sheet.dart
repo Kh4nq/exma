@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
-import '../../../core/network/network_providers.dart';
+import '../../../core/network/api_error.dart';
 import '../../../shared/vnd_format.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../home/application/home_providers.dart';
 import '../../home/domain/pair_debt.dart';
-import '../application/settlement_providers.dart';
-import '../domain/settlement_models.dart';
+import '../application/quick_pair_providers.dart';
 
-/// Returns a transfer ID, an empty string for a required refresh, or null on cancel.
+/// Transfer ID on success, empty on reconciliation, null on cancellation.
 Future<String?> showQuickPairSheet(BuildContext context,
     {required String owner, required PairDebt pair}) {
   return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
       builder: (_) => _QuickPairSheet(owner: owner, pair: pair));
 }
 
@@ -29,67 +30,101 @@ class _QuickPairSheet extends ConsumerStatefulWidget {
 
 class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
   bool busy = false;
-  final key = const Uuid().v4();
-  bool get allowed {
-    final s = ref.read(billSessionProvider);
-    return s.isAuthenticated &&
-        !s.isOffline &&
-        !s.sessionExpired &&
-        s.userId == widget.owner &&
-        !ref.read(demoModeProvider);
+  bool uncertain = false;
+  final requestKey = const Uuid().v4();
+  late final amount =
+      TextEditingController(text: widget.pair.available.abs().toString());
+  final note = TextEditingController();
+  @override
+  void dispose() {
+    amount.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  int? get validAmount {
+    final value = parseVndInput(amount.text);
+    if (value == null ||
+        value <= 0 ||
+        value > widget.pair.available.abs() ||
+        value > 1000000000000) return null;
+    return value;
   }
 
   Future<void> submit() async {
-    if (busy || !allowed) return;
+    final value = validAmount;
+    final owner = widget.owner;
+    if (busy || value == null || !canSendFor(ref, owner)) return;
     setState(() => busy = true);
     final pair = widget.pair;
     var id = '';
     var message = 'Số dư đã thay đổi. Hãy kiểm tra lại sổ nợ.';
+    bool posted = false;
     try {
       final fresh = await ref
           .read(remoteCounterpartyDebtRepositoryProvider)
           .pair(pair.userId);
       if (!mounted) return;
-      if (allowed &&
-          !fresh.isFromStaleCache &&
+      if (fresh.isFromStaleCache) {
+        message = 'Dữ liệu đã cũ. Hãy kết nối lại trước khi giao dịch.';
+      } else if (canSendFor(ref, owner) &&
           fresh.data.available == pair.available) {
-        final response =
-            await ref.read(apiClientProvider).post('/settlements/quick-pair',
-                body: {
-                  'counterparty_id': pair.userId,
-                  'amount_vnd': pair.available.abs(),
-                },
-                idempotencyKey: key);
-        final batch = SettlementBatchDto.fromJson(response.data);
+        posted = true;
+        final batch = await ref.read(quickPairRepositoryProvider).issue(
+            peer: pair.userId, amount: value, note: note.text, key: requestKey);
         id = batch.transfers.single.id;
       }
-    } catch (_) {
-      message =
-          'Chưa xác nhận được kết quả. Kiểm tra giao dịch đang chờ trước khi thử lại.';
+    } catch (e) {
+      if (!mounted) return;
+      if (posted &&
+          (e is NetworkUncertainException ||
+              e is ApiError &&
+                  (e.code == 'IDEMPOTENCY_IN_PROGRESS' ||
+                      e.code == 'NETWORK_ERROR' ||
+                      (e.statusCode ?? 0) >= 500))) {
+        setState(() {
+          busy = false;
+          uncertain = true;
+        });
+        return;
+      }
+      if (e is ApiError && (e.statusCode == 409 || e.statusCode == 422)) {
+        message =
+            'Khoản nợ đã thay đổi hoặc không còn khả dụng. Kiểm tra lại trước khi tạo yêu cầu mới.';
+        try {
+          await ref
+              .read(remoteCounterpartyDebtRepositoryProvider)
+              .pair(pair.userId);
+        } catch (_) {}
+      } else {
+        message =
+            'Chưa xác nhận được kết quả. Kiểm tra giao dịch đang chờ trước khi thử lại.';
+      }
     }
     if (!mounted) return;
-    if (allowed) {
-      ref.invalidate(myPersonalDebtsProvider);
-      ref.invalidate(debtsSummaryProvider);
-      ref.invalidate(debtCounterpartiesProvider);
-      ref.invalidate(billDetailProvider);
+    final active = canSendFor(ref, owner);
+    if (active) {
       if (id.isEmpty)
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(message)));
+      refreshSettlementViews(ref);
     }
-    Navigator.pop(context, allowed ? id : '');
+    Navigator.pop(context, active ? id : '');
   }
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(billSessionProvider);
+    ref.watch(billSessionProvider);
     final pair = widget.pair;
-    final valid = session.userId == widget.owner && allowed;
+    final valid = canSendFor(ref, widget.owner);
+    final limit = pair.available.abs();
+    final value = validAmount;
     return PopScope(
         canPop: !busy,
         child: SafeArea(
             child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.fromLTRB(
+                    24, 20, 24, 16 + MediaQuery.viewInsetsOf(context).bottom),
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,19 +135,59 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
                                 ? 'Bạn trả cho ${pair.name}'
                                 : '${pair.name} trả cho bạn',
                             style: Theme.of(context).textTheme.titleLarge),
-                        Text(formatVnd(pair.available.abs()),
-                            style: Theme.of(context).textTheme.headlineMedium),
-                        const Text(
-                            'Tạo yêu cầu chuyển tiền. Số nợ chỉ giảm khi bên nhận xác nhận.'),
+                        const SizedBox(height: 8),
+                        Text('Khả dụng: ${formatVnd(limit)}'),
+                        const SizedBox(height: 12),
+                        TextField(
+                            key: const Key('quick-amount'),
+                            controller: amount,
+                            keyboardType: TextInputType.number,
+                            readOnly: busy || uncertain,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                                labelText: 'Số tiền (VND)',
+                                errorText: value == null
+                                    ? 'Nhập từ 1 đến ${formatVnd(limit)}'
+                                    : null,
+                                suffixIcon: TextButton(
+                                    onPressed: busy || uncertain
+                                        ? null
+                                        : () => setState(() =>
+                                            amount.text = limit.toString()),
+                                    child: const Text('Toàn bộ')))),
+                        TextField(
+                            key: const Key('quick-note'),
+                            controller: note,
+                            maxLength: 300,
+                            readOnly: busy || uncertain,
+                            decoration: const InputDecoration(
+                                labelText: 'Ghi chú (tùy chọn)')),
+                        if (value != null)
+                          Text(
+                              'Tạo yêu cầu ${formatVnd(value)}. Số nợ chỉ giảm khi bên nhận xác nhận.'),
+                        if (uncertain)
+                          const Text(
+                              'Chưa rõ kết quả. Gửi lại cùng yêu cầu hoặc đóng để kiểm tra các giao dịch đang chờ.'),
                       ] else
                         const Text(
                             'Phiên hoặc kết nối đã thay đổi. Hãy tải lại sổ nợ.'),
                       const SizedBox(height: 16),
                       FilledButton(
-                          onPressed: valid && !busy ? submit : null,
-                          child: Text(busy ? 'Đang kiểm tra…' : 'Tạo yêu cầu')),
+                          onPressed:
+                              valid && !busy && value != null ? submit : null,
+                          child: Text(busy
+                              ? 'Đang kiểm tra…'
+                              : uncertain
+                                  ? 'Gửi lại yêu cầu'
+                                  : 'Tạo yêu cầu')),
                       TextButton(
-                          onPressed: busy ? null : () => Navigator.pop(context),
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  if (uncertain && valid)
+                                    refreshSettlementViews(ref);
+                                  Navigator.pop(context, uncertain ? '' : null);
+                                },
                           child: const Text('Đóng'))
                     ]))));
   }

@@ -8,6 +8,8 @@ import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/settlement_providers.dart';
+import '../application/quick_pair_providers.dart';
+import 'debt_reminder_button.dart';
 import '../domain/settlement_models.dart';
 
 enum _PendingTransferMutation { reportPaid, confirmReceived, dispute }
@@ -40,6 +42,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
   _PendingTransferMutation? _pendingMutation;
   String? _pendingKey;
   int? _pendingVersion;
+  String? _pendingOwner;
   String? _pendingReasonOrNote;
 
   @override
@@ -47,17 +50,6 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     _noteCtrl.dispose();
     _disputeCtrl.dispose();
     super.dispose();
-  }
-
-  void _invalidateAll(String batchId) {
-    ref.invalidate(transferDetailProvider(widget.transferId));
-    ref.invalidate(settlementBatchProvider(batchId));
-    ref.invalidate(billDetailProvider);
-    ref.invalidate(myPersonalDebtsProvider);
-    ref.invalidate(debtsSummaryProvider);
-    ref.invalidate(billListProvider);
-    ref.invalidate(unfilteredBillListProvider);
-    ref.invalidate(settlementAllBillsProvider);
   }
 
   String _suggestedMemo(TransferDetailDto t) =>
@@ -73,10 +65,10 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
 
   Future<void> _openExternalBankApp(TransferDetailDto t) async {
     final cleanAccount = t.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
-    if (cleanAccount.isEmpty) {
+    if (!canOpenVietQr(t)) {
       setState(() {
         _feedback =
-            '${t.recipientName} chưa cập nhật số tài khoản nhận tiền. Hãy chuyển khoản thủ công trong ứng dụng ngân hàng rồi bấm báo đã chuyển bên dưới.';
+            '${t.recipientName} chưa có thông tin VietQR hợp lệ. Hãy chuyển khoản thủ công trong ứng dụng ngân hàng rồi bấm báo đã chuyển bên dưới.';
         _isError = false;
       });
       return;
@@ -126,6 +118,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       _pendingMutation = mutation;
       _pendingKey = key;
       _pendingVersion = t.version;
+      _pendingOwner = ref.read(billSessionProvider).userId;
       _pendingReasonOrNote = text;
     });
 
@@ -160,7 +153,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         _disputeCtrl.clear();
       }
       if (!mounted) return;
-      _invalidateAll(t.batchId);
+      refreshSettlementViews(ref);
       setState(() {
         _busy = false;
         _disputeMode = false;
@@ -195,7 +188,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       }
       _clearPending();
       if (e.code == 'VERSION_CONFLICT') {
-        _invalidateAll(t.batchId);
+        refreshSettlementViews(ref);
       }
       setState(() {
         _busy = false;
@@ -227,6 +220,19 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     try {
       final repo = ref.read(settlementRepositoryProvider);
       final latestEnv = await repo.getTransferDetail(widget.transferId);
+      if (!mounted) return;
+      final current = ref.read(billSessionProvider);
+      if (current.userId != _pendingOwner ||
+          !current.isAuthenticated ||
+          current.isOffline ||
+          current.sessionExpired ||
+          latestEnv.isFromStaleCache) {
+        setState(() {
+          _busy = false;
+          _feedback = 'Hãy kiểm tra lại phiên đăng nhập và kết nối mạng.';
+        });
+        return;
+      }
       final latest = latestEnv.data;
 
       final targetStatus = switch (mut) {
@@ -238,7 +244,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       if (latest.status == targetStatus) {
         _clearPending();
         if (!mounted) return;
-        _invalidateAll(latest.batchId);
+        refreshSettlementViews(ref);
         setState(() {
           _busy = false;
           _uncertain = null;
@@ -252,7 +258,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       if (latest.version != ver) {
         _clearPending();
         if (!mounted) return;
-        _invalidateAll(latest.batchId);
+        refreshSettlementViews(ref);
         setState(() {
           _busy = false;
           _uncertain = null;
@@ -288,7 +294,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       }
       _clearPending();
       if (!mounted) return;
-      _invalidateAll(latest.batchId);
+      refreshSettlementViews(ref);
       setState(() {
         _busy = false;
         _uncertain = null;
@@ -339,6 +345,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     _pendingMutation = null;
     _pendingKey = null;
     _pendingVersion = null;
+    _pendingOwner = null;
     _pendingReasonOrNote = null;
   }
 
@@ -358,7 +365,12 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
             children: [
               FilledButton(
                 key: const Key('transfer-check-status'),
-                onPressed: _busy ? null : _reconcileUncertain,
+                onPressed: _busy ||
+                        session.isOffline ||
+                        session.sessionExpired ||
+                        session.userId != _pendingOwner
+                    ? null
+                    : _reconcileUncertain,
                 child: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'),
               ),
               const SizedBox(height: 8),
@@ -367,16 +379,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                 onPressed: _busy
                     ? null
                     : () {
-                        ref.invalidate(
-                          transferDetailProvider(widget.transferId),
-                        );
-                        ref.invalidate(settlementBatchProvider);
-                        ref.invalidate(billDetailProvider);
-                        ref.invalidate(billListProvider);
-                        ref.invalidate(unfilteredBillListProvider);
-                        ref.invalidate(settlementAllBillsProvider);
-                        ref.invalidate(myPersonalDebtsProvider);
-                        ref.invalidate(debtsSummaryProvider);
+                        refreshSettlementViews(ref);
                         if (context.canPop()) {
                           context.pop();
                         } else {
@@ -448,13 +451,26 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         final t = env.data;
         final isPayer = session.userId == t.fromUserId;
         final isPayee = session.userId == t.toUserId;
+        if (!session.isAuthenticated ||
+            (!isPayee && !isPayer) ||
+            t.id != widget.transferId ||
+            t.recipientId != t.toUserId) {
+          return const BillPage(
+              title: 'Khoản chuyển',
+              children: [Text('Bạn không có quyền xem khoản chuyển này.')]);
+        }
         final cleanAccount =
             t.accountNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
         final memo = _suggestedMemo(t);
 
+        final readOnly =
+            env.isFromStaleCache || session.isOffline || session.sessionExpired;
         var hasBottomBatchButton = false;
         Widget bottomActions;
-        if (isPayer &&
+        if (readOnly) {
+          bottomActions =
+              const Text('Kết nối lại và tải dữ liệu mới trước khi giao dịch.');
+        } else if (isPayer &&
             (t.status == 'UNREPORTED' || t.status == 'DISPUTED')) {
           bottomActions = FilledButton(
             key: const Key('report-paid-button'),
@@ -462,9 +478,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                 ? null
                 : () => _mutate(t, _PendingTransferMutation.reportPaid),
             child: Text(
-              _busy
-                  ? 'Đang gửi…'
-                  : 'Tôi đã chuyển ${formatVnd(t.amountVnd)}',
+              _busy ? 'Đang gửi…' : 'Tôi đã chuyển ${formatVnd(t.amountVnd)}',
             ),
           );
         } else if (isPayee &&
@@ -526,9 +540,8 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
           hasBottomBatchButton = true;
           bottomActions = ExmaSecondaryPillButton(
             key: const Key('transfer-open-batch'),
-            onPressed: _busy
-                ? null
-                : () => context.push('/settlements/${t.batchId}'),
+            onPressed:
+                _busy ? null : () => context.push('/settlements/${t.batchId}'),
             child: const Text('Xem tiến độ đợt thanh toán'),
           );
         }
@@ -572,6 +585,19 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                     ),
                 ],
               ),
+              if (!env.isFromStaleCache &&
+                  !_busy &&
+                  t.batchStatus == 'ISSUED' &&
+                  ((isPayee &&
+                          (t.status == 'UNREPORTED' ||
+                              t.status == 'DISPUTED')) ||
+                      (isPayer && t.status == 'PENDING_CONFIRMATION')))
+                DebtReminderButton(
+                    owner: session.userId!,
+                    peer: isPayer ? t.toUserId : t.fromUserId,
+                    name: isPayer ? t.toDisplayName : t.fromDisplayName,
+                    transferId: t.id,
+                    confirmation: isPayer),
               if (_feedback != null) ...[
                 const SizedBox(height: 6),
                 ExmaCalloutCard(
@@ -690,6 +716,20 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            for (final row in [
+                              ('ngân hàng', t.bankName),
+                              (
+                                'chủ tài khoản',
+                                t.accountHolder ?? t.recipientName
+                              )
+                            ])
+                              if (row.$2?.trim().isNotEmpty == true)
+                                TextButton.icon(
+                                    onPressed: () => _copyToClipboard(
+                                        row.$2!.trim(),
+                                        'Đã sao chép ${row.$1}'),
+                                    icon: const Icon(Icons.copy),
+                                    label: Text('Sao chép ${row.$1}')),
                             FilledButton.tonalIcon(
                               key: const Key('copy-account-number'),
                               style: exmaSecondaryPillStyle().copyWith(
@@ -751,7 +791,9 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                             ),
                             OutlinedButton.icon(
                               key: const Key('open-bank-app'),
-                              onPressed: () => _openExternalBankApp(t),
+                              onPressed: canOpenVietQr(t) && !readOnly
+                                  ? () => _openExternalBankApp(t)
+                                  : null,
                               icon: const Icon(
                                 Icons.open_in_new_rounded,
                                 size: 17,

@@ -654,6 +654,15 @@ void main() {
       );
       final binhTransfer =
           batch.transfers.firstWhere((tr) => tr.fromUserId == BillFixtures.binh);
+      // Use a supported bank code for the valid VietQR launch case.
+      settleRepo.currentUserId = BillFixtures.an;
+      await settleRepo.updateMyPaymentProfile(
+        expectedVersion: 1,
+        bankName: 'VCB',
+        accountNumber: '000000002036',
+        accountHolder: 'AN',
+        idempotencyKey: 'valid-bank',
+      );
       settleRepo.currentUserId = BillFixtures.binh;
       final fakeBank = _FakeBankLauncher();
 
