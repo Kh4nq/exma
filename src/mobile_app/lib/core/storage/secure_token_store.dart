@@ -12,6 +12,7 @@ import '../session/session_state.dart';
 /// cleanly if interrupted by a concurrent session transition.
 class SecureTokenStore implements TokenStore {
   static const _sessionKey = 'exma_session_v1';
+  static const _clearedSessionTombstone = '{}';
   static const _accessTokenKey = 'exma_access_token';
   static const _refreshTokenKey = 'exma_refresh_token';
   static const _deviceIdKey = 'exma_device_id';
@@ -69,8 +70,12 @@ class SecureTokenStore implements TokenStore {
 
   Future<Map<String, dynamic>?> _readSessionMapInternal() async {
     final raw = await _storage.read(key: _sessionKey);
-    final decoded = _decodeSessionMap(raw);
-    if (decoded != null) return decoded;
+    // Once _sessionKey exists (including '{}' tombstone after logout),
+    // never fall back to legacy keys.
+    if (raw != null) {
+      final decoded = _decodeSessionMap(raw);
+      return (decoded == null || decoded.isEmpty) ? null : decoded;
+    }
 
     // Legacy fallback for sessions written prior to single-key storage.
     final access = await _storage.read(key: _accessTokenKey);
@@ -94,15 +99,41 @@ class SecureTokenStore implements TokenStore {
       }
     } catch (_) {
       try {
-        await _storage.delete(key: _sessionKey);
+        await _storage.write(key: _sessionKey, value: _clearedSessionTombstone);
       } catch (_) {}
     }
   }
 
   Future<void> _deleteLegacyKeysInternal() async {
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _refreshTokenKey);
-    await _storage.delete(key: _cachedUserKey);
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    for (final key in const [
+      _accessTokenKey,
+      _refreshTokenKey,
+      _cachedUserKey,
+    ]) {
+      try {
+        await _storage.delete(key: key);
+      } catch (e, st) {
+        firstError ??= e;
+        firstStackTrace ??= st;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
+    }
+  }
+
+  Future<bool> _hasAnyLegacyKeyInternal() async {
+    for (final key in const [
+      _accessTokenKey,
+      _refreshTokenKey,
+      _cachedUserKey,
+    ]) {
+      final value = await _storage.read(key: key);
+      if (value != null && value.isNotEmpty) return true;
+    }
+    return false;
   }
 
   Future<bool> _commitSessionSnapshotInternal({
@@ -110,6 +141,7 @@ class SecureTokenStore implements TokenStore {
     required int expectedEpoch,
     String? previousRawOverride,
     bool advanceEpochOnCommit = false,
+    bool cleanLegacyKeysAfterCommit = false,
     void Function()? onCommitted,
   }) async {
     if (_sessionEpoch != expectedEpoch) return false;
@@ -117,11 +149,10 @@ class SecureTokenStore implements TokenStore {
     if (_sessionEpoch != expectedEpoch) return false;
 
     final encoded = _encodeSessionMap(nextMap);
-    if (encoded != null) {
-      await _storage.write(key: _sessionKey, value: encoded);
-    } else {
-      await _storage.delete(key: _sessionKey);
-    }
+    await _storage.write(
+      key: _sessionKey,
+      value: encoded ?? _clearedSessionTombstone,
+    );
 
     if (_sessionEpoch != expectedEpoch) {
       await _restoreSessionRawInternal(previousRaw);
@@ -132,6 +163,13 @@ class SecureTokenStore implements TokenStore {
       _sessionEpoch++;
     }
     onCommitted?.call();
+    if (cleanLegacyKeysAfterCommit) {
+      try {
+        await _deleteLegacyKeysInternal();
+      } catch (_) {
+        // Non-fatal: _sessionKey already shadows legacy keys.
+      }
+    }
     return true;
   }
 
@@ -153,11 +191,10 @@ class SecureTokenStore implements TokenStore {
         final current = await _readSessionMapInternal() ?? <String, dynamic>{};
         current['access_token'] = token;
         final encoded = _encodeSessionMap(current);
-        if (encoded != null) {
-          await _storage.write(key: _sessionKey, value: encoded);
-        } else {
-          await _storage.delete(key: _sessionKey);
-        }
+        await _storage.write(
+          key: _sessionKey,
+          value: encoded ?? _clearedSessionTombstone,
+        );
       });
 
   @override
@@ -176,11 +213,10 @@ class SecureTokenStore implements TokenStore {
           current.remove('refresh_token');
         }
         final encoded = _encodeSessionMap(current);
-        if (encoded != null) {
-          await _storage.write(key: _sessionKey, value: encoded);
-        } else {
-          await _storage.delete(key: _sessionKey);
-        }
+        await _storage.write(
+          key: _sessionKey,
+          value: encoded ?? _clearedSessionTombstone,
+        );
       });
 
   @override
@@ -202,9 +238,9 @@ class SecureTokenStore implements TokenStore {
       if (_sessionEpoch != targetEpoch) return false;
       final previousRaw = await _storage.read(key: _sessionKey);
       if (_sessionEpoch != targetEpoch) return false;
-      final current = _decodeSessionMap(previousRaw) ??
-          await _readSessionMapInternal() ??
-          <String, dynamic>{};
+      final current = previousRaw != null
+          ? (_decodeSessionMap(previousRaw) ?? <String, dynamic>{})
+          : (await _readSessionMapInternal() ?? <String, dynamic>{});
       if (_sessionEpoch != targetEpoch) return false;
       current['access_token'] = accessToken;
       if (refreshToken != null && refreshToken.isNotEmpty) {
@@ -244,6 +280,7 @@ class SecureTokenStore implements TokenStore {
         nextMap: nextMap,
         expectedEpoch: writeEpoch,
         advanceEpochOnCommit: true,
+        cleanLegacyKeysAfterCommit: true,
         onCommitted: onCommitted,
       );
     });
@@ -291,18 +328,47 @@ class SecureTokenStore implements TokenStore {
     return _serialized(() async {
       if (_sessionEpoch != clearEpoch) return false;
       final previousRaw = await _storage.read(key: _sessionKey);
-      final previousMap = _decodeSessionMap(previousRaw) ??
-          await _readSessionMapInternal();
+      final previousMap = previousRaw != null
+          ? _decodeSessionMap(previousRaw)
+          : await _readSessionMapInternal();
       if (_sessionEpoch != clearEpoch) return false;
       final rollbackRaw = previousRaw ??
           (previousMap != null ? _encodeSessionMap(previousMap) : null);
 
-      await _storage.delete(key: _sessionKey);
+      // Write an explicit '{}' tombstone FIRST so an interrupted logout or
+      // failed legacy-key delete can never fall back to legacy keys.
+      var tombstoneWritten = false;
+      try {
+        await _storage.write(
+          key: _sessionKey,
+          value: _clearedSessionTombstone,
+        );
+        tombstoneWritten = true;
+      } catch (_) {
+        // If writing the tombstone fails (e.g. keystore write error), only
+        // delete _sessionKey when legacy keys are confirmed cleared or absent;
+        // otherwise keep _sessionKey intact rather than resurrecting legacy keys.
+        var legacyDeleted = false;
+        try {
+          await _deleteLegacyKeysInternal();
+          legacyDeleted = true;
+        } catch (_) {}
+        if (!legacyDeleted && await _hasAnyLegacyKeyInternal()) {
+          rethrow;
+        }
+        await _storage.delete(key: _sessionKey);
+      }
       if (_sessionEpoch != clearEpoch) {
         await _restoreSessionRawInternal(rollbackRaw);
         return false;
       }
-      await _deleteLegacyKeysInternal();
+      if (tombstoneWritten) {
+        try {
+          await _deleteLegacyKeysInternal();
+        } catch (_) {
+          // Non-fatal: tombstone already prevents legacy key resurrection.
+        }
+      }
       if (_sessionEpoch != clearEpoch) {
         await _restoreSessionRawInternal(rollbackRaw);
         return false;
@@ -334,19 +400,18 @@ class SecureTokenStore implements TokenStore {
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         return false;
       }
-      final current = _decodeSessionMap(previousRaw) ??
-          await _readSessionMapInternal() ??
-          <String, dynamic>{};
+      final current = previousRaw != null
+          ? (_decodeSessionMap(previousRaw) ?? <String, dynamic>{})
+          : (await _readSessionMapInternal() ?? <String, dynamic>{});
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         return false;
       }
       current['user'] = user.toJson();
       final encoded = _encodeSessionMap(current);
-      if (encoded != null) {
-        await _storage.write(key: _sessionKey, value: encoded);
-      } else {
-        await _storage.delete(key: _sessionKey);
-      }
+      await _storage.write(
+        key: _sessionKey,
+        value: encoded ?? _clearedSessionTombstone,
+      );
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         await _restoreSessionRawInternal(previousRaw);
         return false;
@@ -368,19 +433,18 @@ class SecureTokenStore implements TokenStore {
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         return false;
       }
-      final current = _decodeSessionMap(previousRaw) ??
-          await _readSessionMapInternal() ??
-          <String, dynamic>{};
+      final current = previousRaw != null
+          ? (_decodeSessionMap(previousRaw) ?? <String, dynamic>{})
+          : (await _readSessionMapInternal() ?? <String, dynamic>{});
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         return false;
       }
       current.remove('user');
       final encoded = _encodeSessionMap(current);
-      if (encoded != null) {
-        await _storage.write(key: _sessionKey, value: encoded);
-      } else {
-        await _storage.delete(key: _sessionKey);
-      }
+      await _storage.write(
+        key: _sessionKey,
+        value: encoded ?? _clearedSessionTombstone,
+      );
       if (expectedEpoch != null && _sessionEpoch != expectedEpoch) {
         await _restoreSessionRawInternal(previousRaw);
         return false;
