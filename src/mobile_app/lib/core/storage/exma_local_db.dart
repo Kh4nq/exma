@@ -11,7 +11,7 @@ import 'local_bill_image_store.dart';
 class ExmaLocalDb {
   static const dbName = 'exma_local.db';
   static const defaultGuestId = 'guest_0001';
-  static const schemaVersion = 5;
+  static const schemaVersion = 6;
 
   final DatabaseFactory? _factory;
   final String? _customPath;
@@ -60,6 +60,35 @@ class ExmaLocalDb {
       await db.execute(
           'ALTER TABLE guest_bills ADD COLUMN extra_fee_vnd INTEGER NOT NULL DEFAULT 0');
     }
+    if (oldVersion < 6) await _createGuestSyncTables(db);
+  }
+
+  Future<void> _createGuestSyncTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS guest_sync_records (
+        guest_bill_id TEXT NOT NULL REFERENCES guest_bills(id) ON DELETE CASCADE,
+        target_user_id TEXT NOT NULL,
+        create_idempotency_key TEXT NOT NULL,
+        confirm_idempotency_key TEXT NOT NULL,
+        remote_bill_id TEXT,
+        remote_version INTEGER,
+        status TEXT NOT NULL,
+        last_error TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (guest_bill_id, target_user_id)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_guest_sync_records_user_status
+      ON guest_sync_records(target_user_id, status)
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS guest_sync_prompt_state (
+        target_user_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> _createGuestLocalSettlements(Database db) async {
@@ -175,6 +204,7 @@ class ExmaLocalDb {
       )
     ''');
     await _createGuestLocalSettlements(db);
+    await _createGuestSyncTables(db);
     await db.insert('guest_participants', {
       'id': defaultGuestId,
       'display_name': 'Tôi (Khách)',
