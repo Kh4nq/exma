@@ -76,7 +76,7 @@ void main() {
     await t.tap(binhCard);
     await t.pumpAndSettle();
 
-    expect(find.byKey(const Key('pair-debt-placeholder')), findsOneWidget);
+    expect(find.byKey(const Key('pair-debt-screen')), findsOneWidget);
     expect(find.textContaining('Bình'), findsOneWidget);
   });
 

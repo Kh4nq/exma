@@ -21,6 +21,7 @@ import '../features/groups/presentation/group_detail_screen.dart';
 import '../features/groups/presentation/groups_list_screen.dart';
 import '../features/guest/presentation/guest_debts_screen.dart';
 import '../features/guest/presentation/guest_pair_debt_screen.dart';
+import '../features/home/presentation/pair_debt_screen.dart';
 import '../features/home/presentation/guest_home_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
@@ -292,37 +293,6 @@ GoRouter createBillRouter({
   );
 }
 
-/// Temporary placeholder for `/debts/pair/:userId` until `DP-Q1` merges `PairDebtScreen`.
-class _PairDebtPlaceholderScreen extends StatelessWidget {
-  final String counterpartyId;
-  final String? counterpartyName;
-
-  const _PairDebtPlaceholderScreen({
-    required this.counterpartyId,
-    this.counterpartyName,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final display = (counterpartyName != null &&
-            counterpartyName!.trim().isNotEmpty)
-        ? counterpartyName!.trim()
-        : counterpartyId;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Sổ nợ 1-1')),
-      body: SafeArea(
-        child: Padding(
-          key: const Key('pair-debt-placeholder'),
-          padding: const EdgeInsets.all(20),
-          child: Text(
-            'Chi tiết công nợ 1-1 với $display sẽ hiển thị đầy đủ sau khi tích hợp màn Sổ nợ.',
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _DebtsRouteGate extends ConsumerWidget {
   final String? initialScope;
   final String? initialGroupId;
@@ -358,7 +328,7 @@ class _PairDebtRouteGate extends ConsumerWidget {
         counterpartyName: counterpartyName,
       );
     }
-    return _PairDebtPlaceholderScreen(
+    return PairDebtScreen(
       counterpartyId: counterpartyId,
       counterpartyName: counterpartyName,
     );

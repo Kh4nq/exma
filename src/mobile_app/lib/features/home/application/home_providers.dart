@@ -12,6 +12,7 @@ import '../../bills/domain/bill_models.dart';
 import '../../settlement/application/settlement_providers.dart';
 import '../../settlement/domain/settlement_models.dart';
 import '../domain/counterparty_debt.dart';
+import '../domain/pair_debt.dart';
 
 /// Remote repository for `GET /api/v1/debts/counterparties` (`BE13` / `DP13`),
 /// backed by user-isolated [AccountReadCacheStore] offline reads.
@@ -42,6 +43,59 @@ class RemoteCounterpartyDebtRepository {
     return false;
   }
 
+  // Cache only the first page, so a refresh never mixes different snapshots.
+  Future<DataEnvelope<PairDebt>> pair(String peer, {int offset = 0}) async {
+    const type = 'PAIR_DEBT';
+    PairDebt decode(Map<String, dynamic> json) {
+      final result = PairDebt.fromJson(json);
+      if (result.userId != peer ||
+          result.offset != offset ||
+          (result.hasMore && result.bills.isEmpty)) {
+        throw const FormatException('Invalid pair debt page');
+      }
+      return result;
+    }
+
+    try {
+      final response = await _client.get(
+          '/debts/counterparties/${Uri.encodeComponent(peer)}',
+          queryParameters: {'limit': 20, 'offset': offset});
+      final page = decode(response.data);
+      if (_canUseCache && offset == 0) {
+        try {
+          await _cacheStore!.put(
+              userId: _userId!,
+              entityType: type,
+              entityId: peer,
+              payload: response.data,
+              version: 1,
+              fetchedAt: response.serverTime);
+        } catch (_) {}
+      }
+      return DataEnvelope(data: page, fetchedAt: response.serverTime);
+    } catch (e) {
+      if (_canUseCache) {
+        if (e is ApiError && (e.statusCode == 403 || e.statusCode == 404)) {
+          try {
+            await _cacheStore!
+                .delete(userId: _userId!, entityType: type, entityId: peer);
+          } catch (_) {}
+        } else if (offset == 0 && _isOfflineError(e)) {
+          try {
+            final row = await _cacheStore!
+                .get(userId: _userId!, entityType: type, entityId: peer);
+            if (row != null)
+              return DataEnvelope(
+                  data: decode(row['payload'] as Map<String, dynamic>),
+                  isFromStaleCache: true,
+                  fetchedAt: row['fetched_at'] as DateTime?);
+          } catch (_) {}
+        }
+      }
+      rethrow;
+    }
+  }
+
   Future<DataEnvelope<List<CounterpartyDebtDto>>> listCounterparties() async {
     try {
       final res = await _client.get('/debts/counterparties');
@@ -62,7 +116,9 @@ class RemoteCounterpartyDebtRepository {
             userId: _userId!,
             entityType: _cacheEntityType,
             entityId: _cacheEntityId,
-            payload: {'items': [for (final item in items) item.toJson()]},
+            payload: {
+              'items': [for (final item in items) item.toJson()]
+            },
             version: 1,
             fetchedAt: res.serverTime,
           );
@@ -131,6 +187,17 @@ final remoteCounterpartyDebtRepositoryProvider =
     cacheStore: ref.watch(accountReadCacheProvider),
     userId: session.userId,
   );
+});
+
+final pairDebtProvider = FutureProvider.autoDispose
+    .family<DataEnvelope<PairDebt>, String>((ref, peer) {
+  final session = ref.watch(billSessionProvider);
+  if (!session.isAuthenticated ||
+      session.userId == null ||
+      ref.watch(demoModeProvider)) {
+    throw StateError('Account required');
+  }
+  return ref.watch(remoteCounterpartyDebtRepositoryProvider).pair(peer);
 });
 
 bool _isNetworkFallbackError(Object error) {
@@ -234,7 +301,9 @@ List<CounterpartyDebtDto> _deriveLocalCounterparties({
     for (final src in debts.openSources) {
       final String? peerId;
       final int delta;
-      if (selfId != null && src.creditorId == selfId && src.debtorId != selfId) {
+      if (selfId != null &&
+          src.creditorId == selfId &&
+          src.debtorId != selfId) {
         peerId = src.debtorId;
         delta = src.remainingAmountVnd;
       } else if (selfId != null &&
