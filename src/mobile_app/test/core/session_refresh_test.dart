@@ -39,11 +39,22 @@ class _DelayedAccountReadCacheStore extends AccountReadCacheStore {
 }
 
 class _FakeFlutterSecureStorage extends FlutterSecureStorage {
+  static const _legacyKeys = {
+    'exma_access_token',
+    'exma_refresh_token',
+    'exma_cached_session_user',
+  };
+
   final Map<String, String> values = {};
   bool pauseNextSessionWrite = false;
   bool failNextSessionWrite = false;
+  bool pauseBeforeLegacyDeletes = false;
+  bool failLegacyDeletes = false;
+  String? failDeleteKey;
   Completer<void> sessionWriteStarted = Completer<void>();
   Completer<void> sessionWriteGate = Completer<void>();
+  Completer<void> legacyDeleteStarted = Completer<void>();
+  Completer<void> legacyDeleteGate = Completer<void>();
 
   @override
   Future<String?> read({
@@ -98,6 +109,21 @@ class _FakeFlutterSecureStorage extends FlutterSecureStorage {
     MacOsOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    if (_legacyKeys.contains(key)) {
+      if (pauseBeforeLegacyDeletes) {
+        pauseBeforeLegacyDeletes = false;
+        if (!legacyDeleteStarted.isCompleted) {
+          legacyDeleteStarted.complete();
+        }
+        await legacyDeleteGate.future;
+      }
+      if (failLegacyDeletes || failDeleteKey == key) {
+        throw PlatformException(
+          code: 'LEGACY_DELETE_FAILED',
+          message: 'Simulated legacy key delete failure',
+        );
+      }
+    }
     values.remove(key);
   }
 }
@@ -2325,5 +2351,231 @@ void main() {
     expect(await tokenStore.readAccessToken(), isNull);
     expect(await tokenStore.readRefreshToken(), isNull);
     expect(await tokenStore.readCachedUser(), isNull);
+  });
+
+  test(
+      'interrupted logout or failed legacy delete never resurrects legacy account keys on offline cold start',
+      () async {
+    final legacyUserA = jsonEncode({
+      'user_id': 'u_an',
+      'display_name': 'An',
+      'email': 'an@example.com',
+    });
+    final sessionB = jsonEncode({
+      'access_token': 'access_B1',
+      'refresh_token': 'refresh_B1',
+      'user': {
+        'user_id': 'u_binh',
+        'display_name': 'Bình',
+        'email': 'binh@example.com',
+      },
+    });
+
+    // 1. Logout paused between clearing exma_session_v1 and deleting legacy keys.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+      fakeStorage.values['exma_session_v1'] = sessionB;
+
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/logout') {
+          return _okEnvelope({'logged_out': true, 'user_id': 'u_binh'});
+        }
+        if (options.path == '/users/me') {
+          throw DioException.connectionError(
+            reason: 'Offline cold start',
+            requestOptions: options,
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final tokenStore = SecureTokenStore(storage: fakeStorage);
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      fakeStorage.pauseBeforeLegacyDeletes = true;
+
+      final logoutFuture =
+          container.read(authControllerProvider.notifier).logout();
+      await fakeStorage.legacyDeleteStarted.future;
+
+      // Simulate cold offline restart while legacy keys are still on disk.
+      final restartedStore = SecureTokenStore(storage: fakeStorage);
+      final restartedContainer =
+          buildContainer(tokenStore: restartedStore, adapter: adapter);
+      final restored = await restartedContainer
+          .read(authControllerProvider.notifier)
+          .restoreSession();
+
+      expect(restored, isFalse);
+      expect(
+        restartedContainer.read(sessionProvider).mode,
+        AppMode.unauthenticated,
+      );
+      expect(await restartedStore.readAccessToken(), isNull);
+      expect(await restartedStore.readRefreshToken(), isNull);
+      expect(await restartedStore.readCachedUser(), isNull);
+
+      fakeStorage.legacyDeleteGate.complete();
+      await logoutFuture;
+      expect(fakeStorage.values['exma_access_token'], isNull);
+      expect(fakeStorage.values['exma_refresh_token'], isNull);
+      expect(fakeStorage.values['exma_cached_session_user'], isNull);
+    }
+
+    // 2. Legacy key deletion throws PlatformException during logout.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+      fakeStorage.values['exma_session_v1'] = sessionB;
+      fakeStorage.failLegacyDeletes = true;
+
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/logout') {
+          return _okEnvelope({'logged_out': true, 'user_id': 'u_binh'});
+        }
+        if (options.path == '/users/me') {
+          throw DioException.connectionError(
+            reason: 'Offline cold start',
+            requestOptions: options,
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final tokenStore = SecureTokenStore(storage: fakeStorage);
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(container.read(sessionProvider).mode, AppMode.unauthenticated);
+      expect(container.read(authControllerProvider).isLoading, isFalse);
+
+      final restartedStore = SecureTokenStore(storage: fakeStorage);
+      final restartedContainer =
+          buildContainer(tokenStore: restartedStore, adapter: adapter);
+      final restored = await restartedContainer
+          .read(authControllerProvider.notifier)
+          .restoreSession();
+
+      expect(restored, isFalse);
+      expect(
+        restartedContainer.read(sessionProvider).mode,
+        AppMode.unauthenticated,
+      );
+      expect(await restartedStore.readAccessToken(), isNull);
+      expect(await restartedStore.readRefreshToken(), isNull);
+      expect(await restartedStore.readCachedUser(), isNull);
+    }
+
+    // 3. Backwards-compatible legacy upgrade: reads A, then login B migrates and cleans legacy keys.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+
+      final adapter = _RecordingAdapter((options, _) async {
+        if (options.path == '/auth/login') {
+          return _okEnvelope(
+            _tokenPayload(
+              accessToken: 'access_B_migrated',
+              refreshToken: 'refresh_B_migrated',
+              id: 'u_binh',
+              email: 'binh@example.com',
+              displayName: 'Bình',
+              includeOtpFalse: true,
+            ),
+          );
+        }
+        throw StateError('Unexpected path: ${options.path}');
+      });
+
+      final tokenStore = SecureTokenStore(storage: fakeStorage);
+      expect(await tokenStore.readAccessToken(), 'access_A_legacy');
+      expect(await tokenStore.readRefreshToken(), 'refresh_A_legacy');
+      expect((await tokenStore.readCachedUser())?.userId, 'u_an');
+
+      final container = buildContainer(tokenStore: tokenStore, adapter: adapter);
+      expect(
+        await container
+            .read(authControllerProvider.notifier)
+            .login(email: 'binh@example.com', password: 'Password123!'),
+        isTrue,
+      );
+      expect(container.read(sessionProvider).userId, 'u_binh');
+      expect(await tokenStore.readAccessToken(), 'access_B_migrated');
+      expect(await tokenStore.readRefreshToken(), 'refresh_B_migrated');
+      expect((await tokenStore.readCachedUser())?.userId, 'u_binh');
+      expect(fakeStorage.values['exma_access_token'], isNull);
+      expect(fakeStorage.values['exma_refresh_token'], isNull);
+      expect(fakeStorage.values['exma_cached_session_user'], isNull);
+    }
+  });
+
+  test(
+      'SecureTokenStore deletes remaining legacy keys on partial failure and keeps session key on double failure',
+      () async {
+    final legacyUserA = jsonEncode({
+      'user_id': 'u_an',
+      'display_name': 'An',
+      'email': 'an@example.com',
+    });
+    final sessionB = jsonEncode({
+      'access_token': 'access_B1',
+      'refresh_token': 'refresh_B1',
+      'user': {
+        'user_id': 'u_binh',
+        'display_name': 'Bình',
+        'email': 'binh@example.com',
+      },
+    });
+
+    // 1. Partial legacy delete failure: deleting exma_access_token throws,
+    //    but exma_refresh_token and exma_cached_session_user are still deleted,
+    //    and '{}' tombstone prevents reading the surviving legacy access token.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+      fakeStorage.values['exma_session_v1'] = sessionB;
+      fakeStorage.failDeleteKey = 'exma_access_token';
+
+      final store = SecureTokenStore(storage: fakeStorage);
+      expect(await store.clearAccessToken(), isTrue);
+
+      expect(fakeStorage.values['exma_session_v1'], '{}');
+      expect(fakeStorage.values['exma_access_token'], 'access_A_legacy');
+      expect(fakeStorage.values['exma_refresh_token'], isNull);
+      expect(fakeStorage.values['exma_cached_session_user'], isNull);
+      expect(await store.readAccessToken(), isNull);
+      expect(await store.readRefreshToken(), isNull);
+      expect(await store.readCachedUser(), isNull);
+    }
+
+    // 2. Double failure: tombstone write throws AND legacy deletes throw while
+    //    legacy keys exist -> rethrow and keep exma_session_v1 intact rather
+    //    than deleting it and resurrecting legacy account A.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+      fakeStorage.values['exma_session_v1'] = sessionB;
+      fakeStorage.failNextSessionWrite = true;
+      fakeStorage.failLegacyDeletes = true;
+
+      final store = SecureTokenStore(storage: fakeStorage);
+      await expectLater(
+        () => store.clearAccessToken(),
+        throwsA(isA<PlatformException>()),
+      );
+
+      expect(fakeStorage.values['exma_session_v1'], sessionB);
+      expect((await store.readCachedUser())?.userId, 'u_binh');
+    }
   });
 }

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../features/bills/application/bill_providers.dart';
+import '../features/guest/application/guest_sync_providers.dart';
+import '../features/guest/presentation/guest_sync_prompt_sheet.dart';
 import '../features/notifications/application/notification_controller.dart';
 import 'theme.dart';
 
@@ -104,6 +106,9 @@ class _MainShellState extends ConsumerState<MainShell>
 
   String? _bootstrappedScope;
   bool _isAddMenuOpen = false;
+  bool _isGuestSyncSheetOpen = false;
+  int _guestSyncSheetGen = 0;
+  BuildContext? _guestSyncSheetContext;
 
   @override
   void initState() {
@@ -114,6 +119,14 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   void dispose() {
+    final sheetCtx = _guestSyncSheetContext;
+    if (_isGuestSyncSheetOpen && sheetCtx != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (sheetCtx.mounted) {
+          Navigator.of(sheetCtx).pop();
+        }
+      });
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -146,7 +159,55 @@ class _MainShellState extends ConsumerState<MainShell>
       ref
           .read(notificationControllerProvider.notifier)
           .bootstrapAuthenticatedSession();
+      ref.read(guestSyncControllerProvider.notifier).checkForPostLoginPrompt();
     });
+  }
+
+  void _showGuestSyncPromptIfNeeded() {
+    if (!mounted || _isGuestSyncSheetOpen) return;
+    final syncState = ref.read(guestSyncControllerProvider);
+    if (!syncState.promptVisible) return;
+    final gen = ++_guestSyncSheetGen;
+    final openedForUserId = syncState.plan?.targetUserId;
+    _isGuestSyncSheetOpen = true;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: true,
+      backgroundColor: ExmaColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        _guestSyncSheetContext = sheetCtx;
+        return const GuestSyncPromptSheet();
+      },
+    ).whenComplete(() {
+      if (gen == _guestSyncSheetGen) {
+        _isGuestSyncSheetOpen = false;
+        _guestSyncSheetContext = null;
+      }
+      if (!mounted) return;
+      final current = ref.read(guestSyncControllerProvider);
+      if (current.promptVisible &&
+          current.plan?.targetUserId == openedForUserId) {
+        ref.read(guestSyncControllerProvider.notifier).dismissPrompt();
+      } else if (current.promptVisible) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _showGuestSyncPromptIfNeeded();
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }
+    });
+  }
+
+  void _closeGuestSyncSheetIfOpen() {
+    final sheetCtx = _guestSyncSheetContext;
+    if (!_isGuestSyncSheetOpen || sheetCtx == null) return;
+    if (sheetCtx.mounted) {
+      Navigator.of(sheetCtx).pop();
+    }
   }
 
   int _selectedIndex() {
@@ -175,7 +236,29 @@ class _MainShellState extends ConsumerState<MainShell>
   Widget build(BuildContext context) {
     ref.listen<SessionState>(
       billSessionProvider,
-      (_, next) => _scheduleBootstrapIfNeeded(next),
+      (prev, next) {
+        _scheduleBootstrapIfNeeded(next);
+        if ((prev?.isNetworkOffline ?? false) &&
+            !next.isNetworkOffline &&
+            next.isAuthenticated) {
+          ref
+              .read(guestSyncControllerProvider.notifier)
+              .checkForPostLoginPrompt();
+        }
+      },
+    );
+    ref.listen<GuestSyncUiState>(
+      guestSyncControllerProvider,
+      (prev, next) {
+        if (next.promptVisible && !(prev?.promptVisible ?? false)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _showGuestSyncPromptIfNeeded();
+          });
+          WidgetsBinding.instance.ensureVisualUpdate();
+        } else if (!next.promptVisible && _isGuestSyncSheetOpen) {
+          _closeGuestSyncSheetIfOpen();
+        }
+      },
     );
     final session = ref.watch(billSessionProvider);
     if (!session.isAuthenticated) return widget.child;
