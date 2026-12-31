@@ -2,6 +2,7 @@ package vn.exma.push
 
 import android.Manifest
 import android.app.Activity
+import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.ActivityCompat
@@ -92,7 +94,7 @@ class ExmaPushPlugin :
         const val NOTIFICATION_CHANNEL_ID = "exma_notifications"
         const val NOTIFICATION_CHANNEL_NAME = "Thông báo ExMa"
         const val EXTRA_FROM_PUSH = "exma_from_push"
-        private const val EXTRA_PUSH_CONSUMED = "exma_push_consumed"
+        internal const val EXTRA_PUSH_CONSUMED = "exma_push_consumed"
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 24150
 
         val SANITIZED_KEYS = listOf(
@@ -160,19 +162,61 @@ class ExmaPushPlugin :
     private var channel: MethodChannel? = null
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
+    private var registeredApplication: Application? = null
+    private var initialMessageConsumed: Boolean = false
     private var pendingInitialPayload: Map<String, String>? = null
     private val pendingPermissionResults = mutableListOf<MethodChannel.Result>()
 
+    private val activityLifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityStarted(a: Activity) = Unit
+
+        override fun onActivityResumed(a: Activity) {
+            if (a === activity) {
+                ExmaPushEventBus.setForegroundActive(this@ExmaPushPlugin, active = true)
+            }
+        }
+
+        override fun onActivityPaused(a: Activity) {
+            if (a === activity) {
+                ExmaPushEventBus.setForegroundActive(this@ExmaPushPlugin, active = false)
+            }
+        }
+
+        override fun onActivityStopped(a: Activity) {
+            if (a === activity) {
+                ExmaPushEventBus.setForegroundActive(this@ExmaPushPlugin, active = false)
+            }
+        }
+
+        override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) = Unit
+
+        override fun onActivityDestroyed(a: Activity) {
+            if (a === activity) {
+                ExmaPushEventBus.setForegroundActive(this@ExmaPushPlugin, active = false)
+            }
+        }
+    }
+
+    private fun unregisterLifecycleCallbacks() {
+        registeredApplication?.unregisterActivityLifecycleCallbacks(activityLifecycleCallbacks)
+        registeredApplication = null
+    }
+
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         applicationContext = binding.applicationContext
+        initialMessageConsumed = false
         ensureNotificationChannel(applicationContext)
         channel = MethodChannel(binding.binaryMessenger, CHANNEL_NAME).apply {
             setMethodCallHandler(this@ExmaPushPlugin)
         }
-        ExmaPushEventBus.register(this, hasActivity = activity != null)
+        ExmaPushEventBus.register(this, hasActivity = activity?.hasWindowFocus() == true)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        unregisterLifecycleCallbacks()
+        initialMessageConsumed = false
+        pendingInitialPayload = null
         ExmaPushEventBus.unregister(this)
         channel?.setMethodCallHandler(null)
         channel = null
@@ -196,17 +240,22 @@ class ExmaPushPlugin :
     }
 
     private fun bindActivity(binding: ActivityPluginBinding) {
+        unregisterLifecycleCallbacks()
         activityBinding = binding
         activity = binding.activity
+        val app = binding.activity.application
+        app.registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
+        registeredApplication = app
         binding.addOnNewIntentListener(this)
         binding.addRequestPermissionsResultListener(this)
-        ExmaPushEventBus.setForegroundActive(this, active = true)
-        if (pendingInitialPayload == null) {
+        ExmaPushEventBus.setForegroundActive(this, active = binding.activity.hasWindowFocus())
+        if (!initialMessageConsumed && pendingInitialPayload == null) {
             pendingInitialPayload = extractPushPayload(binding.activity.intent)
         }
     }
 
     private fun unbindActivity() {
+        unregisterLifecycleCallbacks()
         activityBinding?.removeOnNewIntentListener(this)
         activityBinding?.removeRequestPermissionsResultListener(this)
         activityBinding = null
@@ -218,7 +267,11 @@ class ExmaPushPlugin :
     override fun onNewIntent(intent: Intent): Boolean {
         val payload = extractPushPayload(intent) ?: return false
         mainHandler.post {
-            channel?.invokeMethod("onNotificationOpened", payload)
+            if (!initialMessageConsumed) {
+                pendingInitialPayload = payload
+            } else {
+                channel?.invokeMethod("onNotificationOpened", payload)
+            }
         }
         return false
     }
@@ -231,6 +284,7 @@ class ExmaPushPlugin :
             "requestPermission" -> handleRequestPermission(result)
             "getToken" -> handleGetToken(result)
             "getInitialMessage" -> {
+                initialMessageConsumed = true
                 val payload = pendingInitialPayload
                 pendingInitialPayload = null
                 result.success(payload)
@@ -277,8 +331,12 @@ class ExmaPushPlugin :
         try {
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 mainHandler.post {
-                    val token = if (task.isSuccessful) task.result?.trim() else null
-                    result.success(if (token.isNullOrEmpty()) null else token)
+                    try {
+                        val token = if (task.isSuccessful) task.result?.trim() else null
+                        result.success(if (token.isNullOrEmpty()) null else token)
+                    } catch (_: Throwable) {
+                        // Engine may have detached while token IPC was in flight.
+                    }
                 }
             }
         } catch (_: Throwable) {

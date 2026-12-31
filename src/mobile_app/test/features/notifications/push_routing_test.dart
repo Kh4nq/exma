@@ -27,6 +27,8 @@ class _ControllablePushGateway implements PushMessagingGateway {
   String? token;
   PushPayload? initialMessage;
   Future<bool> Function()? onRequestPermission;
+  Future<String?> Function()? onGetToken;
+  Future<PushPayload?> Function()? onGetInitialMessage;
 
   final _tokenRefreshController = StreamController<String>.broadcast();
   final _foregroundController = StreamController<PushPayload>.broadcast();
@@ -52,10 +54,14 @@ class _ControllablePushGateway implements PushMessagingGateway {
   }
 
   @override
-  Future<String?> getToken() async => token;
+  Future<String?> getToken() async {
+    if (onGetToken != null) return onGetToken!();
+    return token;
+  }
 
   @override
   Future<PushPayload?> getInitialMessage() async {
+    if (onGetInitialMessage != null) return onGetInitialMessage!();
     final msg = initialMessage;
     initialMessage = null;
     return msg;
@@ -853,5 +859,248 @@ void main() {
     permGate.complete();
     await syncFuture;
     expect(isolatedClient.registeredTokenBodies, isEmpty);
+  });
+
+  testWidgets(
+      'In-flight getInitialMessage is discarded after entering Guest and authenticating',
+      (t) async {
+    final initialCompleter = Completer<PushPayload?>();
+    final client = _RecordingApiClient();
+    final tokenStore = InMemoryTokenStore();
+    final gateway = _ControllablePushGateway()
+      ..onGetInitialMessage = () => initialCompleter.future;
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+
+    container.read(authControllerProvider.notifier).continueAsGuest();
+    await t.pumpAndSettle();
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_late_cold',
+        );
+    await t.pumpAndSettle();
+
+    initialCompleter.complete(const PushPayload(
+      notificationId: 'n_late_cold',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_late_cold',
+      title: 'Cold start muộn',
+      body: 'Phải bị bỏ qua sau khi vào Khách',
+    ));
+    await t.pumpAndSettle();
+
+    expect(router.state.uri.toString(), '/home');
+    expect(client.calls, isNot(contains('GET /transfers/tr_late_cold')));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Foreground SnackBar action ignores account switch, query-param route avoids duplicate push, and resume refreshes outside MainShell',
+      (t) async {
+    final client = _RecordingApiClient();
+    final tokenStore = InMemoryTokenStore();
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_banner',
+        );
+    await t.pumpAndSettle();
+
+    // 1. Capture foreground SnackBar action for u_an, switch to u_binh, then invoke action.
+    gateway.emitForeground(const PushPayload(
+      notificationId: 'n_fg_stale',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_fg_stale',
+      title: 'Chuyển tiền cũ',
+      body: 'Thuộc tài khoản An',
+    ));
+    await t.pumpAndSettle();
+
+    final action = t.widget<SnackBarAction>(find.byType(SnackBarAction));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_binh_banner',
+        );
+    await t.pumpAndSettle();
+    client.calls.clear();
+
+    action.onPressed();
+    await t.pumpAndSettle();
+    expect(router.state.uri.toString(), '/home');
+    expect(client.calls, isNot(contains('GET /transfers/tr_fg_stale')));
+
+    // 2. Duplicate route suppression when query parameters are present.
+    router.go('/debts/pair/u_an?name=An');
+    await t.pumpAndSettle();
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_dup_pair',
+      eventType: 'DEBT_REMINDER',
+      resourceType: 'DEBTS',
+      resourceId: 'u_an',
+      title: 'Nhắc nợ',
+      body: 'Đang mở sẵn sổ nợ An',
+    ));
+    await t.pumpAndSettle();
+    expect(router.state.uri.toString(), '/debts/pair/u_an?name=An');
+    expect(router.canPop(), isFalse);
+
+    // 3. Resume refresh triggers outside MainShell (e.g., on /transfers/:id).
+    router.go('/transfers/tr_resume_1');
+    await t.pumpAndSettle();
+    client.calls.clear();
+
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(client.calls, contains('GET /transfers/tr_resume_1'));
+    expect(client.calls, contains('GET /notifications'));
+    expect(t.takeException(), isNull);
+  });
+
+  test(
+      'Stale bootstrapAuthenticatedSession and slow clearFcmToken abort safely across session switch',
+      () async {
+    final listStarted = Completer<void>();
+    final listGate = Completer<ApiResponse<Map<String, dynamic>>>();
+    final isolatedClient = _RecordingApiClient();
+    isolatedClient.handlers['GET /notifications'] = () {
+      if (!listStarted.isCompleted) {
+        listStarted.complete();
+      }
+      return listGate.future;
+    };
+
+    final tokenStarted = Completer<void>();
+    final tokenGate = Completer<String?>();
+    final isolatedGateway = _ControllablePushGateway(token: null)
+      ..onGetToken = () {
+        if (!tokenStarted.isCompleted) {
+          tokenStarted.complete();
+        }
+        return tokenGate.future;
+      };
+    addTearDown(isolatedGateway.dispose);
+
+    final isolatedStore = InMemoryTokenStore();
+    final isolatedContainer = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(isolatedClient),
+        tokenStoreProvider.overrideWithValue(isolatedStore),
+        pushMessagingGatewayProvider.overrideWithValue(isolatedGateway),
+      ],
+    );
+    addTearDown(isolatedContainer.dispose);
+
+    await isolatedContainer.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_boot',
+        );
+
+    final oldController =
+        isolatedContainer.read(notificationControllerProvider.notifier);
+    final bootstrapFuture = oldController.bootstrapAuthenticatedSession();
+    await listStarted.future;
+
+    final clearFuture = oldController.clearFcmToken();
+    await tokenStarted.future;
+
+    // Switch account while both GET /notifications and getToken() are in flight.
+    await isolatedContainer.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_binh_boot',
+        );
+
+    listGate.complete(_RecordingApiClient.ok({
+      'items': [
+        {
+          'id': 'n_stale_an',
+          'event_type': 'DEBT_REMINDER',
+          'resource_type': 'DEBTS',
+          'resource_id': 'u_chi',
+          'title': 'Cũ của An',
+          'body': 'Không được đổ vào Bình',
+          'is_read': false,
+          'created_at': '2026-12-31T08:00:00Z',
+        },
+      ],
+      'unread_count': 1,
+      'has_more': false,
+    }));
+    tokenGate.complete('tok_shared_device');
+
+    await bootstrapFuture;
+    await clearFuture;
+
+    expect(
+      isolatedContainer.read(notificationControllerProvider).items,
+      isEmpty,
+    );
+    expect(
+      isolatedClient.calls,
+      isNot(contains('DELETE /devices/fcm-token?fcm_token=tok_shared_device')),
+    );
   });
 }

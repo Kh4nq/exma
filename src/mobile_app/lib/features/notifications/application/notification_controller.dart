@@ -125,6 +125,8 @@ final unreadNotificationCountProvider = Provider<int>(
 class NotificationController extends StateNotifier<NotificationsState> {
   final Ref _ref;
   bool _silentRefreshInFlight = false;
+  int _loadOpId = 0;
+  int _fcmSyncSeq = 0;
   String? _registeredFcmToken;
   String? _registeredUserId;
 
@@ -162,14 +164,16 @@ class NotificationController extends StateNotifier<NotificationsState> {
   Future<void> refreshUnreadSilently() async {
     if (!mounted || state.isLoading || _silentRefreshInFlight) return;
     final session = _ref.read(billSessionProvider);
-    if (!session.isAuthenticated) return;
-    final scope = session.scopeNamespace;
+    final userId = session.userId;
+    if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final filterUnread = state.unreadOnly;
     _silentRefreshInFlight = true;
     try {
-      final page = await _repo.listNotifications(unreadOnly: state.unreadOnly);
-      if (mounted &&
-          _ref.read(billSessionProvider).scopeNamespace == scope) {
-        final items = state.unreadOnly
+      final page = await _repo.listNotifications(unreadOnly: filterUnread);
+      if (_isSameAuthenticatedSession(userId, epochAtStart) &&
+          state.unreadOnly == filterUnread) {
+        final items = filterUnread
             ? page.items.where((i) => !i.isRead).toList()
             : page.items;
         state = state.copyWith(items: items, clearError: true);
@@ -184,7 +188,11 @@ class NotificationController extends StateNotifier<NotificationsState> {
   /// Invalidates authoritative Riverpod views matching [payload] (or all main
   /// account views on general resume) without treating push as settled truth.
   void refreshRelatedData({PushPayload? payload}) {
-    if (!mounted || !_ref.read(billSessionProvider).isAuthenticated) return;
+    try {
+      if (!mounted || !_ref.read(billSessionProvider).isAuthenticated) return;
+    } catch (_) {
+      return;
+    }
     refreshUnreadSilently();
 
     if (payload == null) {
@@ -195,6 +203,14 @@ class NotificationController extends StateNotifier<NotificationsState> {
       _ref.invalidate(incomingInvitationsProvider);
       _ref.invalidate(billListProvider);
       _ref.invalidate(unfilteredBillListProvider);
+      _ref.invalidate(settlementAllBillsProvider);
+      _ref.invalidate(transferDetailProvider);
+      _ref.invalidate(settlementBatchProvider);
+      _ref.invalidate(billDetailProvider);
+      _ref.invalidate(groupDetailProvider);
+      _ref.invalidate(groupBillsProvider);
+      _ref.invalidate(billClaimsContextProvider);
+      _ref.invalidate(memberClaimRequestContextProvider);
       return;
     }
 
@@ -255,6 +271,18 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> loadNotifications({bool? unreadOnly}) async {
     final filterUnread = unreadOnly ?? state.unreadOnly;
+    final opId = ++_loadOpId;
+    final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
+    final startedAuthenticated =
+        session.isAuthenticated && userId != null && userId.isNotEmpty;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    bool canCommit() =>
+        mounted &&
+        _loadOpId == opId &&
+        (!startedAuthenticated ||
+            _isSameAuthenticatedSession(userId, epochAtStart));
+
     state = state.copyWith(
       isLoading: true,
       unreadOnly: filterUnread,
@@ -263,16 +291,16 @@ class NotificationController extends StateNotifier<NotificationsState> {
     );
     try {
       final page = await _repo.listNotifications(unreadOnly: filterUnread);
-      if (!mounted) return;
+      if (!canCommit()) return;
       final items = filterUnread
           ? page.items.where((i) => !i.isRead).toList()
           : page.items;
       state = state.copyWith(isLoading: false, items: items);
     } on ApiError catch (e) {
-      if (!mounted) return;
+      if (!canCommit()) return;
       state = state.copyWith(isLoading: false, errorMessage: e.message);
     } catch (_) {
-      if (!mounted) return;
+      if (!canCommit()) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Không thể tải danh sách thông báo.',
@@ -282,9 +310,18 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   /// Marks a single notification read (`is_read = true`); never alters business state.
   Future<void> markAsRead(String notificationId) async {
+    final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
+    final startedAuthenticated =
+        session.isAuthenticated && userId != null && userId.isNotEmpty;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
     try {
       await _repo.markRead(notificationId);
-      if (!mounted) return;
+      if (!mounted ||
+          (startedAuthenticated &&
+              !_isSameAuthenticatedSession(userId, epochAtStart))) {
+        return;
+      }
       state = state.copyWith(
         items: state.unreadOnly
             ? state.items.where((item) => item.id != notificationId).toList()
@@ -302,19 +339,28 @@ class NotificationController extends StateNotifier<NotificationsState> {
   }
 
   Future<void> markAllAsRead() async {
+    final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
+    final startedAuthenticated =
+        session.isAuthenticated && userId != null && userId.isNotEmpty;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    bool canCommit() =>
+        mounted &&
+        (!startedAuthenticated ||
+            _isSameAuthenticatedSession(userId, epochAtStart));
     try {
       await _repo.markAllRead();
-      if (!mounted) return;
+      if (!canCommit()) return;
       state = state.copyWith(
         items: state.unreadOnly
             ? const []
             : [for (final item in state.items) item.copyWith(isRead: true)],
       );
     } on ApiError catch (e) {
-      if (!mounted) return;
+      if (!canCommit()) return;
       state = state.copyWith(errorMessage: e.message);
     } catch (_) {
-      if (!mounted) return;
+      if (!canCommit()) return;
       state = state.copyWith(
         errorMessage: 'Không thể đánh dấu đã đọc lúc này. Vui lòng thử lại.',
       );
@@ -329,26 +375,19 @@ class NotificationController extends StateNotifier<NotificationsState> {
     final userId = session.userId;
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
 
-    if (!item.isRead) {
-      await markAsRead(item.id);
-      if (!mounted) return null;
-      if (userId != null &&
-          userId.isNotEmpty &&
-          !_isSameAuthenticatedSession(userId, epochAtStart)) {
-        return null;
-      }
-    }
-
-    final latestSession = _ref.read(billSessionProvider);
-    final activeUserId = latestSession.userId;
-    if (!latestSession.isAuthenticated ||
-        activeUserId == null ||
-        activeUserId.isEmpty) {
+    if (!session.isAuthenticated || userId == null || userId.isEmpty) {
       state = state.copyWith(
         navigationBlockedMessage:
             'Vui lòng đăng nhập tài khoản để mở chi tiết thông báo.',
       );
       return null;
+    }
+
+    if (!item.isRead) {
+      await markAsRead(item.id);
+      if (!_isSameAuthenticatedSession(userId, epochAtStart)) {
+        return null;
+      }
     }
 
     final target = resolveNotificationTargetRoute(
@@ -366,11 +405,11 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (target.verificationEndpoint != null && !_ref.read(demoModeProvider)) {
       try {
         await _client.get(target.verificationEndpoint!);
-        if (!_isSameAuthenticatedSession(activeUserId, epochAtStart)) {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) {
           return null;
         }
       } on ApiError catch (e) {
-        if (!_isSameAuthenticatedSession(activeUserId, epochAtStart)) {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) {
           return null;
         }
         final msg = (e.statusCode == 403 || e.statusCode == 404)
@@ -379,7 +418,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
         state = state.copyWith(navigationBlockedMessage: msg);
         return null;
       } on NetworkUncertainException {
-        if (!_isSameAuthenticatedSession(activeUserId, epochAtStart)) {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) {
           return null;
         }
         state = state.copyWith(
@@ -457,15 +496,15 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> bootstrapAuthenticatedSession() async {
     final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
     final isDemo = _ref.read(demoModeProvider);
-    if (!session.isAuthenticated) return;
-    final scope = session.scopeNamespace;
+    if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
 
     if (state.items.isEmpty && !state.isLoading) {
       try {
         final page = await _repo.listNotifications(unreadOnly: false);
-        if (mounted &&
-            _ref.read(billSessionProvider).scopeNamespace == scope &&
+        if (_isSameAuthenticatedSession(userId, epochAtStart) &&
             state.items.isEmpty) {
           state = state.copyWith(items: page.items, clearError: true);
         }
@@ -474,9 +513,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
       }
     }
 
-    if (!mounted ||
-        isDemo ||
-        _ref.read(billSessionProvider).scopeNamespace != scope) {
+    if (isDemo || !_isSameAuthenticatedSession(userId, epochAtStart)) {
       return;
     }
     try {
@@ -493,31 +530,42 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
 
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final syncSeq = ++_fcmSyncSeq;
     final String? token;
     if (explicitToken != null) {
       token = explicitToken.trim();
     } else {
       final granted = await _push.requestPermission();
-      if (!_isSameAuthenticatedSession(userId, epochAtStart) || !granted) {
+      if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
+          _fcmSyncSeq != syncSeq ||
+          !granted) {
         return;
       }
       final fetched = await _push.getToken();
-      if (!_isSameAuthenticatedSession(userId, epochAtStart)) return;
+      if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
+          _fcmSyncSeq != syncSeq) {
+        return;
+      }
       token = fetched?.trim();
     }
     if (token == null || token.isEmpty) return;
     if (_registeredUserId == userId && _registeredFcmToken == token) return;
 
+    await _repo.registerFcmToken(fcmToken: token);
+    if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
+        _fcmSyncSeq != syncSeq) {
+      return;
+    }
     final previousToken =
         (_registeredUserId == userId && _registeredFcmToken != token)
             ? _registeredFcmToken
             : null;
-    await _repo.registerFcmToken(fcmToken: token);
-    if (!_isSameAuthenticatedSession(userId, epochAtStart)) return;
     _registeredUserId = userId;
     _registeredFcmToken = token;
 
-    if (previousToken != null && previousToken.isNotEmpty) {
+    if (previousToken != null &&
+        previousToken.isNotEmpty &&
+        previousToken != token) {
       try {
         await _repo.unregisterFcmToken(previousToken);
       } catch (_) {
@@ -530,14 +578,27 @@ class NotificationController extends StateNotifier<NotificationsState> {
       syncFcmToken(explicitToken: token);
 
   Future<void> clearFcmToken() async {
+    final isDemo = _ref.read(demoModeProvider);
     String? token = _registeredFcmToken;
     _registeredFcmToken = null;
     _registeredUserId = null;
+    if (isDemo) return;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final userIdAtStart = _ref.read(billSessionProvider).userId;
     if (token == null || token.isEmpty) {
       try {
         token = (await _push.getToken())?.trim();
       } catch (_) {
         token = null;
+      }
+      if (!mounted) return;
+      try {
+        if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
+            _ref.read(billSessionProvider).userId != userIdAtStart) {
+          return;
+        }
+      } catch (_) {
+        return;
       }
     }
     if (token == null || token.isEmpty) return;

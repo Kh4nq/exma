@@ -27,6 +27,7 @@ class PushRoutingCoordinator {
   StreamSubscription<PushPayload>? _foregroundSub;
   StreamSubscription<PushPayload>? _openedSub;
   PushPayload? _pendingInitialPayload;
+  bool _discardInitialMessage = false;
   int _openOpId = 0;
   bool _started = false;
   bool _disposed = false;
@@ -38,12 +39,16 @@ class PushRoutingCoordinator {
         _scaffoldMessengerKey = scaffoldMessengerKey;
 
   bool _isSameAuthenticatedSession(String userId, int epochAtStart) {
-    final session = _ref.read(billSessionProvider);
-    final currentEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
-    return !_disposed &&
-        session.isAuthenticated &&
-        session.userId == userId &&
-        currentEpoch == epochAtStart;
+    if (_disposed) return false;
+    try {
+      final session = _ref.read(billSessionProvider);
+      final currentEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
+      return session.isAuthenticated &&
+          session.userId == userId &&
+          currentEpoch == epochAtStart;
+    } catch (_) {
+      return false;
+    }
   }
 
   void start() {
@@ -72,7 +77,9 @@ class PushRoutingCoordinator {
     } catch (_) {
       return;
     }
-    if (_disposed || initial == null || initial.isEmpty) return;
+    if (_disposed || _discardInitialMessage || initial == null || initial.isEmpty) {
+      return;
+    }
 
     final session = _ref.read(billSessionProvider);
     if (session.isAuthenticated) {
@@ -101,6 +108,7 @@ class PushRoutingCoordinator {
             next.isAuthenticated &&
             prev?.userId != next.userId);
     if (shouldClearPending) {
+      _discardInitialMessage = true;
       _pendingInitialPayload = null;
     }
 
@@ -108,14 +116,37 @@ class PushRoutingCoordinator {
         !(prev?.isAuthenticated ?? false) &&
         _pendingInitialPayload != null) {
       final pending = _pendingInitialPayload!;
+      final expectedUserId = next.userId;
+      final expectedEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
       _pendingInitialPayload = null;
-      Future.microtask(() => openPushPayload(pending));
+      Future.microtask(() {
+        if (_disposed) return;
+        if (expectedUserId != null &&
+            expectedUserId.isNotEmpty &&
+            !_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
+          return;
+        }
+        unawaited(
+          openPushPayload(
+            pending,
+            expectedUserId: expectedUserId,
+            expectedEpoch: expectedEpoch,
+          ),
+        );
+      });
     }
   }
 
   void _handleForegroundMessage(PushPayload payload) {
     if (_disposed || payload.isEmpty || _ref.read(demoModeProvider)) return;
-    if (!_ref.read(billSessionProvider).isAuthenticated) return;
+    final session = _ref.read(billSessionProvider);
+    final capturedUserId = session.userId;
+    if (!session.isAuthenticated ||
+        capturedUserId == null ||
+        capturedUserId.isEmpty) {
+      return;
+    }
+    final capturedEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
 
     _ref
         .read(notificationControllerProvider.notifier)
@@ -151,7 +182,21 @@ class PushRoutingCoordinator {
               ? null
               : SnackBarAction(
                   label: 'Xem',
-                  onPressed: () => unawaited(openPushPayload(payload)),
+                  onPressed: () {
+                    if (!_isSameAuthenticatedSession(
+                      capturedUserId,
+                      capturedEpoch,
+                    )) {
+                      return;
+                    }
+                    unawaited(
+                      openPushPayload(
+                        payload,
+                        expectedUserId: capturedUserId,
+                        expectedEpoch: capturedEpoch,
+                      ),
+                    );
+                  },
                 ),
         ),
       );
@@ -159,6 +204,7 @@ class PushRoutingCoordinator {
 
   void _handleOpenedNotification(PushPayload payload) {
     if (_disposed || payload.isEmpty) return;
+    _discardInitialMessage = true;
 
     final session = _ref.read(billSessionProvider);
     if (session.mode == AppMode.unauthenticated && !session.sessionExpired) {
@@ -168,28 +214,43 @@ class PushRoutingCoordinator {
     unawaited(openPushPayload(payload));
   }
 
-  Future<void> openPushPayload(PushPayload payload) async {
+  Future<void> openPushPayload(
+    PushPayload payload, {
+    String? expectedUserId,
+    int? expectedEpoch,
+  }) async {
     if (_disposed || payload.isEmpty) return;
+    if (expectedUserId != null &&
+        expectedEpoch != null &&
+        !_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
+      return;
+    }
 
     final opId = ++_openOpId;
     final session = _ref.read(billSessionProvider);
-    final userId = session.userId;
-    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final userId = expectedUserId ?? session.userId;
+    final startedAuthenticated =
+        session.isAuthenticated && userId != null && userId.isNotEmpty;
+    final epochAtStart =
+        expectedEpoch ?? _ref.read(tokenStoreProvider).sessionEpoch;
 
     final route = await _ref
         .read(notificationControllerProvider.notifier)
         .resolveAndOpenPush(payload);
     if (_disposed || _openOpId != opId) return;
-    if (userId != null &&
-        userId.isNotEmpty &&
-        !_isSameAuthenticatedSession(userId, epochAtStart)) {
-      return;
+    if (startedAuthenticated) {
+      if (!_isSameAuthenticatedSession(userId, epochAtStart)) return;
+    } else {
+      try {
+        if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart) return;
+      } catch (_) {
+        return;
+      }
     }
 
     if (route != null) {
       final router = _ref.read(billRouterProvider);
-      final currentUri = router.state.uri.toString();
-      if (currentUri != route) {
+      if (router.state.uri.path != route) {
         router.push(route);
       }
       return;

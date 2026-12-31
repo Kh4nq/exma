@@ -68,6 +68,7 @@ class ExmaFirebaseMessagingService : FirebaseMessagingService() {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(ExmaPushPlugin.EXTRA_FROM_PUSH, "1")
+            putExtra(ExmaPushPlugin.EXTRA_PUSH_CONSUMED, false)
             for ((key, value) in payload) {
                 putExtra(key, value)
             }
@@ -103,6 +104,10 @@ class ExmaFirebaseMessagingService : FirebaseMessagingService() {
             .setContentIntent(contentIntent)
             .build()
 
-        NotificationManagerCompat.from(this).notify(notifId, notification)
+        try {
+            NotificationManagerCompat.from(this).notify(notifId, notification)
+        } catch (_: SecurityException) {
+            // Permission may have been revoked between check and notify on Android 13+.
+        }
     }
 }

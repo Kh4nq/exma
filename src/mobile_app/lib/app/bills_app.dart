@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/bills/application/bill_providers.dart';
+import '../features/notifications/application/notification_controller.dart';
 import '../features/notifications/application/push_routing_coordinator.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -44,13 +45,15 @@ class BillsApp extends ConsumerStatefulWidget {
   ConsumerState<BillsApp> createState() => _BillsAppState();
 }
 
-class _BillsAppState extends ConsumerState<BillsApp> {
+class _BillsAppState extends ConsumerState<BillsApp>
+    with WidgetsBindingObserver {
   final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
   late final PushRoutingCoordinator _pushCoordinator;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pushCoordinator = PushRoutingCoordinator(
       ref: ref,
       scaffoldMessengerKey: _scaffoldMessengerKey,
@@ -60,8 +63,17 @@ class _BillsAppState extends ConsumerState<BillsApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pushCoordinator.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ref.read(billSessionProvider).isAuthenticated) {
+      ref.read(notificationControllerProvider.notifier).refreshRelatedData();
+    }
   }
 
   @override
