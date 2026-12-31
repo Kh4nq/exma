@@ -238,6 +238,9 @@ def issue_quick_pair_settlement(
     current_user: User = Depends(get_current_user),
 ):
     payload = body.model_dump(mode="json")
+    # Preserve the request hash for retries from clients predating this field.
+    if body.expected_available_net_vnd is None:
+        payload.pop("expected_available_net_vnd")
     cached, req_hash = check_idempotency(
         db,
         actor_user_id=current_user.id,

@@ -314,8 +314,12 @@ void main() {
     await t.enterText(find.byKey(const Key('quick-amount')), '100.000');
     await t.enterText(find.byKey(const Key('quick-note')), '  Trả trước  ');
     await tap(t, 'Tạo yêu cầu');
-    expect(api.bodies.single,
-        {'counterparty_id': 'an', 'amount_vnd': 100000, 'note': 'Trả trước'});
+    expect(api.bodies.single, {
+      'counterparty_id': 'an',
+      'expected_available_net_vnd': -250000,
+      'amount_vnd': 100000,
+      'note': 'Trả trước'
+    });
     api.failure = null;
     await tap(t, 'Gửi lại yêu cầu');
     expect(api.keys.length, 2);
@@ -358,6 +362,25 @@ void main() {
           isNull);
     }
     expect(api.paths, isEmpty);
+  });
+  testWidgets('collection sends positive balance and never retries a reversal',
+      (t) async {
+    final api = _Api()
+      ..available = 250000
+      ..failure = const ApiError(
+          statusCode: 409, code: 'PAIR_BALANCE_CHANGED', message: '');
+    await open(t, api);
+    expect(find.text('An trả cho bạn'), findsOneWidget);
+    await tap(t, 'Tạo yêu cầu');
+    expect(api.bodies.single, {
+      'counterparty_id': 'an',
+      'expected_available_net_vnd': 250000,
+      'amount_vnd': 250000
+    });
+    expect(api.reads, greaterThanOrEqualTo(2));
+    expect(find.textContaining('kiểm tra lại người trả'), findsOneWidget);
+    expect(find.text('Gửi lại yêu cầu'), findsNothing);
+    expect(find.text('Tạo yêu cầu'), findsNothing);
   });
   for (final status in [409, 422]) {
     testWidgets('$status refreshes without resubmitting', (t) async {

@@ -83,7 +83,11 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
       } else if (allowed && fresh.data.available == pair.available) {
         posted = true;
         final batch = await ref.read(quickPairRepositoryProvider).issue(
-            peer: pair.userId, amount: value, note: note.text, key: requestKey);
+            peer: pair.userId,
+            amount: value,
+            expectedAvailableNetVnd: pair.available,
+            note: note.text,
+            key: requestKey);
         id = batch.transfers.single.id;
       }
     } catch (e) {
@@ -105,8 +109,9 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
         return;
       }
       if (e is ApiError && (e.statusCode == 409 || e.statusCode == 422)) {
-        message =
-            'Khoản nợ đã thay đổi hoặc không còn khả dụng. Kiểm tra lại trước khi tạo yêu cầu mới.';
+        message = e.code == 'PAIR_BALANCE_CHANGED'
+            ? 'Số dư đã thay đổi. Hãy kiểm tra lại người trả và số tiền.'
+            : 'Khoản nợ đã thay đổi hoặc không còn khả dụng. Kiểm tra lại trước khi tạo yêu cầu mới.';
         try {
           await ref
               .read(remoteCounterpartyDebtRepositoryProvider)

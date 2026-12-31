@@ -34,6 +34,11 @@ class QuickPairSettlementRequest(BaseModel):
 
     counterparty_id: str = Field(..., min_length=1)
     amount_vnd: int | None = Field(default=None, le=1_000_000_000_000)
+    expected_available_net_vnd: int | None = Field(
+        default=None,
+        strict=True,
+        description="Signed available_net_vnd reviewed by the caller. Negative to pay, positive to collect.",
+    )
     note: str | None = Field(default=None, max_length=300)
 
     @field_validator("counterparty_id")

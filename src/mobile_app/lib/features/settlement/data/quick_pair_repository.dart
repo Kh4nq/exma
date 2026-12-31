@@ -12,9 +12,11 @@ class QuickPairRepository {
   Future<SettlementBatchDto> issue(
       {required String peer,
       required int amount,
+      required int expectedAvailableNetVnd,
       required String note,
       required String key}) async {
     if (amount <= 0 ||
+        amount > expectedAvailableNetVnd.abs() ||
         amount > 1000000000000 ||
         peer.trim().isEmpty ||
         note.trim().runes.length > 300) {
@@ -23,6 +25,7 @@ class QuickPairRepository {
     final result = await _client.post('/settlements/quick-pair',
         body: {
           'counterparty_id': peer,
+          'expected_available_net_vnd': expectedAvailableNetVnd,
           // Bound even full payments to the amount explicitly reviewed.
           'amount_vnd': amount,
           if (note.trim().isNotEmpty) 'note': note.trim(),

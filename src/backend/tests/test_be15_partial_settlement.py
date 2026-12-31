@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -99,6 +100,68 @@ def _report_and_confirm_transfer(
             json={"expected_version": tr_next["version"]},
         ),
         200,
+    )
+
+
+def test_quick_pair_rejects_changed_signed_balance_before_reserving(
+    client: TestClient, db_session: Session
+) -> None:
+    an, an_tok = create_verified_user(db_session, email="guard.an@example.com", display_name="An")
+    binh, binh_tok = create_verified_user(
+        db_session, email="guard.binh@example.com", display_name="Bình"
+    )
+    _create_confirmed_direct_bill(
+        client, an_tok, title="Lunch", amount_vnd=250_000, beneficiary_ids=[binh.id]
+    )
+    endpoint = "/api/v1/settlements/quick-pair"
+    preview = assert_ok_envelope(
+        client.get(f"/api/v1/debts/counterparties/{an.id}", headers=auth_headers(binh_tok)), 200
+    )
+    assert preview["available_net_vnd"] == -250_000
+    # Another transaction commits between the last GET and POST. Same magnitude,
+    # opposite direction, so a check against abs(available) alone is insufficient.
+    _create_confirmed_direct_bill(
+        client, binh_tok, title="Dinner", amount_vnd=500_000, beneficiary_ids=[an.id]
+    )
+    for token, peer, expected in (
+        (binh_tok, an.id, preview["available_net_vnd"]),
+        (an_tok, binh.id, 250_000),
+        (binh_tok, an.id, 300_000),
+    ):
+        for amount in (100_000, 250_000, None):
+            resp = client.post(
+                endpoint,
+                headers=auth_headers(token, idempotency_key=uuid7_str()),
+                json={
+                    "counterparty_id": peer,
+                    "amount_vnd": amount,
+                    "expected_available_net_vnd": expected,
+                },
+            )
+            assert_error_envelope(resp, 409, "PAIR_BALANCE_CHANGED")
+    assert db_session.scalar(select(SettlementBatch.id)) is None
+    assert db_session.scalar(select(TransferItem.id)) is None
+    assert all(ob.reserved_amount_vnd == 0 for ob in db_session.scalars(select(ObligationLedger)))
+
+    # After explicit review the creditor can collect. Retries return the original
+    # transfer even though that transfer has already reduced the available sum.
+    headers = auth_headers(binh_tok, idempotency_key=uuid7_str())
+    payload = {
+        "counterparty_id": an.id,
+        "amount_vnd": 100_000,
+        "expected_available_net_vnd": 250_000,
+    }
+    batch = assert_ok_envelope(client.post(endpoint, headers=headers, json=payload), 201)
+    assert batch["transfers"][0]["from_user_id"] == an.id
+    assert batch["transfers"][0]["to_user_id"] == binh.id
+    replay = assert_ok_envelope(client.post(endpoint, headers=headers, json=payload), 201)
+    assert replay["id"] == batch["id"]
+    assert_error_envelope(
+        client.post(
+            endpoint, headers=headers, json={**payload, "expected_available_net_vnd": -250_000}
+        ),
+        409,
+        "IDEMPOTENCY_PAYLOAD_MISMATCH",
     )
 
 
@@ -632,10 +695,12 @@ def test_legacy_full_settlement_respects_active_partial_reservation(
     assert all(s.is_partial is True for s in sources)
 
 
+@pytest.mark.parametrize("expected_net", [None, -250_000])
 def test_concurrent_quick_pair_partial_never_over_reserves(
     client: TestClient,
     db_session: Session,
     pg_session_factory: sessionmaker[Session],
+    expected_net: int | None,
 ) -> None:
     an, an_tok = create_verified_user(
         db_session, email="be15.race1.an@example.com", display_name="An"
@@ -647,15 +712,18 @@ def test_concurrent_quick_pair_partial_never_over_reserves(
         client, an_tok, title="Race 250k", amount_vnd=250_000, beneficiary_ids=[binh.id]
     )
 
-    # 4 threads each trying to reserve 100k out of 250k -> exactly 2 succeed (200k), 2 get 422
+    # With a reviewed balance only the first reservation may use that snapshot.
+    an_id, binh_id = an.id, binh.id
     def _issue_100k() -> int:
         with pg_session_factory() as s:
             try:
                 settlement_service.issue_quick_pair_settlement(
                     s,
-                    current_user_id=binh.id,
+                    current_user_id=binh_id,
                     body=QuickPairSettlementRequest(
-                        counterparty_id=an.id, amount_vnd=100_000
+                        counterparty_id=an_id,
+                        amount_vnd=100_000,
+                        expected_available_net_vnd=expected_net,
                     ),
                 )
                 s.commit()
@@ -667,13 +735,15 @@ def test_concurrent_quick_pair_partial_never_over_reserves(
     with ThreadPoolExecutor(max_workers=4) as pool:
         codes = list(pool.map(lambda _: _issue_100k(), range(4)))
 
-    assert sorted(codes) == [201, 201, 422, 422]
+    assert sorted(codes) == (
+        [201, 201, 422, 422] if expected_net is None else [201, 409, 409, 409]
+    )
     db_session.expire_all()
     ob = db_session.scalar(
         select(ObligationLedger).where(ObligationLedger.bill_id == bill["id"])
     )
     assert ob is not None
-    assert ob.reserved_amount_vnd == 200_000
+    assert ob.reserved_amount_vnd == (200_000 if expected_net is None else 100_000)
     assert ob.remaining_amount_vnd == 250_000
     assert ob.status == "OPEN"
 
