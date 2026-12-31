@@ -135,12 +135,18 @@ class NotificationController extends StateNotifier<NotificationsState> {
   PushMessagingGateway get _push => _ref.read(pushMessagingGatewayProvider);
 
   bool _isSameAuthenticatedSession(String userId, int epochAtStart) {
-    final session = _ref.read(billSessionProvider);
-    final currentEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
-    return mounted &&
-        session.isAuthenticated &&
-        session.userId == userId &&
-        currentEpoch == epochAtStart;
+    if (!mounted) return false;
+    try {
+      final session = _ref.read(billSessionProvider);
+      final currentEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
+      return session.isAuthenticated &&
+          session.userId == userId &&
+          currentEpoch == epochAtStart;
+    } catch (_) {
+      // Riverpod marks this provider outdated synchronously when
+      // billSessionProvider switches before dispose() runs.
+      return false;
+    }
   }
 
   void reset() {

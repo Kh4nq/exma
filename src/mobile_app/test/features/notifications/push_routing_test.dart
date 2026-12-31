@@ -1,0 +1,857 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:exma_mobile/app/bills_app.dart';
+import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/core/network/api_client.dart';
+import 'package:exma_mobile/core/network/api_error.dart';
+import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/network/network_providers.dart';
+import 'package:exma_mobile/core/session/session_state.dart';
+import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/core/storage/storage_providers.dart';
+import 'package:exma_mobile/features/auth/application/auth_controller.dart';
+import 'package:exma_mobile/features/auth/data/remote_auth_repository.dart';
+import 'package:exma_mobile/features/bills/application/bill_providers.dart';
+import 'package:exma_mobile/features/notifications/application/notification_controller.dart';
+import 'package:exma_mobile/features/notifications/data/firebase_push_messaging_gateway.dart';
+import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
+import 'package:exma_mobile/features/notifications/domain/push_messaging_gateway.dart';
+
+class _ControllablePushGateway implements PushMessagingGateway {
+  String? token;
+  PushPayload? initialMessage;
+  Future<bool> Function()? onRequestPermission;
+
+  final _tokenRefreshController = StreamController<String>.broadcast();
+  final _foregroundController = StreamController<PushPayload>.broadcast();
+  final _openedController = StreamController<PushPayload>.broadcast();
+
+  _ControllablePushGateway({
+    this.token = 'tok_initial_123456',
+    this.initialMessage,
+  });
+
+  void emitTokenRefresh(String nextToken) =>
+      _tokenRefreshController.add(nextToken);
+
+  void emitForeground(PushPayload payload) =>
+      _foregroundController.add(payload);
+
+  void emitOpened(PushPayload payload) => _openedController.add(payload);
+
+  @override
+  Future<bool> requestPermission() async {
+    if (onRequestPermission != null) return onRequestPermission!();
+    return true;
+  }
+
+  @override
+  Future<String?> getToken() async => token;
+
+  @override
+  Future<PushPayload?> getInitialMessage() async {
+    final msg = initialMessage;
+    initialMessage = null;
+    return msg;
+  }
+
+  @override
+  Stream<String> get onTokenRefresh => _tokenRefreshController.stream;
+
+  @override
+  Stream<PushPayload> get onForegroundMessage => _foregroundController.stream;
+
+  @override
+  Stream<PushPayload> get onNotificationOpened => _openedController.stream;
+
+  Future<void> dispose() async {
+    await _tokenRefreshController.close();
+    await _foregroundController.close();
+    await _openedController.close();
+  }
+}
+
+class _RecordingApiClient implements ApiClient {
+  final List<String> calls = [];
+  final List<Map<String, dynamic>> registeredTokenBodies = [];
+  final Map<String, Future<ApiResponse<Map<String, dynamic>>> Function()>
+      handlers = {};
+
+  static ApiResponse<Map<String, dynamic>> ok(Map<String, dynamic> data) =>
+      ApiResponse(
+        data: data,
+        requestId: 'req_dp15b',
+        serverTime: DateTime.utc(2026, 12, 31, 12, 0),
+      );
+
+  ApiResponse<Map<String, dynamic>> _defaultGetResponse(String path) {
+    if (path == '/users/me') {
+      return ok({
+        'id': 'u_chi',
+        'email': 'chi@example.com',
+        'display_name': 'Chi',
+      });
+    }
+    if (path == '/debts/summary') {
+      return ok({
+        'my_to_receive_vnd': 0,
+        'my_to_pay_vnd': 0,
+        'counterparty_net': const [],
+        'member_balances': const [],
+        'open_obligations': const [],
+        'active_batches': const [],
+      });
+    }
+    if (path == '/debts/counterparties' ||
+        path == '/notifications' ||
+        path == '/bills' ||
+        path == '/groups' ||
+        path == '/invitations/incoming' ||
+        path == '/settlements') {
+      return ok({'items': const [], 'unread_count': 0, 'has_more': false});
+    }
+    if (path.startsWith('/debts/counterparties/')) {
+      final uid = path.split('/').last;
+      return ok({
+        'user_id': uid,
+        'display_name': 'An',
+        'net_balance_vnd': -150000,
+        'available_net_vnd': -150000,
+        'active_transfers': const [],
+        'total': 0,
+        'items': const [],
+      });
+    }
+    if (path.startsWith('/transfers/')) {
+      final tid = path.split('/').last;
+      return ok({
+        'id': tid,
+        'batch_id': 'batch_1',
+        'from_user_id': 'u_chi',
+        'from_display_name': 'Chi',
+        'to_user_id': 'u_an',
+        'to_display_name': 'An',
+        'amount_vnd': 100000,
+        'status': 'PENDING_CONFIRMATION',
+        'version': 1,
+      });
+    }
+    if (path.startsWith('/claim-requests/')) {
+      final rid = path.split('/').last;
+      return ok({
+        'id': rid,
+        'bill_id': 'b_group_1',
+        'bill_version': 1,
+        'bill_content_version': 1,
+        'status': 'OPEN',
+        'created_at': '2026-12-31T08:00:00Z',
+        'submissions': const [],
+      });
+    }
+    return ok({'items': const []});
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
+  }) async {
+    calls.add('GET $path');
+    final handler = handlers['GET $path'];
+    if (handler != null) return handler();
+    return _defaultGetResponse(path);
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> post(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) async {
+    calls.add('POST $path');
+    if (path == '/devices/fcm-token' && body is Map) {
+      registeredTokenBodies.add(Map<String, dynamic>.from(body));
+    }
+    final handler = handlers['POST $path'];
+    if (handler != null) return handler();
+    if (path.endsWith('/read')) {
+      final id = path.split('/')[2];
+      return ok({
+        'id': id,
+        'event_type': 'DEBT_REMINDER',
+        'resource_type': 'DEBTS',
+        'resource_id': 'u_an',
+        'title': 'Nhắc nhở',
+        'body': 'An nhắc nợ',
+        'is_read': true,
+        'created_at': '2026-12-31T08:00:00Z',
+      });
+    }
+    return ok({'ok': true});
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> delete(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) async {
+    calls.add('DELETE $path');
+    final handler = handlers['DELETE $path'];
+    if (handler != null) return handler();
+    return ok({'ok': true});
+  }
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> put(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> patch(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> postMultipart(
+    String path, {
+    required String fileField,
+    required String filePath,
+    List<int>? fileBytes,
+    String? fileName,
+    Map<String, String>? fields,
+    String? idempotencyKey,
+    bool includeAuth = true,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<int>> getBytes(String path, {bool includeAuth = true}) =>
+      throw UnimplementedError();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+
+  test(
+      'PushPayload parsing and resolveNotificationTargetRoute cover DEBT_REMINDER, TRANSFER, INVITATION, and CLAIM_REQUEST',
+      () {
+    final shortForm = PushPayload.fromMap({
+      'notification_id': '  n_1  ',
+      'type': 'DEBT_REMINDER',
+      'ref_type': 'DEBTS',
+      'ref_id': ' u_an ',
+      'title': 'Nhắc nhở công nợ',
+      'body': 150000,
+    });
+    expect(shortForm.notificationId, 'n_1');
+    expect(shortForm.eventType, 'DEBT_REMINDER');
+    expect(shortForm.resourceType, 'DEBTS');
+    expect(shortForm.resourceId, 'u_an');
+    expect(shortForm.body, '150000');
+    expect(shortForm.isEmpty, isFalse);
+
+    final fullForm = PushPayload.fromMap({
+      'notification_id': '   ',
+      'event_type': 'CLAIM_REQUEST_OPENED',
+      'resource_type': 'CLAIM_REQUEST',
+      'resource_id': 'cr_1',
+    });
+    expect(fullForm.notificationId, isNull);
+    expect(fullForm.isEmpty, isFalse);
+
+    expect(PushPayload.fromMap(const {}).isEmpty, isTrue);
+
+    final remPair = resolveNotificationTargetRoute(
+      'DEBTS',
+      'u_an',
+      eventType: 'DEBT_REMINDER',
+    );
+    expect(remPair?.path, '/debts/pair/u_an');
+    expect(remPair?.verificationEndpoint, '/debts/counterparties/u_an');
+
+    final remFallback = resolveNotificationTargetRoute(
+      'DEBTS',
+      '',
+      eventType: 'DEBT_REMINDER',
+    );
+    expect(remFallback?.path, '/debts');
+    expect(remFallback?.verificationEndpoint, isNull);
+
+    final remTransfer = resolveNotificationTargetRoute(
+      'TRANSFER',
+      'tr_9',
+      eventType: 'DEBT_REMINDER',
+    );
+    expect(remTransfer?.path, '/transfers/tr_9');
+    expect(remTransfer?.verificationEndpoint, '/transfers/tr_9');
+
+    final inv = resolveNotificationTargetRoute('INVITATION', '');
+    expect(inv?.path, '/groups');
+    expect(inv?.verificationEndpoint, isNull);
+
+    final claim = resolveNotificationTargetRoute('CLAIM_REQUEST', 'cr_1');
+    expect(claim?.path, '/claims/cr_1');
+    expect(claim?.verificationEndpoint, '/claim-requests/cr_1');
+
+    expect(resolveNotificationTargetRoute('UNKNOWN', 'x'), isNull);
+  });
+
+  test(
+      'FirebasePushMessagingGateway bridges MethodChannel, handles Android 13+ permission, falls back safely on MissingPluginException, and respects pushPlatformOverrides',
+      () async {
+    const channel = MethodChannel(FirebasePushMessagingGateway.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    var permissionResult = true;
+    String? tokenResult = '  tok_android_123456  ';
+    Map<Object?, Object?>? initialResult = {
+      'notification_id': 'n_init',
+      'type': 'DEBT_REMINDER',
+      'ref_type': 'DEBTS',
+      'ref_id': 'u_an',
+      'title': 'Nhắc nợ',
+      'body': 'An nhắc bạn',
+    };
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'requestPermission':
+          return permissionResult;
+        case 'getToken':
+          return tokenResult;
+        case 'getInitialMessage':
+          final value = initialResult;
+          initialResult = null;
+          return value;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final gateway = FirebasePushMessagingGateway(channel: channel);
+    addTearDown(gateway.dispose);
+
+    expect(await gateway.requestPermission(), isTrue);
+    permissionResult = false;
+    expect(await gateway.requestPermission(), isFalse);
+
+    expect(await gateway.getToken(), 'tok_android_123456');
+    tokenResult = '   ';
+    expect(await gateway.getToken(), isNull);
+
+    final initial = await gateway.getInitialMessage();
+    expect(initial?.notificationId, 'n_init');
+    expect(initial?.resourceType, 'DEBTS');
+    expect(initial?.resourceId, 'u_an');
+    expect(await gateway.getInitialMessage(), isNull);
+
+    final refreshedTokens = <String>[];
+    final foregroundPayloads = <PushPayload>[];
+    final openedPayloads = <PushPayload>[];
+    final s1 = gateway.onTokenRefresh.listen(refreshedTokens.add);
+    final s2 = gateway.onForegroundMessage.listen(foregroundPayloads.add);
+    final s3 = gateway.onNotificationOpened.listen(openedPayloads.add);
+    addTearDown(() async {
+      await s1.cancel();
+      await s2.cancel();
+      await s3.cancel();
+    });
+
+    Future<void> emitNative(String method, Object? args) async {
+      final data = const StandardMethodCodec().encodeMethodCall(
+        MethodCall(method, args),
+      );
+      await messenger.handlePlatformMessage(channel.name, data, (_) {});
+    }
+
+    await emitNative('onTokenRefresh', '  tok_rotated_999  ');
+    await emitNative('onTokenRefresh', '   ');
+    await emitNative('onForegroundMessage', const <String, String>{});
+    await emitNative('onForegroundMessage', {
+      'type': 'TRANSFER_REPORTED',
+      'ref_type': 'TRANSFER',
+      'ref_id': 'tr_fg',
+      'title': 'Đã báo chuyển',
+    });
+    await emitNative('onNotificationOpened', {
+      'type': 'CLAIM_REQUEST_OPENED',
+      'ref_type': 'CLAIM_REQUEST',
+      'ref_id': 'cr_bg',
+    });
+
+    expect(refreshedTokens, ['tok_rotated_999']);
+    expect(foregroundPayloads, hasLength(1));
+    expect(foregroundPayloads.single.resourceId, 'tr_fg');
+    expect(openedPayloads, hasLength(1));
+    expect(openedPayloads.single.resourceId, 'cr_bg');
+
+    // MissingPluginException fallback on a separate gateway instance.
+    messenger.setMockMethodCallHandler(channel, null);
+    final missingGateway = FirebasePushMessagingGateway(channel: channel);
+    addTearDown(missingGateway.dispose);
+    expect(await missingGateway.getInitialMessage(), isNull);
+    expect(await missingGateway.requestPermission(), isFalse);
+    expect(await missingGateway.getToken(), isNull);
+
+    // Platform composition checks.
+    final androidContainer = ProviderContainer(
+      overrides: pushPlatformOverrides(
+        platform: TargetPlatform.android,
+        web: false,
+      ),
+    );
+    addTearDown(androidContainer.dispose);
+    expect(
+      androidContainer.read(pushMessagingGatewayProvider),
+      isA<FirebasePushMessagingGateway>(),
+    );
+
+    final webContainer = ProviderContainer(
+      overrides: pushPlatformOverrides(
+        platform: TargetPlatform.android,
+        web: true,
+      ),
+    );
+    addTearDown(webContainer.dispose);
+    expect(
+      webContainer.read(pushMessagingGatewayProvider),
+      isA<NoopPushMessagingGateway>(),
+    );
+
+    final iosContainer = ProviderContainer(
+      overrides: pushPlatformOverrides(
+        platform: TargetPlatform.iOS,
+        web: false,
+      ),
+    );
+    addTearDown(iosContainer.dispose);
+    expect(
+      iosContainer.read(pushMessagingGatewayProvider),
+      isA<NoopPushMessagingGateway>(),
+    );
+  });
+
+  testWidgets(
+      'Cold start via ExmaApp restores session and routes DEBT_REMINDER to /debts/pair/:userId',
+      (t) async {
+    final client = _RecordingApiClient();
+    final tokenStore = InMemoryTokenStore();
+    await tokenStore.writeAccessToken('jwt_chi');
+    final gateway = _ControllablePushGateway(
+      initialMessage: const PushPayload(
+        notificationId: 'n_cold_1',
+        eventType: 'DEBT_REMINDER',
+        resourceType: 'DEBTS',
+        resourceId: 'u_an',
+        title: 'Nhắc nhở công nợ',
+        body: 'An nhắc bạn thanh toán',
+      ),
+    );
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const ExmaApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+    expect(
+      router.state.uri.toString(),
+      '/debts/pair/u_an',
+    );
+    expect(client.calls, contains('GET /debts/counterparties/u_an'));
+    expect(client.calls, contains('POST /notifications/n_cold_1/read'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Foreground banner, lock-screen opens (INVITATION, CLAIM_REQUEST, DEBT_REMINDER), and app resume refresh authoritative server data',
+      (t) async {
+    final client = _RecordingApiClient();
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_chi',
+          displayName: 'Chi',
+          email: 'chi@example.com',
+          accessToken: 'jwt_chi_fg',
+        );
+    await t.pumpAndSettle();
+    final router = container.read(billRouterProvider);
+    client.calls.clear();
+
+    // 1. Foreground TRANSFER_REPORTED shows banner, refreshes data, and does not auto-navigate.
+    gateway.emitForeground(const PushPayload(
+      notificationId: 'n_fg_tr',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_1',
+      title: 'Đã báo chuyển tiền',
+      body: 'Chi vừa báo chuyển 100.000 đ',
+    ));
+    await t.pumpAndSettle();
+
+    expect(
+      router.state.uri.toString(),
+      '/home',
+    );
+    expect(find.byKey(const Key('push-foreground-banner')), findsOneWidget);
+    expect(client.calls, contains('GET /notifications'));
+    expect(client.calls, contains('GET /debts/counterparties'));
+    expect(client.calls, contains('GET /bills'));
+
+    // Tapping "Xem" verifies server permission, marks read, and navigates.
+    await t.tap(find.text('Xem'));
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/transfers/tr_1',
+    );
+    expect(client.calls, contains('GET /transfers/tr_1'));
+    expect(client.calls, contains('POST /notifications/n_fg_tr/read'));
+
+    // 2. Lock-screen / background INVITATION -> /groups.
+    router.go('/home');
+    await t.pumpAndSettle();
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_bg_inv',
+      eventType: 'GROUP_INVITATION',
+      resourceType: 'INVITATION',
+      resourceId: 'inv_1',
+      title: 'Lời mời nhóm',
+      body: 'An mời bạn vào Nhà chung',
+    ));
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/groups',
+    );
+    expect(client.calls, contains('POST /notifications/n_bg_inv/read'));
+
+    // 3. Lock-screen / background CLAIM_REQUEST -> /claims/cr_1.
+    router.go('/home');
+    await t.pumpAndSettle();
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_bg_cr',
+      eventType: 'CLAIM_REQUEST_OPENED',
+      resourceType: 'CLAIM_REQUEST',
+      resourceId: 'cr_1',
+      title: 'Yêu cầu chọn món',
+      body: 'Hãy chọn món bạn dùng',
+    ));
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/claims/cr_1',
+    );
+    expect(client.calls, contains('GET /claim-requests/cr_1'));
+    expect(client.calls, contains('POST /notifications/n_bg_cr/read'));
+
+    // 4. Lock-screen / background DEBT_REMINDER -> /debts/pair/u_an.
+    router.go('/home');
+    await t.pumpAndSettle();
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_bg_rem',
+      eventType: 'DEBT_REMINDER',
+      resourceType: 'DEBTS',
+      resourceId: 'u_an',
+      title: 'Nhắc nhở công nợ',
+      body: 'An nhắc bạn kiểm tra sổ nợ',
+    ));
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/debts/pair/u_an',
+    );
+    expect(client.calls, contains('GET /debts/counterparties/u_an'));
+    expect(client.calls, contains('POST /notifications/n_bg_rem/read'));
+
+    // 5. AppLifecycleState.resumed triggers fresh server reads.
+    router.go('/home');
+    await t.pumpAndSettle();
+    final notifCallsBefore =
+        client.calls.where((c) => c == 'GET /notifications').length;
+    final debtCallsBefore =
+        client.calls.where((c) => c == 'GET /debts/counterparties').length;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(
+      client.calls.where((c) => c == 'GET /notifications').length,
+      greaterThan(notifCallsBefore),
+    );
+    expect(
+      client.calls.where((c) => c == 'GET /debts/counterparties').length,
+      greaterThan(debtCallsBefore),
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Account switch, Guest discard, mid-flight cancellation, 404 blocking, and FCM token rotation/unregister behave safely',
+      (t) async {
+    final client = _RecordingApiClient();
+    final tokenStore = InMemoryTokenStore();
+    final gateway = _ControllablePushGateway(
+      token: 'tok_v1_123456',
+      initialMessage: const PushPayload(
+        notificationId: 'n_discard',
+        eventType: 'SETTLEMENT_TRANSFER_ISSUED',
+        resourceType: 'TRANSFER',
+        resourceId: 'tr_old',
+        title: 'Lệnh chuyển cũ',
+        body: 'Không được mở sau khi vào Khách / đổi tài khoản',
+      ),
+    );
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+
+    // Part A: Pending cold-start payload is discarded on Guest mode entry.
+    container.read(authControllerProvider.notifier).continueAsGuest();
+    await t.pumpAndSettle();
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_1',
+        );
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/home',
+    );
+    expect(client.calls, isNot(contains('GET /transfers/tr_old')));
+
+    // Token v1 registered on login.
+    expect(
+      client.registeredTokenBodies.map((b) => b['fcm_token']).toList(),
+      ['tok_v1_123456'],
+    );
+
+    // Part D (rotation): emitting onTokenRefresh registers tok_v2 and unregisters tok_v1.
+    gateway.emitTokenRefresh('tok_v2_654321');
+    await t.pumpAndSettle();
+    expect(
+      client.registeredTokenBodies.map((b) => b['fcm_token']).toList(),
+      ['tok_v1_123456', 'tok_v2_654321'],
+    );
+    expect(
+      client.calls,
+      contains('DELETE /devices/fcm-token?fcm_token=tok_v1_123456'),
+    );
+
+    // Part B: Mid-flight openPushPayload is cancelled on account switch via Completer.
+    final verifyStarted = Completer<void>();
+    final verifyGate = Completer<void>();
+    client.handlers['GET /transfers/tr_an_race'] = () async {
+      if (!verifyStarted.isCompleted) {
+        verifyStarted.complete();
+      }
+      await verifyGate.future;
+      return _RecordingApiClient.ok({
+        'id': 'tr_an_race',
+        'batch_id': 'batch_race',
+        'from_user_id': 'u_an',
+        'from_display_name': 'An',
+        'to_user_id': 'u_chi',
+        'to_display_name': 'Chi',
+        'amount_vnd': 50000,
+        'status': 'UNREPORTED',
+        'version': 1,
+      });
+    };
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_race',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_an_race',
+      title: 'Đang xác minh',
+      body: 'Sẽ đổi tài khoản giữa chừng',
+    ));
+    await verifyStarted.future;
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_binh_1',
+        );
+    verifyGate.complete();
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/home',
+    );
+    expect(client.calls, isNot(contains('POST /notifications/n_race/read')));
+
+    // Part C: Cross-account 404 is blocked safely with SnackBar.
+    client.handlers['GET /debts/counterparties/u_other'] = () async {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Not found',
+      );
+    };
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_404',
+      eventType: 'DEBT_REMINDER',
+      resourceType: 'DEBTS',
+      resourceId: 'u_other',
+      title: 'Nhắc nợ cũ',
+      body: 'Không thuộc tài khoản hiện tại',
+    ));
+    await t.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/home',
+    );
+    expect(find.byKey(const Key('push-blocked-snackbar')), findsOneWidget);
+    expect(
+      find.text('Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.'),
+      findsOneWidget,
+    );
+
+    // Part D (logout unregister): tok_v2 is unregistered BEFORE POST /auth/logout.
+    gateway.emitTokenRefresh('tok_v2_654321');
+    await t.pumpAndSettle();
+    client.calls.clear();
+    await container.read(authControllerProvider.notifier).logout();
+    await t.pumpAndSettle();
+    final unregisterIdx = client.calls.indexOf(
+      'DELETE /devices/fcm-token?fcm_token=tok_v2_654321',
+    );
+    final logoutIdx = client.calls.indexOf('POST /auth/logout');
+    expect(unregisterIdx, greaterThanOrEqualTo(0));
+    expect(logoutIdx, greaterThan(unregisterIdx));
+  });
+
+  test(
+      'Mid-permission session switch cancels stale syncFcmToken without registering token',
+      () async {
+    final permStarted = Completer<void>();
+    final permGate = Completer<void>();
+    final isolatedClient = _RecordingApiClient();
+    final isolatedGateway = _ControllablePushGateway(token: 'tok_stale_an')
+      ..onRequestPermission = () async {
+        permStarted.complete();
+        await permGate.future;
+        return true;
+      };
+    addTearDown(isolatedGateway.dispose);
+    final isolatedStore = InMemoryTokenStore();
+    final isolatedContainer = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(isolatedClient),
+        tokenStoreProvider.overrideWithValue(isolatedStore),
+        pushMessagingGatewayProvider.overrideWithValue(isolatedGateway),
+      ],
+    );
+    addTearDown(isolatedContainer.dispose);
+
+    await isolatedContainer.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_perm',
+        );
+    final syncFuture = isolatedContainer
+        .read(notificationControllerProvider.notifier)
+        .syncFcmToken();
+    await permStarted.future;
+    await isolatedContainer.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_binh_perm',
+        );
+    permGate.complete();
+    await syncFuture;
+    expect(isolatedClient.registeredTokenBodies, isEmpty);
+  });
+}

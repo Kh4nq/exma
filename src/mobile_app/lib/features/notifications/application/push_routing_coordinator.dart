@@ -188,7 +188,7 @@ class PushRoutingCoordinator {
 
     if (route != null) {
       final router = _ref.read(billRouterProvider);
-      final currentUri = router.routerDelegate.currentConfiguration.uri.toString();
+      final currentUri = router.state.uri.toString();
       if (currentUri != route) {
         router.push(route);
       }
