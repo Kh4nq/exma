@@ -155,6 +155,12 @@ NotificationTargetRoute? resolveNotificationTargetRoute(
         path: '/settlements/$trimmedId',
         verificationEndpoint: '/settlements/$trimmedId',
       );
+    case 'DEBTS':
+      final peer = Uri.encodeComponent(resourceId);
+      return NotificationTargetRoute(
+        path: '/debts/pair/$peer',
+        verificationEndpoint: '/debts/counterparties/$peer',
+      );
     case 'TRANSFER':
       return NotificationTargetRoute(
         path: '/transfers/$trimmedId',

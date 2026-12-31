@@ -677,7 +677,7 @@ void main() {
 
     router.push('/debts/pair/u2?name=B%C3%ACnh');
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('pair-debt-placeholder')), findsOneWidget);
+    expect(find.byKey(const Key('pair-debt-screen')), findsOneWidget);
     expect(find.textContaining('Bình'), findsOneWidget);
   });
 
@@ -830,7 +830,7 @@ void main() {
 
     await t.tap(binhRow);
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('pair-debt-placeholder')), findsOneWidget);
+    expect(find.byKey(const Key('pair-debt-screen')), findsOneWidget);
     expect(find.textContaining('Bình Nguyễn Văn'), findsOneWidget);
   });
 }

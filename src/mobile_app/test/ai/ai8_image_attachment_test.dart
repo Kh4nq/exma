@@ -1,21 +1,26 @@
+import 'dart:async';
+
 import 'package:exma_mobile/core/storage/local_bill_image_store.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/ocr/application/ocr_review_controller.dart';
+import 'package:exma_mobile/features/ocr/data/receipt_image_memory_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../features/ocr/ocr_flow_test.dart' show SpyRepo;
 
 class _Images implements LocalBillImageStore {
   bool fail = false;
+  Future<void> Function()? onAttach;
   final paths = <(String, String), String>{};
   @override
   Future<void> attachImage(
       {required String scopeNamespace,
       required String billId,
       required String localFilePath}) async {
+    if (onAttach != null) await onAttach!();
     if (fail) throw StateError('storage unavailable');
     paths[(scopeNamespace, billId)] = localFilePath;
   }
@@ -95,5 +100,90 @@ void main() {
     await editor.submit(confirm: false);
     expect(editor.pendingImagePath, 'private/original.jpg');
     expect(editor.attachedImagePath, isNull);
+  });
+
+  test(
+      'submit(confirm: true) stops before confirming when image persistence fails, then retries without duplicate draft',
+      () async {
+    final images = _Images()..fail = true;
+    final repo = SpyRepo();
+    final editor =
+        BillEditorController(repo, session, [], [], imageStore: images);
+    addTearDown(editor.dispose);
+    editor.title = 'Confirm with image';
+    expect(editor.applyOcrPayload(payload()), isTrue);
+
+    await editor.submit(confirm: true);
+    expect(editor.saved, isNotNull);
+    expect(editor.saved!.status, BillStatus.draft);
+    expect(editor.confirmed, isNull);
+    expect(repo.creates, 1);
+    expect(repo.confirms, 0);
+    expect(editor.pendingImagePath, 'private/original.jpg');
+    expect(editor.attachedImagePath, isNull);
+    expect(editor.imageError, isNotNull);
+
+    // Storage recovers -> retry confirm attaches image without creating a duplicate bill.
+    images.fail = false;
+    await editor.submit(confirm: true);
+    expect(repo.creates, 1);
+    expect(repo.confirms, 1);
+    expect(editor.confirmed, isNotNull);
+    expect(editor.imageError, isNull);
+    expect(editor.pendingImagePath, isNull);
+    expect(editor.attachedImagePath, 'private/original.jpg');
+    expect(
+      images.paths[(session.scopeNamespace, editor.saved!.id)],
+      'private/original.jpg',
+    );
+  });
+
+  test(
+      'account switch during await attachImage does not mutate ReceiptImageMemoryStore or controller state',
+      () async {
+    ReceiptImageMemoryStore.clearForTest();
+    addTearDown(ReceiptImageMemoryStore.clearForTest);
+    final attachStarted = Completer<void>();
+    final attachGate = Completer<void>();
+    final images = _Images()
+      ..onAttach = () async {
+        if (!attachStarted.isCompleted) attachStarted.complete();
+        await attachGate.future;
+      };
+    var liveSession = session;
+    final repo = SpyRepo();
+    final editor = BillEditorController(
+      repo,
+      session,
+      [],
+      [],
+      currentSession: () => liveSession,
+      imageStore: images,
+    );
+    addTearDown(editor.dispose);
+    editor.title = 'Race draft';
+    expect(editor.applyOcrPayload(payload()), isTrue);
+
+    final pendingSubmit = editor.submit(confirm: false);
+    await attachStarted.future;
+
+    // Switch account while attachImage is suspended.
+    liveSession = const SessionState(
+      mode: AppMode.authenticated,
+      userId: BillFixtures.binh,
+      displayName: 'Bình',
+    );
+    attachGate.complete();
+    await pendingSubmit;
+
+    expect(
+      ReceiptImageMemoryStore.getBillImagePath(
+        session.scopeNamespace,
+        editor.saved!.id,
+      ),
+      isNull,
+    );
+    expect(editor.attachedImagePath, isNull);
+    expect(repo.confirms, 0);
   });
 }
