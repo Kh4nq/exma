@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:exma_mobile/core/session/session_state.dart'
     show tokenStoreProvider;
+import 'package:exma_mobile/features/settlement/presentation/debt_reminder_button.dart';
 import 'package:exma_mobile/features/groups/application/group_providers.dart';
 import 'package:exma_mobile/features/home/presentation/pair_debt_screen.dart';
 import 'package:exma_mobile/features/settlement/presentation/debts_screen.dart';
@@ -134,6 +135,27 @@ Future<void> tap(WidgetTester t, String label) async {
 }
 
 void main() {
+  testWidgets('a reminder dialog cannot send after session invalidation',
+      (t) async {
+    final api = _Api();
+    await t.pumpWidget(ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          billSessionProvider.overrideWithValue(session),
+        ],
+        child: const MaterialApp(
+            home: Scaffold(
+                body: DebtReminderButton(
+                    owner: 'binh', peer: 'an', name: 'An')))));
+    await t.pumpAndSettle();
+    await tap(t, 'Nhắc trả tiền');
+    ProviderScope.containerOf(t.element(find.text('Gửi lời nhắc')),
+            listen: false)
+        .read(tokenStoreProvider)
+        .invalidateSessionEpoch();
+    await tap(t, 'Gửi lời nhắc');
+    expect(api.paths, isEmpty);
+  });
   testWidgets(
       'personal summary deduplicates peers and opens the signed pair sheet',
       (t) async {

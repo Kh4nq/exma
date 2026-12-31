@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/theme.dart';
+import '../../../core/session/session_state.dart' show tokenStoreProvider;
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
@@ -43,6 +44,8 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
   String? _pendingKey;
   int? _pendingVersion;
   String? _pendingOwner;
+  int? _pendingEpoch;
+  String? _pendingTransferId;
   String? _pendingReasonOrNote;
 
   @override
@@ -92,6 +95,25 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     });
   }
 
+  // A logout followed by login can retain the same user ID. Never apply a
+  // previous session's response or replay its operation on another transfer.
+  bool _pendingStillCurrent() {
+    if (!mounted) return false;
+    final session = ref.read(billSessionProvider);
+    if (session.isAuthenticated &&
+        session.userId == _pendingOwner &&
+        ref.read(tokenStoreProvider).sessionEpoch == _pendingEpoch &&
+        widget.transferId == _pendingTransferId) {
+      return true;
+    }
+    setState(() {
+      _busy = false;
+      _feedback = 'Phiên hoặc khoản chuyển đã thay đổi. Hãy mở lại khoản chuyển.';
+      _isError = true;
+    });
+    return false;
+  }
+
   Future<void> _mutate(
     TransferDetailDto t,
     _PendingTransferMutation mutation,
@@ -119,6 +141,8 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
       _pendingKey = key;
       _pendingVersion = t.version;
       _pendingOwner = ref.read(billSessionProvider).userId;
+      _pendingEpoch = ref.read(tokenStoreProvider).sessionEpoch;
+      _pendingTransferId = t.id;
       _pendingReasonOrNote = text;
     });
 
@@ -146,13 +170,13 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
             idempotencyKey: key,
           );
       }
+      if (!_pendingStillCurrent()) return;
       _clearPending();
       if (mutation == _PendingTransferMutation.reportPaid) {
         _noteCtrl.clear();
       } else if (mutation == _PendingTransferMutation.dispute) {
         _disputeCtrl.clear();
       }
-      if (!mounted) return;
       refreshSettlementViews(ref);
       setState(() {
         _busy = false;
@@ -168,13 +192,13 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!_pendingStillCurrent()) return;
       setState(() {
         _busy = false;
         _uncertain = e;
       });
     } on ApiError catch (e) {
-      if (!mounted) return;
+      if (!_pendingStillCurrent()) return;
       if (e.code == 'IDEMPOTENCY_IN_PROGRESS') {
         setState(() {
           _busy = false;
@@ -196,8 +220,8 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         _isError = true;
       });
     } catch (_) {
+      if (!_pendingStillCurrent()) return;
       _clearPending();
-      if (!mounted) return;
       setState(() {
         _busy = false;
         _feedback = 'Không thể cập nhật khoản chuyển lúc này.';
@@ -212,6 +236,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     final ver = _pendingVersion;
     final text = _pendingReasonOrNote ?? '';
     if (_busy || mut == null || key == null || ver == null) return;
+    if (!_pendingStillCurrent()) return;
 
     setState(() {
       _busy = true;
@@ -220,12 +245,11 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     try {
       final repo = ref.read(settlementRepositoryProvider);
       final latestEnv = await repo.getTransferDetail(widget.transferId);
-      if (!mounted) return;
+      if (!_pendingStillCurrent()) return;
       final current = ref.read(billSessionProvider);
-      if (current.userId != _pendingOwner ||
-          !current.isAuthenticated ||
-          current.isOffline ||
+      if (current.isOffline ||
           current.sessionExpired ||
+          latestEnv.data.id != widget.transferId ||
           latestEnv.isFromStaleCache) {
         setState(() {
           _busy = false;
@@ -292,8 +316,8 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
             idempotencyKey: key,
           );
       }
+      if (!_pendingStillCurrent()) return;
       _clearPending();
-      if (!mounted) return;
       refreshSettlementViews(ref);
       setState(() {
         _busy = false;
@@ -303,7 +327,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         _isError = false;
       });
     } on NetworkUncertainException catch (e) {
-      if (!mounted) return;
+      if (!_pendingStillCurrent()) return;
       setState(() {
         _busy = false;
         _uncertain = e;
@@ -312,7 +336,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         _isError = true;
       });
     } on ApiError catch (e) {
-      if (!mounted) return;
+      if (!_pendingStillCurrent()) return;
       if (e.code == 'NETWORK_ERROR' ||
           e.code == 'OFFLINE' ||
           e.code == 'IDEMPOTENCY_IN_PROGRESS') {
@@ -331,7 +355,7 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
         _isError = true;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!_pendingStillCurrent()) return;
       setState(() {
         _busy = false;
         _feedback =
@@ -346,6 +370,8 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
     _pendingKey = null;
     _pendingVersion = null;
     _pendingOwner = null;
+    _pendingEpoch = null;
+    _pendingTransferId = null;
     _pendingReasonOrNote = null;
   }
 

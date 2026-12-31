@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/session/session_state.dart' show tokenStoreProvider;
 import '../../bills/application/bill_providers.dart';
 import '../application/quick_pair_providers.dart';
 
@@ -24,8 +25,16 @@ class _DebtReminderButtonState extends ConsumerState<DebtReminderButton> {
   Future<void> send() async {
     if (busy) return;
     final owner = widget.owner;
+    final epoch = ref.read(tokenStoreProvider).sessionEpoch;
     final target = widget.peer;
     final transfer = widget.transferId;
+    bool current() =>
+        mounted &&
+        widget.owner == owner &&
+        widget.peer == target &&
+        widget.transferId == transfer &&
+        ref.read(tokenStoreProvider).sessionEpoch == epoch &&
+        canSendFor(ref, owner);
     setState(() => busy = true);
     try {
       final ok = await showDialog<bool>(
@@ -43,15 +52,11 @@ class _DebtReminderButtonState extends ConsumerState<DebtReminderButton> {
                         onPressed: () => Navigator.pop(ctx, true),
                         child: const Text('Gửi lời nhắc'))
                   ]));
-      if (!mounted ||
-          ok != true ||
-          !canSendFor(ref, owner) ||
-          widget.peer != target ||
-          widget.transferId != transfer) return;
+      if (ok != true || !current()) return;
       final wait = await ref
           .read(quickPairRepositoryProvider)
           .remind(target, transferId: transfer);
-      if (!mounted || !canSendFor(ref, owner)) return;
+      if (!current()) return;
       final message = wait == null
           ? 'Đã gửi lời nhắc.'
           : wait == Duration.zero
@@ -60,7 +65,7 @@ class _DebtReminderButtonState extends ConsumerState<DebtReminderButton> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
-      if (mounted && canSendFor(ref, owner)) {
+      if (current()) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(e is ApiError
                 ? e.message
