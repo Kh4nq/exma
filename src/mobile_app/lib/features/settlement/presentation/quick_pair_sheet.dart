@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/session/session_state.dart' show tokenStoreProvider;
 import '../../../shared/vnd_format.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../home/application/home_providers.dart';
@@ -11,17 +12,22 @@ import '../application/quick_pair_providers.dart';
 /// Transfer ID on success, empty on reconciliation, null on cancellation.
 Future<String?> showQuickPairSheet(BuildContext context,
     {required String owner, required PairDebt pair}) {
+  final epoch = ProviderScope.containerOf(context, listen: false)
+      .read(tokenStoreProvider)
+      .sessionEpoch;
   return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       isDismissible: false,
       enableDrag: false,
-      builder: (_) => _QuickPairSheet(owner: owner, pair: pair));
+      builder: (_) => _QuickPairSheet(owner: owner, pair: pair, epoch: epoch));
 }
 
 class _QuickPairSheet extends ConsumerStatefulWidget {
-  const _QuickPairSheet({required this.owner, required this.pair});
+  const _QuickPairSheet(
+      {required this.owner, required this.pair, required this.epoch});
+  final int epoch;
   final String owner;
   final PairDebt pair;
   @override
@@ -51,10 +57,17 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
     return value;
   }
 
+  bool get allowed =>
+      ref.read(tokenStoreProvider).sessionEpoch == widget.epoch &&
+      canSendFor(ref, widget.owner);
+
   Future<void> submit() async {
     final value = validAmount;
-    final owner = widget.owner;
-    if (busy || value == null || !canSendFor(ref, owner)) return;
+    if (busy || value == null) return;
+    if (!allowed) {
+      Navigator.pop(context, '');
+      return;
+    }
     setState(() => busy = true);
     final pair = widget.pair;
     var id = '';
@@ -67,8 +80,7 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
       if (!mounted) return;
       if (fresh.isFromStaleCache) {
         message = 'Dữ liệu đã cũ. Hãy kết nối lại trước khi giao dịch.';
-      } else if (canSendFor(ref, owner) &&
-          fresh.data.available == pair.available) {
+      } else if (allowed && fresh.data.available == pair.available) {
         posted = true;
         final batch = await ref.read(quickPairRepositoryProvider).issue(
             peer: pair.userId, amount: value, note: note.text, key: requestKey);
@@ -76,6 +88,10 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
       }
     } catch (e) {
       if (!mounted) return;
+      if (!allowed) {
+        Navigator.pop(context, '');
+        return;
+      }
       if (posted &&
           (e is NetworkUncertainException ||
               e is ApiError &&
@@ -102,7 +118,7 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
       }
     }
     if (!mounted) return;
-    final active = canSendFor(ref, owner);
+    final active = allowed;
     if (active) {
       if (id.isEmpty)
         ScaffoldMessenger.of(context)
@@ -116,7 +132,7 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
   Widget build(BuildContext context) {
     ref.watch(billSessionProvider);
     final pair = widget.pair;
-    final valid = canSendFor(ref, widget.owner);
+    final valid = allowed;
     final limit = pair.available.abs();
     final value = validAmount;
     return PopScope(
@@ -184,7 +200,7 @@ class _QuickPairSheetState extends ConsumerState<_QuickPairSheet> {
                           onPressed: busy
                               ? null
                               : () {
-                                  if (uncertain && valid)
+                                  if (uncertain && allowed)
                                     refreshSettlementViews(ref);
                                   Navigator.pop(context, uncertain ? '' : null);
                                 },

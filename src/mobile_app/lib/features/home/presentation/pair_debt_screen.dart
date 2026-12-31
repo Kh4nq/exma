@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/network/api_error.dart';
 import '../../../shared/vnd_format.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/presentation/bill_widgets.dart' show formatDateVi;
 import '../../settlement/presentation/quick_pair_sheet.dart';
 import '../../settlement/presentation/debt_reminder_button.dart';
 import '../application/home_providers.dart';
@@ -233,7 +234,7 @@ class _LedgerState extends ConsumerState<_Ledger> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(b.title),
                 subtitle: Text([
-                  '${b.date} • ${_direction(b.remaining)}${b.remaining == 0 ? "" : " ${formatVnd(b.remaining.abs())}"}',
+                  '${formatDateVi(b.date)} • ${_direction(b.remaining)}${b.remaining == 0 ? "" : " ${formatVnd(b.remaining.abs())}"}',
                   if (b.reserved > 0) 'Đang chờ: ${formatVnd(b.reserved)}'
                 ].join('\n')),
                 trailing: const Icon(Icons.chevron_right),

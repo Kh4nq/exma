@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import 'package:exma_mobile/core/session/session_state.dart'
+    show tokenStoreProvider;
 import 'package:exma_mobile/features/groups/application/group_providers.dart';
 import 'package:exma_mobile/features/home/presentation/pair_debt_screen.dart';
 import 'package:exma_mobile/features/settlement/presentation/debts_screen.dart';
@@ -298,6 +300,27 @@ void main() {
     expect(api.keys.first, api.keys.last);
     expect(api.bodies.first, api.bodies.last);
   });
+  testWidgets('invalidated session blocks retry of a partial payment',
+      (t) async {
+    final api = _Api()
+      ..failure = const NetworkUncertainException(
+          idempotencyKey: 'k', endpoint: '', message: '');
+    await open(t, api);
+    await t.enterText(find.byKey(const Key('quick-amount')), '100000');
+    await tap(t, 'Tạo yêu cầu');
+    expect(api.bodies, hasLength(1));
+    final reads = api.reads;
+    ProviderScope.containerOf(t.element(find.text('Gửi lại yêu cầu')),
+            listen: false)
+        .read(tokenStoreProvider)
+        .invalidateSessionEpoch();
+    api.failure = null;
+    await tap(t, 'Gửi lại yêu cầu');
+    expect(api.bodies, hasLength(1));
+    expect(api.reads, reads);
+    expect(find.text('Gửi lại yêu cầu'), findsNothing);
+  });
+
   testWidgets('invalid, zero, fractional, excessive amounts cannot post',
       (t) async {
     final api = _Api();
