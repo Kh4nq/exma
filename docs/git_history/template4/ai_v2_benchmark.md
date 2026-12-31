@@ -32,9 +32,10 @@ status: AI14_COMPLETED_IN_AVAILABLE_ENVIRONMENT (PHYSICAL_ANDROID_AND_UNIFIED_M3
 | Benchmark `Frozen30` (text/geometry replay `30/30` ảnh) | **PASS (`0` regression)** | `TP=78 / FP=66 / FN=22` (`P=54,17%`, `R=78,00%`, `F1=63,93%`), `0` ô tiền sai; khớp 100% với `7bd98c8` và `5f40dc6` |
 | Benchmark `Curated10` trên Android Emulator `Pixel_6` (`--profile` AOT, offline) | **PASS (Emulator only)** | `10/10` OCR thành công & bảo toàn byte ảnh gốc; `TP=23 / FP=45 / FN=7` (`F1=46,94%`, `0` khác biệt độ chính xác vs `7bd98c8`); `cold R01 = 9,90 s`, `warm median = 2,031 s` (`OCR-only median = 1,674 s`, `parse median = 5 ms`) |
 | Tiền xử lý ảnh độ phân giải cao (`> 1600 px`) + EXIF + ảnh hỏng trên Emulator | **PASS (Synthetic input, Emulator)** | `H01` (`2400×2400` → `1600×1600`), `H02` (`3036×2048` EXIF `Orientation=6` → `1024×1518`), bảo toàn byte ảnh gốc `2/2`; `H03` lỗi có kiểm soát `imageUnreadable` |
-| Benchmark `AI12` parser tiếng Việt (AOT host + Android Emulator) | **PASS (Host AOT) / PARTIAL (Emulator jitter)** | Host AOT (`3` lượt, `n=1000`): `cold 1,27–1,37 ms`, `p95 0,289–0,294 ms`, `max 0,423–0,483 ms`, `noisy 0,881–1,007 ms` (**đạt `< 5 ms`**). Emulator AOT: `p50=0,106 ms`, `p95=0,296 ms`, `p99=0,401 ms`, `noisy=1,062 ms`; `cold=12,87 ms`, `max=9,86 ms` (jitter emulator) |
-| Benchmark `AI11` cache gợi ý người hưởng (`< 20 ms`, `0 HTTP`) | **0 HTTP PASS / TAIL > 20ms ON JIT COLD & EMULATOR** | **`0 HTTP` đạt 100%** mọi môi trường. Host cô lập: `warm p95 2,17–2,50 ms` (`10` tên) & `4,72–6,40 ms` (`300` tên), `cold median 9,97–15,95 ms`; chỉ `first_ms` JIT (`34,2–36,0 ms`) vượt `20 ms`. Android Emulator AOT: `warm median 7,95 / 14,37 ms`, `warm p95 23,80 / 20,99 ms`, `cold p95 27,62 / 87,82 ms` |
-| Luồng đầu-cuối OCR → Quick Total / Itemized + Discount / Recovery (SQLite Android + Router thật) | **PASS (Widget + Emulator controller E2E)** | Nối tuyến `createBillRouter` kiểm chứng trong `ocr_quicksplit_handoff_test.dart`; 3 luồng Android SQLite trên `Pixel_6` offline (`R04` Quick Total `1,57 s`, `R03` Itemized + 10% discount `2,16 s`, `R07` failed-attach recovery `1,29 s`) & smoke launch APK chính đều **PASS** |
+| Benchmark `AI12` parser tiếng Việt (AOT host + Android Emulator) | **PASS (Host AOT) / PARTIAL (Emulator tail)** | Host AOT (`3` lượt, `n=1000`): `cold 1,27–1,37 ms`, `p95 0,289–0,294 ms`, `max 0,423–0,483 ms`, `noisy 0,881–1,007 ms` (**đạt `< 5 ms`**). Emulator AOT: `p50=0,106 ms`, `p95=0,296 ms`, `p99=0,401 ms`, `noisy=1,062 ms`; `cold=12,87 ms`, `max=9,86 ms` *(giả thuyết do jitter lập lịch/GC trên emulator)* |
+| Benchmark `AI11` cache gợi ý người hưởng (`< 20 ms`, `0 HTTP`) | **0 HTTP PASS / COLD & EMULATOR TAIL > 20 ms** | **`0 HTTP` đạt 100%** mọi môi trường. Host cô lập: `warm p95 2,17–2,50 ms` (`10` tên) & `4,72–6,40 ms` (`300` tên); tuy nhiên cấu hình `300` tên ghi nhận **`cold p95 = 30,85 ms`** (Run 1) và **`cold max = 24,66–31,18 ms`** (3 lượt), còn cấu hình `10` tên có `first_ms / cold max = 34,20–36,02 ms`. Android Emulator AOT: `warm median 7,95 / 14,37 ms`, `warm p95 23,80 / 20,99 ms`, `cold p95 27,62 / 87,82 ms` |
+| Luồng đầu-cuối OCR → Quick Total / Itemized + Discount / Recovery (SQLite Android + Router thật) | **PASS (Widget + Emulator controller E2E)** | Nối tuyến `createBillRouter` kiểm chứng trong `ocr_quicksplit_handoff_test.dart`; 3 luồng Android SQLite trên `Pixel_6` offline (`R04` Quick Total `1,57 s`, `R03` Itemized + 10% discount `2,16 s`, `R07` failed-attach recovery `1,29 s`) đều **PASS** |
+| Smoke launch APK ứng dụng ExMa chính (`exma-main-profile-x64.apk`) trên Emulator | **PARTIAL** | Cài đặt thành công, tiến trình còn sống (`PID=12267`) và `logcat` lỗi trống, nhưng `main-launch.log` ghi nhận `Activity not started`, `LaunchState: UNKNOWN (0)` và `Activity: com.android.systemui/com.android.wm.shell.packageupdate.PackageUpdateActivity` — chưa đủ bằng chứng xác nhận khởi chạy UI ứng dụng thành công |
 | Chụp camera Android vật lý, đo phần cứng thật & Kịch bản 2 (`3` lượt chạm tay) | **NOT MEASURED / NOT VERIFIED** | Không có thiết bị Android vật lý (`0` máy kết nối qua `adb`); không suy diễn số đo emulator thành kết quả máy thật |
 
 ---
@@ -50,20 +51,20 @@ status: AI14_COMPLETED_IN_AVAILABLE_ENVIRONMENT (PHYSICAL_ANDROID_AND_UNIFIED_M3
 | APK Harness (`--profile`, `android-x64`) | `ai14-verify-profile-x64.apk` (`168.680.695` bytes), SHA-256 `CB747C4F33FE6C915B69EB7AD8A3B4038A51A5BBAA5EE4E6A2E238060B16ADC3` |
 | APK Ứng dụng ExMa chính (`--profile`, `android-x64`) | `exma-main-profile-x64.apk` (`175.824.119` bytes), SHA-256 `EE07D023B7BEB507B065164207A7152A1294400EBA2709681D53F86130829AD5` |
 | Thiết bị Android vật lý | **0 thiết bị** (`adb devices -l` trống) |
-| Bảo toàn hiện vật cũ | Giữ nguyên chỉ đọc 100% `tmp/ai14-10receipts-20261217/`, `tmp/ai14-7bd98c8-20261217/`, `tmp/ai14-benchmark-20261217/`, và dữ liệu `Frozen30` gốc (`tmp/receipts-real/`, `tmp/p06-native-retest-20261209/`) |
+| Bảo toàn hiện vật cũ | Giữ nguyên chỉ đọc 100% `tmp/ai14-10receipts-20261217/`, `tmp/ai14-7bd98c8-20261217/`, `tmp/ai14-benchmark-20261217/` trong worktree `exma-ai14`, và dữ liệu `Frozen30` gốc chỉ đọc trong worktree song song `D:\vscode\exma-ai-template3\tmp\` (không chỉnh sửa worktree `exma-ai-template3`) |
 
 ## 2.2. Xác minh SHA-256 đầu vào bất biến (`Frozen30` & `Curated10`)
 
-Toàn bộ `6/6` tệp đầu vào `Frozen30` khớp 100% SHA-256 với mốc `tmp/ai-ext-20261212/final-inputs.log`:
+Toàn bộ `6/6` tệp đầu vào `Frozen30` khớp 100% SHA-256 với mốc `D:\vscode\exma-ai-template3\tmp\ai-ext-20261212\final-inputs.log` (4 tệp dữ liệu nằm chỉ đọc tại worktree `exma-ai-template3`, 2 tệp cấu hình/evaluator nằm trong worktree hiện tại `exma-ai14`):
 
-| Tệp đầu vào bất biến (chỉ đọc) | SHA-256 |
-| --- | --- |
-| `tmp/p06-native-retest-20261209/captures-ocr-only.json` | `AD9BA82FD60C34C05568855472CF9032802716CD98709B01AD2FABDD6F357394` |
-| `tmp/receipts-real/phase02c-20261204-135330/frozen-labels.json` | `BE4802B6086C36BD5BF3B884962A4C430D7F5FC40DB9D2F5F39528D8E3B3BE69` |
-| `tmp/receipts-real/phase02c-20261204-135330/identity-anchors.json` | `6D3D6E82F087268BECED46A9D63E36885ABBDC60B5358B41174866777009B04F` |
-| `tmp/receipts-real/input/manifest.csv` | `6EBA83EFC437AE438ACEDD37FB34A646F4E6A6F3A4211FDD19EC7CBA236DDF05` |
-| `src/mobile_app/assets/config/category_keywords.json` | `D9E09CBE9E38267A237364DD97416CFE618CBCDDD231923384813CDBE6DB9D3A` |
-| `src/mobile_app/tool/ai/receipt_lab/evaluation/evaluator.py` | `C623F30C8632F9A14F0BFFF7A2281E4A957CB7153F56E622EF1FD7023ED2150A` |
+| Tệp đầu vào bất biến (chỉ đọc) | Vị trí thực tế trên đĩa | SHA-256 |
+| --- | --- | --- |
+| `captures-ocr-only.json` | `D:\vscode\exma-ai-template3\tmp\p06-native-retest-20261209\captures-ocr-only.json` | `AD9BA82FD60C34C05568855472CF9032802716CD98709B01AD2FABDD6F357394` |
+| `frozen-labels.json` | `D:\vscode\exma-ai-template3\tmp\receipts-real\phase02c-20261204-135330\frozen-labels.json` | `BE4802B6086C36BD5BF3B884962A4C430D7F5FC40DB9D2F5F39528D8E3B3BE69` |
+| `identity-anchors.json` | `D:\vscode\exma-ai-template3\tmp\receipts-real\phase02c-20261204-135330\identity-anchors.json` | `6D3D6E82F087268BECED46A9D63E36885ABBDC60B5358B41174866777009B04F` |
+| `manifest.csv` | `D:\vscode\exma-ai-template3\tmp\receipts-real\input\manifest.csv` | `6EBA83EFC437AE438ACEDD37FB34A646F4E6A6F3A4211FDD19EC7CBA236DDF05` |
+| `category_keywords.json` | `D:\vscode\exma-ai14\src\mobile_app\assets\config\category_keywords.json` | `D9E09CBE9E38267A237364DD97416CFE618CBCDDD231923384813CDBE6DB9D3A` |
+| `evaluator.py` | `D:\vscode\exma-ai14\src\mobile_app\tool\ai\receipt_lab\evaluation\evaluator.py` | `C623F30C8632F9A14F0BFFF7A2281E4A957CB7153F56E622EF1FD7023ED2150A` |
 
 Bộ `Curated10` (`tmp/ai14-10receipts-20261217/`): **`10/10` ảnh JPEG gốc khớp SHA-256 với `manifest.json`**, `0/10` trùng lặp SHA-256 hay nội dung với `Frozen30`; nhãn `ground_truth.json` giữ nguyên bản rà soát `v2-20261218-gt-audit` (`30` dòng GT, bản đầu `ground_truth.v1_initial.json` bảo toàn nguyên vẹn).
 
@@ -191,7 +192,7 @@ Tất cả phép đo độ trễ dưới đây được chạy **cô lập hoàn
 | **Windows Host AOT** (`dart compile exe`, Run 1) | `1,369` | `0,104` | `0,082` | `0,291` | `0,301` | `0,483` | `1,007` | **PASS** (mọi chỉ số `< 5 ms`) |
 | **Windows Host AOT** (`dart compile exe`, Run 2) | `1,270` | `0,105` | `0,083` | `0,289` | `0,312` | `0,451` | `0,903` | **PASS** (mọi chỉ số `< 5 ms`) |
 | **Windows Host AOT** (`dart compile exe`, Run 3) | `1,286` | `0,107` | `0,084` | `0,294` | `0,310` | `0,423` | `0,881` | **PASS** (mọi chỉ số `< 5 ms`) |
-| **Android `Pixel_6` Emulator AOT** (`--profile`, offline) | `12,872` | `0,140` | `0,106` | `0,296` | `0,401` | `9,857` | `1,062` | **Steady-state PASS** (`p99=0,401 ms`); `cold`/`max` bị jitter emulator |
+| **Android `Pixel_6` Emulator AOT** (`--profile`, offline) | `12,872` | `0,140` | `0,106` | `0,296` | `0,401` | `9,857` | `1,062` | **Steady-state PASS** (`p99=0,401 ms`); `cold`/`max` vượt `5 ms` *(giả thuyết do jitter lập lịch/GC trên emulator)* |
 
 ## 6.2. `AI11` — Cached Fuzzy Beneficiary Suggester (mục tiêu `< 20 ms`, `0 HTTP`)
 
@@ -205,10 +206,10 @@ Kịch bản chuẩn từ `test/ai/ai11_cached_fuzzy_suggester_test.dart`: `100`
 | **Android `Pixel_6` Emulator AOT** (`--profile`, `sqflite`, `10` tên) | **`0`** | `38,566` | `15,420` | `27,615` | `38,566` | `7,948` | `23,796` | `24,965` |
 | **Android `Pixel_6` Emulator AOT** (`--profile`, `sqflite`, `300` tên) | **`0`** | `87,824` | `26,125` | `87,824` | `207,462` | `14,367` | `20,991` | `56,981` |
 
-- **Phân biệt nguyên nhân (JIT / Emulator vs hiệu năng thực):**
+- **Tóm tắt bằng chứng đo được và giả thuyết nguyên nhân (chưa cô lập bằng profiling sâu):**
   1. **`0 HTTP` đạt tuyệt đối (`0` yêu cầu mạng)** trong cả host tests lẫn emulator Android (ép chặn bằng `_ForbidHttpApiClient` và Airplane Mode).
-  2. Trên host cô lập, `warm p95` đạt rất thấp (`2,17–6,40 ms`) và `cold p95` đạt `< 20 ms` ở `5/6` lần đo; giá trị `first_ms = 34,20–36,02 ms` trên `names=10` (chạy trước `names=300` trong cùng isolate) phản ánh chi phí biên dịch JIT ban đầu của Dart VM (bằng chứng: `names=300` nặng hơn nhiều nhưng chạy ngay sau đó lại chỉ mất `first_ms = 18,58–18,86 ms` ở Run 2–3).
-  3. Trên Android Emulator `Pixel_6` (`--profile` AOT), `warm median` đạt `< 20 ms` (`7,95 ms` và `14,37 ms`), nhưng `cold p95` (`27,62 ms` / `87,82 ms` khi đọc & giải mã `100–200` bản ghi JSON qua method channel `sqflite` trên đĩa ảo emulator) và đuôi `warm p95` (`23,80 ms` / `20,99 ms`) vượt nhẹ ngưỡng `20 ms`. Đây vừa phản ánh chi phí đọc-giải mã SQLite khi cache nguội, vừa chịu nhiễu lập lịch của AVD `x86_64`; cần đo lại trên điện thoại Android thật ở mốc M3.
+  2. **Số đo vượt ngưỡng `20 ms` trên host cô lập:** Mặc dù `warm p95` thấp (`2,17–2,50 ms` ở `10` tên; `4,72–6,40 ms` ở `300` tên), cấu hình **`300` tên ghi nhận `cold p95 = 30,85 ms` ở Run 1 và `cold max = 24,66–31,18 ms` qua cả 3 lượt** (`cold p95` ở Run 2–3 là `18,80–19,09 ms`), còn cấu hình `10` tên có `first_ms / cold max = 34,20–36,02 ms`. **Giả thuyết:** phần trội ở lần gọi đầu (`first_ms` trên `names=10`, chạy trước `names=300` trong cùng isolate) và dao động đuôi cold nhiều khả năng chịu ảnh hưởng bởi chi phí biên dịch JIT ban đầu của Dart VM và tải lập lịch máy chủ, nhưng chưa được tách biệt định lượng bằng profiler.
+  3. **Số đo vượt ngưỡng `20 ms` trên Android Emulator `Pixel_6` (`--profile` AOT):** `warm median` dưới `20 ms` (`7,95 ms` và `14,37 ms`), nhưng `cold p95` (`27,615 ms` / `87,824 ms`), `cold max` (`38,566 ms` / `207,462 ms`) và `warm p95` (`23,796 ms` / `20,991 ms`) đều vượt `20 ms`. **Giả thuyết:** ngoài chi phí thực tế khi đọc và giải mã JSON `100–200` bản ghi SQLite lúc cache nguội, độ trễ đuôi trên emulator có thể chịu ảnh hưởng của IPC method channel `sqflite`, I/O đĩa ảo và lập lịch AVD `x86_64`; cần đo kiểm chứng trên điện thoại Android thật ở mốc M3 để tách rõ nguyên nhân.
 
 ---
 
@@ -233,7 +234,7 @@ Toàn bộ chạy ngoại tuyến (`airplane=1`, `wifi=0`, `mobile_data=0`) trê
 | **Workflow 1 — Quick Total E2E (`R04`, `58.000 đ`)** (`prepareBatch` → ML Kit → `OcrReviewController.toQuickTotalPayload` → `BillEditorController.seedQuickTotal` → `GuestBillRepository` SQLite + `SqliteLocalBillImageStore` → `submit(confirm: true)`) | **PASS** — `confirmed_status=confirmed`, `confirmed_total=58.000 đ`, `attached_image_persisted=true`, `original_bytes_intact=true`, `error=null` | `1,565 s` |
 | **Workflow 2 — Itemized OCR → Xóa `6` dòng nhiễu → Phân bổ + Giảm giá `10%` (`R03`, `168.000 đ`)** (`prepareBatch` → ML Kit → xóa `6` dòng `needsReview` → `applyOcrPayload` → gán 2 riêng + 1 chung, giảm `16.800 đ` → `submit(confirm: true)`) | **PASS** — `kept_items=3`, `subtotal=168.000 đ`, `discount=16.800 đ`, `confirmed_total=151.200 đ`, `confirmed_status=confirmed`, `attached_image_persisted=true`, `original_bytes_intact=true` | `2,156 s` |
 | **Workflow 3 — Phục hồi lỗi lưu ảnh cục bộ (`R07`, `63.000 đ`)** (tiêm lỗi `_FaultyImageStore` → lưu nháp dừng ở `DRAFT` → gỡ lỗi → `retryAttachImage()` → `submit(confirm: true)`) | **PASS** — giữ nguyên `DRAFT` và `pendingImagePath` khi lỗi; `retryAttachImage=true`; chốt đúng cùng `bill_id` (`new_bills_created=1`, không nhân đôi hóa đơn); `attach_attempts=2` | `1,291 s` |
-| **Smoke Launch ứng dụng ExMa chính (`exma-main-profile-x64.apk`)** | **PASS** — cài đặt thành công, khởi chạy ngoại tuyến ổn định (`PID=12267`), `0` lỗi trong `logcat -s flutter AndroidRuntime` | — |
+| **Smoke Launch ứng dụng ExMa chính (`exma-main-profile-x64.apk`)** | **PARTIAL** — cài đặt thành công (`adb install` `Success`), tiến trình còn sống (`PID=12267`), `0` lỗi trong `logcat -s flutter AndroidRuntime`; **tuy nhiên** `main-launch.log` ghi nhận `Warning: Activity not started`, `LaunchState: UNKNOWN (0)` và `Activity: com.android.systemui/com.android.wm.shell.packageupdate.PackageUpdateActivity`. Do đó, sống tiến trình và `logcat` trống chưa đủ xác nhận UI ứng dụng chính đã khởi chạy thành công | — |
 
 ---
 
@@ -261,10 +262,10 @@ Toàn bộ chạy ngoại tuyến (`airplane=1`, `wifi=0`, `mobile_data=0`) trê
 # 9. Danh mục hiện vật cục bộ (đều nằm trong `tmp/`, không commit lên Git)
 
 - **Lần kiểm chứng hiện tại tại `3f65e57` (`tmp/ai14-verify-3f65e57/`):**
-  - Kiểm thử tự động: `test-ai-ocr.log` (`436/436`), `test-regression-targeted.log` (`279/279`), `test-full-sequential.log` (`797/797`).
+  - Kiểm thử tự động & phân tích tĩnh (cùng mã nguồn `3f65e57`): `flutter-analyze.log` (`0` issues), `evaluator-unittest.log` (`28/28`), `test-ai-ocr.log` (`436/436`), `test-regression-targeted.log` (`279/279`), `test-full-sequential.log` (`797/797`).
   - Kiểm chứng độc lập `DP15A`: `dp15a-audit/legacy_logout_original_test.dart`, `original-run.log`, `legacy_logout_adapted_test.dart`, `adapted-run.log` (`4/4 PASS`).
   - Benchmark host: `frozen30-3f65e57-replay.json`, `frozen30-3f65e57-evaluation.json`, `synthetic-text-eval.log`, `ai12-aot-benchmark.log`, `ai11-isolated-benchmark.log`.
-  - Kiểm chứng Emulator `Pixel_6` (`--profile` AOT): `emulator/ai14_emulator_harness.dart`, `emulator/run_pixel6_verify.ps1`, `emulator/device-facts.json`, `emulator/ocr10-results.json`, `emulator/curated10-3f65e57-evaluation.json`, `emulator/ai14-emulator-summary.json`, `emulator/flutter-logcat.log`, `emulator/main-flutter-logcat.log`, `emulator/highres/highres_manifest.json` (và APK cục bộ không commit).
-- **Hiện vật lịch sử được bảo toàn nguyên vẹn (`17–18/12/2026`):**
-  - `tmp/ai14-10receipts-20261217/` (`10` ảnh gốc `R01`–`R10`, `manifest.json`, `ground_truth.v1_initial.json`, `ground_truth.json`, kết quả `7bd98c8` và evaluator `v1`/`v2`).
-  - `tmp/ai14-7bd98c8-20261217/` và `tmp/ai14-benchmark-20261217/` (đối chứng `5f40dc6` vs `75e325a` vs `7bd98c8`).
+  - Kiểm chứng Emulator `Pixel_6` (`--profile` AOT): `emulator/ai14_emulator_harness.dart`, `emulator/run_pixel6_verify.ps1`, `emulator/device-facts.json`, `emulator/ocr10-results.json`, `emulator/curated10-3f65e57-evaluation.json`, `emulator/ai14-emulator-summary.json`, `emulator/flutter-logcat.log`, `emulator/main-launch.log`, `emulator/main-flutter-logcat.log`, `emulator/highres/highres_manifest.json` (và APK cục bộ không commit).
+- **Hiện vật lịch sử được bảo toàn nguyên vẹn (`17–18/12/2026` & dữ liệu gốc `Frozen30`):**
+  - Worktree `exma-ai-template3` (chỉ đọc, không chỉnh sửa): `D:\vscode\exma-ai-template3\tmp\p06-native-retest-20261209\captures-ocr-only.json`, `D:\vscode\exma-ai-template3\tmp\receipts-real\phase02c-20261204-135330\{frozen-labels,identity-anchors}.json`, `D:\vscode\exma-ai-template3\tmp\receipts-real\input\manifest.csv`.
+  - Worktree `exma-ai14`: `tmp/ai14-10receipts-20261217/` (`10` ảnh gốc `R01`–`R10`, `manifest.json`, `ground_truth.v1_initial.json`, `ground_truth.json`, kết quả `7bd98c8` và evaluator `v1`/`v2`), `tmp/ai14-7bd98c8-20261217/` và `tmp/ai14-benchmark-20261217/` (đối chứng `5f40dc6` vs `75e325a` vs `7bd98c8`).
