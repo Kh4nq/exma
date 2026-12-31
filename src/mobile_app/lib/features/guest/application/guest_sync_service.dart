@@ -201,6 +201,10 @@ class GuestSyncService {
         createIdempotencyKey: _uuid.v4(),
         confirmIdempotencyKey: _uuid.v4(),
       );
+      if (!isSessionStillValid()) {
+        cancelledBySessionChange = true;
+        break;
+      }
 
       if (record.status == GuestSyncRecordStatus.synced) {
         alreadySyncedCount++;
@@ -267,6 +271,10 @@ class GuestSyncService {
               remoteBillId: remoteBillId,
               remoteVersion: remoteVersion,
             );
+            if (!isSessionStillValid()) {
+              cancelledBySessionChange = true;
+              break;
+            }
             syncedCount++;
             outcomes.add(
               GuestSyncItemOutcome(
@@ -286,6 +294,10 @@ class GuestSyncService {
             remoteBillId: remoteBillId,
             remoteVersion: remoteVersion,
           );
+          if (!isSessionStillValid()) {
+            cancelledBySessionChange = true;
+            break;
+          }
         }
 
         if (bill.status == BillStatus.confirmed) {
@@ -350,6 +362,10 @@ class GuestSyncService {
           targetUserId: targetUserId,
           errorMessage: message,
         );
+        if (!isSessionStillValid()) {
+          cancelledBySessionChange = true;
+          break;
+        }
         failedCount++;
         outcomes.add(
           GuestSyncItemOutcome(

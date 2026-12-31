@@ -1516,6 +1516,119 @@ void main() {
         GuestSyncPromptDecision.completed,
       );
     });
+
+    test(
+        'cancels before createDraft if session changes during ensurePendingRecord, and cancels after DRAFT markSynced without completing prompt',
+        () async {
+      final baseStore = SqliteGuestSyncStore(localDb);
+
+      // 1. Session changes while SQLite writes ensurePendingRecord -> createDraft is NEVER called.
+      final confirmedBill = await seedPersonalBill(
+        guestRepo,
+        title: 'Hóa đơn dừng trước createDraft',
+        purchaseDate: '2026-12-01',
+        key: 'ensure_race',
+      );
+      final ensureStarted = Completer<void>();
+      final ensureGate = Completer<void>();
+      final pausingEnsureStore = _PausingGuestSyncStore(
+        baseStore,
+        onEnsurePendingRecord: () async {
+          ensureStarted.complete();
+          await ensureGate.future;
+        },
+      );
+      final remoteRepo = _RecordingSyncBillRepository();
+      var valid = true;
+      final service1 = GuestSyncService(
+        guestBillRepository: guestRepo,
+        syncStore: pausingEnsureStore,
+      );
+
+      final ensureFuture = service1.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => valid,
+      );
+      await ensureStarted.future;
+      valid = false;
+      ensureGate.complete();
+
+      final ensureResult = await ensureFuture;
+      expect(ensureResult.cancelledBySessionChange, isTrue);
+      expect(remoteRepo.createCalls, isEmpty);
+      expect(remoteRepo.confirmCalls, isEmpty);
+      expect(
+        await baseStore.getPromptDecision('u_an'),
+        GuestSyncPromptDecision.none,
+      );
+      final pendingRecords = await baseStore.listRecordsForUser('u_an');
+      expect(
+        pendingRecords[confirmedBill.id]?.status,
+        GuestSyncRecordStatus.pending,
+      );
+      expect(
+        pendingRecords[confirmedBill.id]?.createIdempotencyKey,
+        isNotEmpty,
+      );
+      expect(
+        pendingRecords[confirmedBill.id]?.confirmIdempotencyKey,
+        isNotEmpty,
+      );
+
+      // 2. Session changes during markSynced of a PERSONAL DRAFT -> cancelledBySessionChange == true
+      //    while record is preserved as SYNCED and prompt decision stays NONE.
+      final tmpDir = Directory.systemTemp.createTempSync('exma_draft_mark_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final draftDb = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: p.join(tmpDir.path, 'exma_local.db'),
+      );
+      addTearDown(draftDb.close);
+      final draftGuestRepo = GuestBillRepository(draftDb);
+      final draftBaseStore = SqliteGuestSyncStore(draftDb);
+      final draftBill = await seedPersonalBill(
+        draftGuestRepo,
+        title: 'Nháp dừng sau markSynced',
+        purchaseDate: '2026-12-02',
+        key: 'draft_mark_race',
+        confirm: false,
+      );
+      final markStarted = Completer<void>();
+      final markGate = Completer<void>();
+      final pausingMarkStore = _PausingGuestSyncStore(
+        draftBaseStore,
+        onMarkSynced: () async {
+          markStarted.complete();
+          await markGate.future;
+        },
+      );
+      valid = true;
+      final service2 = GuestSyncService(
+        guestBillRepository: draftGuestRepo,
+        syncStore: pausingMarkStore,
+      );
+      final markFuture = service2.syncPendingPersonalBills(
+        targetUserId: 'u_binh',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => valid,
+      );
+      await markStarted.future;
+      valid = false;
+      markGate.complete();
+
+      final markResult = await markFuture;
+      expect(markResult.cancelledBySessionChange, isTrue);
+      final binhRecords = await draftBaseStore.listRecordsForUser('u_binh');
+      expect(
+        binhRecords[draftBill.id]?.status,
+        GuestSyncRecordStatus.synced,
+      );
+      expect(
+        await draftBaseStore.getPromptDecision('u_binh'),
+        GuestSyncPromptDecision.none,
+      );
+    });
   });
 }
 
@@ -1679,3 +1792,91 @@ class _RecordingSyncBillRepository implements BillRepository {
 
 class _RecordingRemoteSyncBillRepository extends _RecordingSyncBillRepository
     implements RemoteBillRepository {}
+
+class _PausingGuestSyncStore implements GuestSyncStore {
+  final GuestSyncStore _delegate;
+  final Future<void> Function()? onEnsurePendingRecord;
+  final Future<void> Function()? onMarkSynced;
+
+  const _PausingGuestSyncStore(
+    this._delegate, {
+    this.onEnsurePendingRecord,
+    this.onMarkSynced,
+  });
+
+  @override
+  Future<GuestSyncPromptDecision> getPromptDecision(String targetUserId) =>
+      _delegate.getPromptDecision(targetUserId);
+
+  @override
+  Future<void> setPromptDecision(
+    String targetUserId,
+    GuestSyncPromptDecision decision,
+  ) =>
+      _delegate.setPromptDecision(targetUserId, decision);
+
+  @override
+  Future<Map<String, GuestSyncRecord>> listRecordsForUser(
+    String targetUserId,
+  ) =>
+      _delegate.listRecordsForUser(targetUserId);
+
+  @override
+  Future<GuestSyncRecord> ensurePendingRecord({
+    required String guestBillId,
+    required String targetUserId,
+    required String createIdempotencyKey,
+    required String confirmIdempotencyKey,
+  }) async {
+    final record = await _delegate.ensurePendingRecord(
+      guestBillId: guestBillId,
+      targetUserId: targetUserId,
+      createIdempotencyKey: createIdempotencyKey,
+      confirmIdempotencyKey: confirmIdempotencyKey,
+    );
+    await onEnsurePendingRecord?.call();
+    return record;
+  }
+
+  @override
+  Future<void> markDraftCreated({
+    required String guestBillId,
+    required String targetUserId,
+    required String remoteBillId,
+    required int remoteVersion,
+  }) =>
+      _delegate.markDraftCreated(
+        guestBillId: guestBillId,
+        targetUserId: targetUserId,
+        remoteBillId: remoteBillId,
+        remoteVersion: remoteVersion,
+      );
+
+  @override
+  Future<void> markSynced({
+    required String guestBillId,
+    required String targetUserId,
+    required String remoteBillId,
+    required int remoteVersion,
+  }) async {
+    await _delegate.markSynced(
+      guestBillId: guestBillId,
+      targetUserId: targetUserId,
+      remoteBillId: remoteBillId,
+      remoteVersion: remoteVersion,
+    );
+    await onMarkSynced?.call();
+  }
+
+  @override
+  Future<void> markAttemptError({
+    required String guestBillId,
+    required String targetUserId,
+    required String errorMessage,
+  }) =>
+      _delegate.markAttemptError(
+        guestBillId: guestBillId,
+        targetUserId: targetUserId,
+        errorMessage: errorMessage,
+      );
+}

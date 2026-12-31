@@ -174,6 +174,7 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
     final initialTotal = state.plan?.pendingPersonalBills.length ?? 0;
 
     state = state.copyWith(
+      isChecking: false,
       isSyncing: true,
       promptVisible: true,
       processedCount: 0,
@@ -262,6 +263,7 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
     }
     final currentPlan = state.plan;
     state = state.copyWith(
+      isChecking: false,
       promptVisible: false,
       plan: currentPlan == null
           ? null
