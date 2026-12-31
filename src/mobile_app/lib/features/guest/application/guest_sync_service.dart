@@ -217,6 +217,7 @@ class GuestSyncService {
         continue;
       }
 
+      var currentRemoteBillId = record.remoteBillId;
       try {
         String remoteBillId;
         int remoteVersion;
@@ -232,15 +233,26 @@ class GuestSyncService {
             _toPersonalCreateInput(bill, targetUserId),
             idempotencyKey: record.createIdempotencyKey,
           );
+          currentRemoteBillId = created.id;
           if (!isSessionStillValid()) {
-            // Still record the remote draft ID for this targetUserId so a future
-            // retry by the same account resumes instead of creating a duplicate.
-            await _syncStore.markDraftCreated(
-              guestBillId: bill.id,
-              targetUserId: targetUserId,
-              remoteBillId: created.id,
-              remoteVersion: created.version,
-            );
+            // Still persist the remote state for targetUserId so a future
+            // login into the same account avoids duplicates or phantom prompts.
+            if (bill.status == BillStatus.draft ||
+                created.status == BillStatus.confirmed) {
+              await _syncStore.markSynced(
+                guestBillId: bill.id,
+                targetUserId: targetUserId,
+                remoteBillId: created.id,
+                remoteVersion: created.version,
+              );
+            } else {
+              await _syncStore.markDraftCreated(
+                guestBillId: bill.id,
+                targetUserId: targetUserId,
+                remoteBillId: created.id,
+                remoteVersion: created.version,
+              );
+            }
             cancelledBySessionChange = true;
             break;
           }
@@ -312,6 +324,10 @@ class GuestSyncService {
           remoteBillId: remoteBillId,
           remoteVersion: remoteVersion,
         );
+        if (!isSessionStillValid()) {
+          cancelledBySessionChange = true;
+          break;
+        }
         syncedCount++;
         outcomes.add(
           GuestSyncItemOutcome(
@@ -339,7 +355,7 @@ class GuestSyncService {
           GuestSyncItemOutcome(
             guestBillId: bill.id,
             title: bill.title,
-            remoteBillId: record.remoteBillId,
+            remoteBillId: currentRemoteBillId,
             succeeded: false,
             errorMessage: message,
           ),

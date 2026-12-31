@@ -50,6 +50,7 @@ class _FakeFlutterSecureStorage extends FlutterSecureStorage {
   bool failNextSessionWrite = false;
   bool pauseBeforeLegacyDeletes = false;
   bool failLegacyDeletes = false;
+  String? failDeleteKey;
   Completer<void> sessionWriteStarted = Completer<void>();
   Completer<void> sessionWriteGate = Completer<void>();
   Completer<void> legacyDeleteStarted = Completer<void>();
@@ -116,7 +117,7 @@ class _FakeFlutterSecureStorage extends FlutterSecureStorage {
         }
         await legacyDeleteGate.future;
       }
-      if (failLegacyDeletes) {
+      if (failLegacyDeletes || failDeleteKey == key) {
         throw PlatformException(
           code: 'LEGACY_DELETE_FAILED',
           message: 'Simulated legacy key delete failure',
@@ -2511,6 +2512,70 @@ void main() {
       expect(fakeStorage.values['exma_access_token'], isNull);
       expect(fakeStorage.values['exma_refresh_token'], isNull);
       expect(fakeStorage.values['exma_cached_session_user'], isNull);
+    }
+  });
+
+  test(
+      'SecureTokenStore deletes remaining legacy keys on partial failure and keeps session key on double failure',
+      () async {
+    final legacyUserA = jsonEncode({
+      'user_id': 'u_an',
+      'display_name': 'An',
+      'email': 'an@example.com',
+    });
+    final sessionB = jsonEncode({
+      'access_token': 'access_B1',
+      'refresh_token': 'refresh_B1',
+      'user': {
+        'user_id': 'u_binh',
+        'display_name': 'Bình',
+        'email': 'binh@example.com',
+      },
+    });
+
+    // 1. Partial legacy delete failure: deleting exma_access_token throws,
+    //    but exma_refresh_token and exma_cached_session_user are still deleted,
+    //    and '{}' tombstone prevents reading the surviving legacy access token.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+      fakeStorage.values['exma_session_v1'] = sessionB;
+      fakeStorage.failDeleteKey = 'exma_access_token';
+
+      final store = SecureTokenStore(storage: fakeStorage);
+      expect(await store.clearAccessToken(), isTrue);
+
+      expect(fakeStorage.values['exma_session_v1'], '{}');
+      expect(fakeStorage.values['exma_access_token'], 'access_A_legacy');
+      expect(fakeStorage.values['exma_refresh_token'], isNull);
+      expect(fakeStorage.values['exma_cached_session_user'], isNull);
+      expect(await store.readAccessToken(), isNull);
+      expect(await store.readRefreshToken(), isNull);
+      expect(await store.readCachedUser(), isNull);
+    }
+
+    // 2. Double failure: tombstone write throws AND legacy deletes throw while
+    //    legacy keys exist -> rethrow and keep exma_session_v1 intact rather
+    //    than deleting it and resurrecting legacy account A.
+    {
+      final fakeStorage = _FakeFlutterSecureStorage();
+      fakeStorage.values['exma_access_token'] = 'access_A_legacy';
+      fakeStorage.values['exma_refresh_token'] = 'refresh_A_legacy';
+      fakeStorage.values['exma_cached_session_user'] = legacyUserA;
+      fakeStorage.values['exma_session_v1'] = sessionB;
+      fakeStorage.failNextSessionWrite = true;
+      fakeStorage.failLegacyDeletes = true;
+
+      final store = SecureTokenStore(storage: fakeStorage);
+      await expectLater(
+        () => store.clearAccessToken(),
+        throwsA(isA<PlatformException>()),
+      );
+
+      expect(fakeStorage.values['exma_session_v1'], sessionB);
+      expect((await store.readCachedUser())?.userId, 'u_binh');
     }
   });
 }

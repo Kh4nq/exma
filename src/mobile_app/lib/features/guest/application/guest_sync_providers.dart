@@ -111,6 +111,10 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
   Future<GuestSyncPlan?> checkForPostLoginPrompt({
     bool forcePrompt = false,
   }) async {
+    if (state.isSyncing ||
+        (!forcePrompt && (state.isChecking || state.promptVisible))) {
+      return state.plan;
+    }
     final demo = _ref.read(demoModeProvider);
     final session = _ref.read(sessionProvider);
     final userId = session.userId;
@@ -241,6 +245,7 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
   }
 
   Future<void> declinePrompt() async {
+    if (state.isSyncing) return;
     final session = _ref.read(sessionProvider);
     final userId = session.userId;
     if (!session.isAuthenticated || userId == null || userId.isEmpty) {
@@ -272,6 +277,7 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
   }
 
   void dismissPrompt() {
+    if (state.isSyncing) return;
     state = state.copyWith(promptVisible: false);
   }
 }

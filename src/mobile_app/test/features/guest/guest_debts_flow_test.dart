@@ -719,6 +719,97 @@ void main() {
         await guestRepo.listBills(const BillFilterQuery(view: 'VAULT'));
     expect(remaining.data, hasLength(1));
   });
+
+  testWidgets(
+      'DP15C switching account while sheet is open swaps to the new account prompt and offline bootstrap waits for reconnect',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+    final guestRepo = GuestBillRepository(localDb);
+    final p1 = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Bánh mì cá nhân',
+        purchaseDate: '2026-12-20',
+        scope: 'PERSONAL',
+        items: [
+          BillItemInput(
+            name: 'Bánh mì',
+            unit: 'ổ',
+            unitPriceVnd: 25000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+          ),
+        ],
+      ),
+      idempotencyKey: 'swap_ui_1',
+    );
+    await guestRepo.confirmBill(
+      p1.id,
+      expectedVersion: p1.version,
+      idempotencyKey: 'swap_ui_1c',
+    );
+
+    final remoteRepo = _RecordingRemoteBillRepository();
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(_EmptyApiClient()),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          remoteBillRepositoryProvider.overrideWithValue(remoteRepo),
+          notificationRepositoryProvider.overrideWithValue(
+            _EmptyNotificationRepository(),
+          ),
+        ],
+        child: const MediaQuery(
+          data: MediaQueryData(
+            size: Size(360, 800),
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: BillsApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+
+    // 1. Offline-bootstrapped session waits until network reconnects to show prompt.
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_offline_an',
+          isNetworkOffline: true,
+        );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsNothing);
+
+    container.read(sessionProvider.notifier).setNetworkOffline(false);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsOneWidget);
+
+    // 2. Switching directly from u_an -> u_binh while u_an's sheet is open swaps cleanly.
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_swap_binh',
+        );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }
 
 class _EmptyNotificationRepository implements NotificationRepository {

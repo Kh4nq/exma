@@ -11,8 +11,10 @@ import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/auth/application/auth_controller.dart';
 import 'package:exma_mobile/features/auth/domain/auth_repository.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
+import 'package:exma_mobile/features/bills/data/remote_bill_repository.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/guest/application/guest_ledger_providers.dart';
+import 'package:exma_mobile/features/guest/application/guest_sync_providers.dart';
 import 'package:exma_mobile/features/guest/application/guest_sync_service.dart';
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
 import 'package:exma_mobile/features/guest/data/guest_search_stats_repository.dart';
@@ -1345,6 +1347,175 @@ void main() {
           await gRepo.listBills(const BillFilterQuery(view: 'VAULT'));
       expect(guestBills.data, hasLength(1));
     });
+
+    test(
+        'records SYNCED on session change after DRAFT createDraft or last CONFIRMED confirmBill, and keeps remoteBillId on confirm failure',
+        () async {
+      final draftBill = await seedPersonalBill(
+        guestRepo,
+        title: 'Nháp hủy giữa chừng',
+        purchaseDate: '2026-12-01',
+        key: 'sc_draft',
+        confirm: false,
+      );
+      final syncStore = SqliteGuestSyncStore(localDb);
+      final service = GuestSyncService(
+        guestBillRepository: guestRepo,
+        syncStore: syncStore,
+      );
+      final remoteRepo = _RecordingSyncBillRepository();
+
+      // 1. Session changes during DRAFT createDraft -> stored as SYNCED so re-login has no phantom prompt.
+      final draftStarted = Completer<void>();
+      final draftGate = Completer<void>();
+      var valid = true;
+      remoteRepo.onCreateDraft = (input, key) async {
+        draftStarted.complete();
+        await draftGate.future;
+        return remoteRepo.storeCreatedBill(input, forcedId: 'remote_draft_1');
+      };
+      final draftFuture = service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => valid,
+      );
+      await draftStarted.future;
+      valid = false;
+      draftGate.complete();
+
+      final draftResult = await draftFuture;
+      expect(draftResult.cancelledBySessionChange, isTrue);
+      final anAfterDraft = await syncStore.listRecordsForUser('u_an');
+      expect(anAfterDraft[draftBill.id]?.status, GuestSyncRecordStatus.synced);
+      expect(anAfterDraft[draftBill.id]?.remoteBillId, 'remote_draft_1');
+
+      // 2. Last CONFIRMED bill: confirmBill fails once -> outcome records created remoteBillId;
+      //    retry flips session invalid during last confirmBill -> marks SYNCED and cancelledBySessionChange == true.
+      final confirmedBill = await seedPersonalBill(
+        guestRepo,
+        title: 'Đã chốt cuối cùng',
+        purchaseDate: '2026-12-02',
+        key: 'sc_conf_last',
+      );
+      remoteRepo.onCreateDraft = null;
+      remoteRepo.onConfirmBill = (billId, expectedVersion, key) async {
+        throw NetworkUncertainException(
+          idempotencyKey: key,
+          endpoint: 'POST /bills/$billId/confirm',
+          message: 'Mất mạng',
+        );
+      };
+      final failResult = await service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+      expect(failResult.failedCount, 1);
+      final createdConfirmedRemoteId =
+          remoteRepo.createdRemoteIdByTitle[confirmedBill.title]!;
+      expect(
+        failResult.outcomes.single.remoteBillId,
+        createdConfirmedRemoteId,
+      );
+
+      final confirmStarted = Completer<void>();
+      final confirmGate = Completer<void>();
+      valid = true;
+      remoteRepo.onConfirmBill = (billId, expectedVersion, key) async {
+        confirmStarted.complete();
+        await confirmGate.future;
+        remoteRepo.overrideRemoteStatus(
+          billId,
+          status: BillStatus.confirmed,
+          version: expectedVersion + 1,
+        );
+        return null;
+      };
+      final lastFuture = service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => valid,
+      );
+      await confirmStarted.future;
+      valid = false;
+      confirmGate.complete();
+
+      final lastResult = await lastFuture;
+      expect(lastResult.cancelledBySessionChange, isTrue);
+      final anAfterLast = await syncStore.listRecordsForUser('u_an');
+      expect(
+        anAfterLast[confirmedBill.id]?.status,
+        GuestSyncRecordStatus.synced,
+      );
+      expect(
+        await syncStore.getPromptDecision('u_an'),
+        GuestSyncPromptDecision.none,
+      );
+    });
+
+    test(
+        'GuestSyncController ignores checkForPostLoginPrompt, declinePrompt, and dismissPrompt while syncNow is in flight',
+        () async {
+      await seedPersonalBill(
+        guestRepo,
+        title: 'Hóa đơn đang sync',
+        purchaseDate: '2026-12-03',
+        key: 'ctrl_sync',
+      );
+      final remoteRepo = _RecordingRemoteSyncBillRepository();
+      final createStarted = Completer<void>();
+      final createGate = Completer<void>();
+      remoteRepo.onCreateDraft = (input, key) async {
+        createStarted.complete();
+        await createGate.future;
+        return null;
+      };
+
+      final container = ProviderContainer(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          remoteBillRepositoryProvider.overrideWithValue(remoteRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sessionProvider.notifier).setAuthenticated(
+            userId: 'u_an',
+            displayName: 'An',
+            email: 'an@example.com',
+            accessToken: 'jwt_ctrl_guard',
+          );
+      final controller = container.read(guestSyncControllerProvider.notifier);
+      await controller.checkForPostLoginPrompt();
+      expect(container.read(guestSyncControllerProvider).promptVisible, isTrue);
+
+      final syncFuture = controller.syncNow();
+      await createStarted.future;
+      expect(container.read(guestSyncControllerProvider).isSyncing, isTrue);
+
+      // Re-entrant calls while syncing must not orphan _opId or hide the sheet.
+      await controller.checkForPostLoginPrompt();
+      await controller.checkForPostLoginPrompt(forcePrompt: true);
+      await controller.declinePrompt();
+      controller.dismissPrompt();
+      expect(container.read(guestSyncControllerProvider).isSyncing, isTrue);
+      expect(container.read(guestSyncControllerProvider).promptVisible, isTrue);
+
+      createGate.complete();
+      final res = await syncFuture;
+      expect(res?.isComplete, isTrue);
+      expect(container.read(guestSyncControllerProvider).isSyncing, isFalse);
+      expect(
+        container.read(guestSyncControllerProvider).lastResult?.syncedCount,
+        1,
+      );
+      expect(
+        await SqliteGuestSyncStore(localDb).getPromptDecision('u_an'),
+        GuestSyncPromptDecision.completed,
+      );
+    });
   });
 }
 
@@ -1505,3 +1676,6 @@ class _RecordingSyncBillRepository implements BillRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+class _RecordingRemoteSyncBillRepository extends _RecordingSyncBillRepository
+    implements RemoteBillRepository {}

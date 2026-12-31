@@ -105,9 +105,35 @@ class SecureTokenStore implements TokenStore {
   }
 
   Future<void> _deleteLegacyKeysInternal() async {
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _refreshTokenKey);
-    await _storage.delete(key: _cachedUserKey);
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    for (final key in const [
+      _accessTokenKey,
+      _refreshTokenKey,
+      _cachedUserKey,
+    ]) {
+      try {
+        await _storage.delete(key: key);
+      } catch (e, st) {
+        firstError ??= e;
+        firstStackTrace ??= st;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
+    }
+  }
+
+  Future<bool> _hasAnyLegacyKeyInternal() async {
+    for (final key in const [
+      _accessTokenKey,
+      _refreshTokenKey,
+      _cachedUserKey,
+    ]) {
+      final value = await _storage.read(key: key);
+      if (value != null && value.isNotEmpty) return true;
+    }
+    return false;
   }
 
   Future<bool> _commitSessionSnapshotInternal({
@@ -311,27 +337,37 @@ class SecureTokenStore implements TokenStore {
 
       // Write an explicit '{}' tombstone FIRST so an interrupted logout or
       // failed legacy-key delete can never fall back to legacy keys.
+      var tombstoneWritten = false;
       try {
         await _storage.write(
           key: _sessionKey,
           value: _clearedSessionTombstone,
         );
+        tombstoneWritten = true;
       } catch (_) {
-        // If writing the tombstone fails (e.g. keystore write error), delete
-        // legacy keys before deleting _sessionKey so credentials are still wiped.
+        // If writing the tombstone fails (e.g. keystore write error), only
+        // delete _sessionKey when legacy keys are confirmed cleared or absent;
+        // otherwise keep _sessionKey intact rather than resurrecting legacy keys.
+        var legacyDeleted = false;
         try {
           await _deleteLegacyKeysInternal();
+          legacyDeleted = true;
         } catch (_) {}
+        if (!legacyDeleted && await _hasAnyLegacyKeyInternal()) {
+          rethrow;
+        }
         await _storage.delete(key: _sessionKey);
       }
       if (_sessionEpoch != clearEpoch) {
         await _restoreSessionRawInternal(rollbackRaw);
         return false;
       }
-      try {
-        await _deleteLegacyKeysInternal();
-      } catch (_) {
-        // Non-fatal: tombstone already prevents legacy key resurrection.
+      if (tombstoneWritten) {
+        try {
+          await _deleteLegacyKeysInternal();
+        } catch (_) {
+          // Non-fatal: tombstone already prevents legacy key resurrection.
+        }
       }
       if (_sessionEpoch != clearEpoch) {
         await _restoreSessionRawInternal(rollbackRaw);

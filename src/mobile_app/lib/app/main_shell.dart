@@ -107,6 +107,7 @@ class _MainShellState extends ConsumerState<MainShell>
   String? _bootstrappedScope;
   bool _isAddMenuOpen = false;
   bool _isGuestSyncSheetOpen = false;
+  int _guestSyncSheetGen = 0;
   BuildContext? _guestSyncSheetContext;
 
   @override
@@ -118,6 +119,14 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   void dispose() {
+    final sheetCtx = _guestSyncSheetContext;
+    if (_isGuestSyncSheetOpen && sheetCtx != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (sheetCtx.mounted) {
+          Navigator.of(sheetCtx).pop();
+        }
+      });
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -156,7 +165,10 @@ class _MainShellState extends ConsumerState<MainShell>
 
   void _showGuestSyncPromptIfNeeded() {
     if (!mounted || _isGuestSyncSheetOpen) return;
-    if (!ref.read(guestSyncControllerProvider).promptVisible) return;
+    final syncState = ref.read(guestSyncControllerProvider);
+    if (!syncState.promptVisible) return;
+    final gen = ++_guestSyncSheetGen;
+    final openedForUserId = syncState.plan?.targetUserId;
     _isGuestSyncSheetOpen = true;
     showModalBottomSheet<void>(
       context: context,
@@ -172,10 +184,20 @@ class _MainShellState extends ConsumerState<MainShell>
         return const GuestSyncPromptSheet();
       },
     ).whenComplete(() {
-      _isGuestSyncSheetOpen = false;
-      _guestSyncSheetContext = null;
-      if (mounted && ref.read(guestSyncControllerProvider).promptVisible) {
+      if (gen == _guestSyncSheetGen) {
+        _isGuestSyncSheetOpen = false;
+        _guestSyncSheetContext = null;
+      }
+      if (!mounted) return;
+      final current = ref.read(guestSyncControllerProvider);
+      if (current.promptVisible &&
+          current.plan?.targetUserId == openedForUserId) {
         ref.read(guestSyncControllerProvider.notifier).dismissPrompt();
+      } else if (current.promptVisible) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _showGuestSyncPromptIfNeeded();
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
       }
     });
   }
@@ -214,7 +236,16 @@ class _MainShellState extends ConsumerState<MainShell>
   Widget build(BuildContext context) {
     ref.listen<SessionState>(
       billSessionProvider,
-      (_, next) => _scheduleBootstrapIfNeeded(next),
+      (prev, next) {
+        _scheduleBootstrapIfNeeded(next);
+        if ((prev?.isNetworkOffline ?? false) &&
+            !next.isNetworkOffline &&
+            next.isAuthenticated) {
+          ref
+              .read(guestSyncControllerProvider.notifier)
+              .checkForPostLoginPrompt();
+        }
+      },
     );
     ref.listen<GuestSyncUiState>(
       guestSyncControllerProvider,
