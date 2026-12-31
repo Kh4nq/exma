@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../features/bills/application/bill_providers.dart';
+import '../features/guest/application/guest_sync_providers.dart';
+import '../features/guest/presentation/guest_sync_prompt_sheet.dart';
 import '../features/notifications/application/notification_controller.dart';
 import 'theme.dart';
 
@@ -104,6 +106,8 @@ class _MainShellState extends ConsumerState<MainShell>
 
   String? _bootstrappedScope;
   bool _isAddMenuOpen = false;
+  bool _isGuestSyncSheetOpen = false;
+  BuildContext? _guestSyncSheetContext;
 
   @override
   void initState() {
@@ -146,7 +150,42 @@ class _MainShellState extends ConsumerState<MainShell>
       ref
           .read(notificationControllerProvider.notifier)
           .bootstrapAuthenticatedSession();
+      ref.read(guestSyncControllerProvider.notifier).checkForPostLoginPrompt();
     });
+  }
+
+  void _showGuestSyncPromptIfNeeded() {
+    if (!mounted || _isGuestSyncSheetOpen) return;
+    if (!ref.read(guestSyncControllerProvider).promptVisible) return;
+    _isGuestSyncSheetOpen = true;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: true,
+      backgroundColor: ExmaColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        _guestSyncSheetContext = sheetCtx;
+        return const GuestSyncPromptSheet();
+      },
+    ).whenComplete(() {
+      _isGuestSyncSheetOpen = false;
+      _guestSyncSheetContext = null;
+      if (mounted && ref.read(guestSyncControllerProvider).promptVisible) {
+        ref.read(guestSyncControllerProvider.notifier).dismissPrompt();
+      }
+    });
+  }
+
+  void _closeGuestSyncSheetIfOpen() {
+    final sheetCtx = _guestSyncSheetContext;
+    if (!_isGuestSyncSheetOpen || sheetCtx == null) return;
+    if (sheetCtx.mounted) {
+      Navigator.of(sheetCtx).pop();
+    }
   }
 
   int _selectedIndex() {
@@ -176,6 +215,18 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.listen<SessionState>(
       billSessionProvider,
       (_, next) => _scheduleBootstrapIfNeeded(next),
+    );
+    ref.listen<GuestSyncUiState>(
+      guestSyncControllerProvider,
+      (prev, next) {
+        if (next.promptVisible && !(prev?.promptVisible ?? false)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _showGuestSyncPromptIfNeeded();
+          });
+        } else if (!next.promptVisible && _isGuestSyncSheetOpen) {
+          _closeGuestSyncSheetIfOpen();
+        }
+      },
     );
     final session = ref.watch(billSessionProvider);
     if (!session.isAuthenticated) return widget.child;

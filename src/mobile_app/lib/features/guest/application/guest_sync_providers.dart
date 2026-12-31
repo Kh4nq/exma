@@ -114,7 +114,11 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
     final demo = _ref.read(demoModeProvider);
     final session = _ref.read(sessionProvider);
     final userId = session.userId;
-    if (demo || !session.isAuthenticated || userId == null || userId.isEmpty) {
+    if (demo ||
+        !session.isAuthenticated ||
+        userId == null ||
+        userId.isEmpty ||
+        (!forcePrompt && session.isNetworkOffline)) {
       return null;
     }
 
@@ -243,8 +247,14 @@ class GuestSyncController extends StateNotifier<GuestSyncUiState> {
       state = state.copyWith(promptVisible: false);
       return;
     }
+    final opId = ++_opId;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
     await _ref.read(guestSyncServiceProvider).declineForUser(userId);
-    if (!mounted) return;
+    if (!mounted ||
+        _opId != opId ||
+        !_isSameAuthenticatedSession(userId, epochAtStart)) {
+      return;
+    }
     final currentPlan = state.plan;
     state = state.copyWith(
       promptVisible: false,
