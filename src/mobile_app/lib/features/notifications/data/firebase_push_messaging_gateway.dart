@@ -15,6 +15,7 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
   final _tokenRefreshController = StreamController<String>.broadcast();
   final _foregroundController = StreamController<PushPayload>.broadcast();
   final _openedController = StreamController<PushPayload>.broadcast();
+  bool _channelMissing = false;
   bool _disposed = false;
 
   FirebasePushMessagingGateway({MethodChannel? channel})
@@ -57,10 +58,11 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
 
   @override
   Future<bool> requestPermission() async {
-    if (_disposed) return false;
+    if (_disposed || _channelMissing) return false;
     try {
       return (await _channel.invokeMethod<bool>('requestPermission')) ?? false;
     } on MissingPluginException {
+      _channelMissing = true;
       return false;
     } on PlatformException {
       return false;
@@ -69,11 +71,12 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
 
   @override
   Future<String?> getToken() async {
-    if (_disposed) return null;
+    if (_disposed || _channelMissing) return null;
     try {
       final token = (await _channel.invokeMethod<String>('getToken'))?.trim();
       return (token == null || token.isEmpty) ? null : token;
     } on MissingPluginException {
+      _channelMissing = true;
       return null;
     } on PlatformException {
       return null;
@@ -82,7 +85,7 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
 
   @override
   Future<PushPayload?> getInitialMessage() async {
-    if (_disposed) return null;
+    if (_disposed || _channelMissing) return null;
     try {
       final raw =
           await _channel.invokeMethod<Map<Object?, Object?>>('getInitialMessage');
@@ -90,6 +93,7 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
       final payload = PushPayload.fromMap(raw);
       return payload.isEmpty ? null : payload;
     } on MissingPluginException {
+      _channelMissing = true;
       return null;
     } on PlatformException {
       return null;

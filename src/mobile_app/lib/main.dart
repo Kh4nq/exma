@@ -9,6 +9,7 @@ import 'features/bills/application/bill_providers.dart';
 import 'features/bills/data/bill_fixtures.dart';
 import 'features/bills/data/mock_bill_repository.dart';
 import 'features/bills/domain/bill_repository.dart';
+import 'features/notifications/application/notification_controller.dart';
 import 'features/smart_ai/application/ai_classifier_provider.dart';
 import 'features/smart_ai/application/ai_receipt_providers.dart';
 import 'features/smart_ai/application/ai_platform_composition.dart';
@@ -79,6 +80,7 @@ Widget buildExmaAppScope({
         ...aiPlatformOverrides(classifier: classifier),
     ] else ...[
       ...aiPlatformOverrides(classifier: classifier),
+      ...pushPlatformOverrides(),
       demoModeProvider.overrideWithValue(false),
     ],
     ...extraOverrides,

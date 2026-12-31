@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/bills/application/bill_providers.dart';
+import '../features/notifications/application/push_routing_coordinator.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -36,12 +37,45 @@ class _ExmaAppState extends ConsumerState<ExmaApp> {
   Widget build(BuildContext context) => const BillsApp();
 }
 
-class BillsApp extends ConsumerWidget {
+class BillsApp extends ConsumerStatefulWidget {
   const BillsApp({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
+  ConsumerState<BillsApp> createState() => _BillsAppState();
+}
+
+class _BillsAppState extends ConsumerState<BillsApp> {
+  final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+  late final PushRoutingCoordinator _pushCoordinator;
+
+  @override
+  void initState() {
+    super.initState();
+    _pushCoordinator = PushRoutingCoordinator(
+      ref: ref,
+      scaffoldMessengerKey: _scaffoldMessengerKey,
+    );
+    Future.microtask(_pushCoordinator.start);
+  }
+
+  @override
+  void dispose() {
+    _pushCoordinator.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<SessionState>(
+      billSessionProvider,
+      _pushCoordinator.onSessionChanged,
+    );
+    return MaterialApp.router(
       title: 'ExMa',
       debugShowCheckedModeBanner: false,
       theme: exmaTheme(),
-      routerConfig: ref.watch(billRouterProvider));
+      scaffoldMessengerKey: _scaffoldMessengerKey,
+      routerConfig: ref.watch(billRouterProvider),
+    );
+  }
 }

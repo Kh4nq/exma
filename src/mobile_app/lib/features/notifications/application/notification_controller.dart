@@ -53,15 +53,33 @@ class NotificationsState {
       );
 }
 
-final pushMessagingGatewayProvider = Provider<PushMessagingGateway>((ref) {
-  final isDemo = ref.watch(demoModeProvider);
-  if (isDemo || kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-    return const NoopPushMessagingGateway();
+final pushMessagingGatewayProvider = Provider<PushMessagingGateway>(
+  (ref) => const NoopPushMessagingGateway(),
+);
+
+/// Native Android FCM composition matching `aiPlatformOverrides`: binds the
+/// `MethodChannel`-backed [FirebasePushMessagingGateway] in real Android app
+/// startup while tests, Web, and demo mode stay on [NoopPushMessagingGateway].
+List<Override> pushPlatformOverrides({
+  TargetPlatform? platform,
+  bool? web,
+}) {
+  final isAndroid = !(web ?? kIsWeb) &&
+      (platform ?? defaultTargetPlatform) == TargetPlatform.android;
+  if (!isAndroid) {
+    return [
+      pushMessagingGatewayProvider
+          .overrideWithValue(const NoopPushMessagingGateway()),
+    ];
   }
-  final gateway = FirebasePushMessagingGateway();
-  ref.onDispose(gateway.dispose);
-  return gateway;
-});
+  return [
+    pushMessagingGatewayProvider.overrideWith((ref) {
+      final gateway = FirebasePushMessagingGateway();
+      ref.onDispose(gateway.dispose);
+      return gateway;
+    }),
+  ];
+}
 
 final _mockNotificationSingletonProvider =
     Provider<MockNotificationRepository>((ref) {

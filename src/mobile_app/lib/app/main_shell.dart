@@ -135,7 +135,7 @@ class _MainShellState extends ConsumerState<MainShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed &&
         ref.read(billSessionProvider).isAuthenticated) {
-      ref.read(notificationControllerProvider.notifier).refreshUnreadSilently();
+      ref.read(notificationControllerProvider.notifier).refreshRelatedData();
     }
   }
 
