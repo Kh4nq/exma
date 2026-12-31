@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
@@ -7,6 +9,7 @@ import '../../bills/application/bill_providers.dart';
 import '../../groups/application/group_providers.dart';
 import '../../home/application/home_providers.dart';
 import '../../settlement/application/settlement_providers.dart';
+import '../data/firebase_push_messaging_gateway.dart';
 import '../data/mock_notification_repository.dart';
 import '../data/remote_notification_repository.dart';
 import '../domain/notification_models.dart';
@@ -50,9 +53,15 @@ class NotificationsState {
       );
 }
 
-final pushMessagingGatewayProvider = Provider<PushMessagingGateway>(
-  (ref) => const NoopPushMessagingGateway(),
-);
+final pushMessagingGatewayProvider = Provider<PushMessagingGateway>((ref) {
+  final isDemo = ref.watch(demoModeProvider);
+  if (isDemo || kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    return const NoopPushMessagingGateway();
+  }
+  final gateway = FirebasePushMessagingGateway();
+  ref.onDispose(gateway.dispose);
+  return gateway;
+});
 
 final _mockNotificationSingletonProvider =
     Provider<MockNotificationRepository>((ref) {
