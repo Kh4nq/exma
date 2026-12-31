@@ -192,6 +192,8 @@ GoRouter createBillRouter({
               return OcrScanScreen(
                 memoryScope: extra.memoryScope,
                 allowBatch: s.pathParameters['id'] == 'new' && extra.allowBatch,
+                allowQuickTotal: s.pathParameters['id'] == 'new' &&
+                    s.uri.queryParameters['quickTotal'] == '1',
               );
             }
             return OcrScanScreen(

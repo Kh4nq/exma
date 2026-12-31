@@ -1209,11 +1209,18 @@ void main() {
     Navigator.of(t.element(find.byType(ReceiptImageScreen))).pop();
     await t.pumpAndSettle();
 
+    // The Quick Total input has its own horizontal scrollable.
+    final reviewScroll = find.descendant(
+      of: find.byType(OcrReviewScreen),
+      matching: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
+    );
     // Scroll to flagged row #3 on 360x800 to inspect localized review reasons & rawLine
     await t.scrollUntilVisible(
       find.text('Cần kiểm tra'),
       150,
-      scrollable: find.byType(Scrollable),
+      scrollable: reviewScroll,
     );
     await t.pumpAndSettle();
     expect(find.textContaining('Lý do:'), findsWidgets);
@@ -1223,7 +1230,7 @@ void main() {
     await t.scrollUntilVisible(
       find.byKey(const Key('ocr-retake')),
       -150,
-      scrollable: find.byType(Scrollable),
+      scrollable: reviewScroll,
     );
     await t.pumpAndSettle();
     await tap(t, find.byKey(const Key('ocr-retake')));
