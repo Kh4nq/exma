@@ -28,6 +28,7 @@ class PushRoutingCoordinator {
   StreamSubscription<PushPayload>? _openedSub;
   PushPayload? _pendingInitialPayload;
   bool _discardInitialMessage = false;
+  int _fgBannerOpId = 0;
   int _openOpId = 0;
   bool _started = false;
   bool _disposed = false;
@@ -97,6 +98,7 @@ class PushRoutingCoordinator {
         prev?.userId != next.userId ||
         next.sessionExpired;
     if (boundaryChanged) {
+      ++_fgBannerOpId;
       ++_openOpId;
       _scaffoldMessengerKey.currentState?.hideCurrentSnackBar();
     }
@@ -138,6 +140,10 @@ class PushRoutingCoordinator {
   }
 
   void _handleForegroundMessage(PushPayload payload) {
+    unawaited(_processForegroundMessage(payload));
+  }
+
+  Future<void> _processForegroundMessage(PushPayload payload) async {
     if (_disposed || payload.isEmpty || _ref.read(demoModeProvider)) return;
     final session = _ref.read(billSessionProvider);
     final capturedUserId = session.userId;
@@ -147,10 +153,26 @@ class PushRoutingCoordinator {
       return;
     }
     final capturedEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
+    final fgOpId = ++_fgBannerOpId;
+    final controller = _ref.read(notificationControllerProvider.notifier);
 
-    _ref
-        .read(notificationControllerProvider.notifier)
-        .refreshRelatedData(payload: payload);
+    final hasNotificationId = payload.notificationId?.trim().isNotEmpty ?? false;
+    controller.refreshRelatedData(
+      payload: payload,
+      includeNotifications: !hasNotificationId,
+    );
+
+    final verified = await controller.verifyForegroundPushOwnership(
+      payload,
+      expectedUserId: capturedUserId,
+      expectedEpoch: capturedEpoch,
+    );
+    if (_disposed ||
+        _fgBannerOpId != fgOpId ||
+        verified == null ||
+        !_isSameAuthenticatedSession(capturedUserId, capturedEpoch)) {
+      return;
+    }
 
     final target = resolveNotificationTargetRoute(
       payload.resourceType,
@@ -160,8 +182,8 @@ class PushRoutingCoordinator {
     final messenger = _scaffoldMessengerKey.currentState;
     if (messenger == null) return;
 
-    final title = payload.title.trim();
-    final body = payload.body.trim();
+    final title = verified.title;
+    final body = verified.body;
     final displayText = title.isNotEmpty && body.isNotEmpty
         ? '$title — $body'
         : (title.isNotEmpty
@@ -273,6 +295,7 @@ class PushRoutingCoordinator {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    ++_fgBannerOpId;
     ++_openOpId;
     _pendingInitialPayload = null;
     _tokenSub?.cancel();

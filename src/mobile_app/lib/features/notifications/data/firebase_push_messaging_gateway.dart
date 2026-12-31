@@ -56,6 +56,18 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
     }
   }
 
+  Future<bool> hasPermission() async {
+    if (_disposed || _channelMissing) return false;
+    try {
+      return (await _channel.invokeMethod<bool>('hasPermission')) ?? false;
+    } on MissingPluginException {
+      _channelMissing = true;
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   @override
   Future<bool> requestPermission() async {
     if (_disposed || _channelMissing) return false;

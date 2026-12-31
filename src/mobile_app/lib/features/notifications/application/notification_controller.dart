@@ -187,18 +187,24 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   /// Invalidates authoritative Riverpod views matching [payload] (or all main
   /// account views on general resume) without treating push as settled truth.
-  void refreshRelatedData({PushPayload? payload}) {
+  void refreshRelatedData({
+    PushPayload? payload,
+    bool includeNotifications = true,
+  }) {
     try {
       if (!mounted || !_ref.read(billSessionProvider).isAuthenticated) return;
     } catch (_) {
       return;
     }
-    refreshUnreadSilently();
+    if (includeNotifications) {
+      refreshUnreadSilently();
+    }
 
     if (payload == null) {
       _ref.invalidate(myPersonalDebtsProvider);
       _ref.invalidate(debtsSummaryProvider);
       _ref.invalidate(debtCounterpartiesProvider);
+      _ref.invalidate(pairDebtProvider);
       _ref.invalidate(groupsListProvider);
       _ref.invalidate(incomingInvitationsProvider);
       _ref.invalidate(billListProvider);
@@ -225,6 +231,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
       _ref.invalidate(myPersonalDebtsProvider);
       _ref.invalidate(debtsSummaryProvider);
       _ref.invalidate(debtCounterpartiesProvider);
+      _ref.invalidate(pairDebtProvider);
       _ref.invalidate(settlementAllBillsProvider);
       _ref.invalidate(billListProvider);
       _ref.invalidate(unfilteredBillListProvider);
@@ -252,6 +259,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
       _ref.invalidate(billListProvider);
       _ref.invalidate(unfilteredBillListProvider);
       _ref.invalidate(groupsListProvider);
+      _ref.invalidate(pairDebtProvider);
       _ref.invalidate(billClaimsContextProvider);
       _ref.invalidate(memberClaimRequestContextProvider);
       if (res == 'BILL' && id.isNotEmpty) {
@@ -266,7 +274,88 @@ class NotificationController extends StateNotifier<NotificationsState> {
     _ref.invalidate(unfilteredBillListProvider);
     _ref.invalidate(myPersonalDebtsProvider);
     _ref.invalidate(debtCounterpartiesProvider);
+    _ref.invalidate(pairDebtProvider);
     _ref.invalidate(groupsListProvider);
+  }
+
+  /// Verifies that a foreground push payload belongs to [expectedUserId] in
+  /// [expectedEpoch] before rendering any title/body in an in-app banner.
+  /// Returns `null` (fail-closed) when ownership cannot be confirmed.
+  Future<({String title, String body})?> verifyForegroundPushOwnership(
+    PushPayload payload, {
+    required String expectedUserId,
+    required int expectedEpoch,
+  }) async {
+    if (!_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
+      return null;
+    }
+
+    final explicitRecipient = payload.recipientUserId?.trim();
+    if (explicitRecipient != null &&
+        explicitRecipient.isNotEmpty &&
+        explicitRecipient != expectedUserId) {
+      return null;
+    }
+
+    final fallbackTitle = payload.title.trim();
+    final fallbackBody = payload.body.trim();
+    final notifId = payload.notificationId?.trim();
+    if (notifId != null && notifId.isNotEmpty) {
+      try {
+        final page = await _repo.listNotifications(unreadOnly: false);
+        if (!_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
+          return null;
+        }
+        if (!state.isLoading) {
+          final items = state.unreadOnly
+              ? page.items.where((i) => !i.isRead).toList()
+              : page.items;
+          state = state.copyWith(items: items, clearError: true);
+        }
+        NotificationItemDto? matched;
+        for (final item in page.items) {
+          if (item.id == notifId) {
+            matched = item;
+            break;
+          }
+        }
+        if (matched == null) return null;
+        final title = matched.title.trim();
+        final body = matched.body.trim();
+        return (
+          title: title.isNotEmpty ? title : fallbackTitle,
+          body: body.isNotEmpty ? body : fallbackBody,
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    if (explicitRecipient == expectedUserId) {
+      return (title: fallbackTitle, body: fallbackBody);
+    }
+
+    final target = resolveNotificationTargetRoute(
+      payload.resourceType,
+      payload.resourceId,
+      eventType: payload.eventType,
+    );
+    final verificationEndpoint = target?.verificationEndpoint;
+    if (verificationEndpoint == null) {
+      return null;
+    }
+    if (_ref.read(demoModeProvider)) {
+      return (title: fallbackTitle, body: fallbackBody);
+    }
+    try {
+      await _client.get(verificationEndpoint);
+      if (!_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
+        return null;
+      }
+      return (title: fallbackTitle, body: fallbackBody);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> loadNotifications({bool? unreadOnly}) async {
@@ -530,17 +619,20 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
 
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final bool granted;
+    if (explicitToken != null && _push is FirebasePushMessagingGateway) {
+      granted = await (_push as FirebasePushMessagingGateway).hasPermission();
+    } else {
+      granted = await _push.requestPermission();
+    }
+    if (!_isSameAuthenticatedSession(userId, epochAtStart) || !granted) {
+      return;
+    }
     final syncSeq = ++_fcmSyncSeq;
     final String? token;
     if (explicitToken != null) {
       token = explicitToken.trim();
     } else {
-      final granted = await _push.requestPermission();
-      if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
-          _fcmSyncSeq != syncSeq ||
-          !granted) {
-        return;
-      }
       final fetched = await _push.getToken();
       if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
           _fcmSyncSeq != syncSeq) {

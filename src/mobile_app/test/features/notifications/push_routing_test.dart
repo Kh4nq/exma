@@ -131,6 +131,8 @@ class _RecordingApiClient implements ApiClient {
         'available_net_vnd': -150000,
         'active_transfers': const [],
         'total': 0,
+        'offset': 0,
+        'has_more': false,
         'items': const [],
       });
     }
@@ -341,6 +343,8 @@ void main() {
 
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
+        case 'hasPermission':
+          return permissionResult;
         case 'requestPermission':
           return permissionResult;
         case 'getToken':
@@ -358,8 +362,10 @@ void main() {
     final gateway = FirebasePushMessagingGateway(channel: channel);
     addTearDown(gateway.dispose);
 
+    expect(await gateway.hasPermission(), isTrue);
     expect(await gateway.requestPermission(), isTrue);
     permissionResult = false;
+    expect(await gateway.hasPermission(), isFalse);
     expect(await gateway.requestPermission(), isFalse);
 
     expect(await gateway.getToken(), 'tok_android_123456');
@@ -417,6 +423,7 @@ void main() {
     final missingGateway = FirebasePushMessagingGateway(channel: channel);
     addTearDown(missingGateway.dispose);
     expect(await missingGateway.getInitialMessage(), isNull);
+    expect(await missingGateway.hasPermission(), isFalse);
     expect(await missingGateway.requestPermission(), isFalse);
     expect(await missingGateway.getToken(), isNull);
 
@@ -550,6 +557,22 @@ void main() {
     client.calls.clear();
 
     // 1. Foreground TRANSFER_REPORTED shows banner, refreshes data, and does not auto-navigate.
+    client.handlers['GET /notifications'] = () async => _RecordingApiClient.ok({
+          'items': [
+            {
+              'id': 'n_fg_tr',
+              'event_type': 'TRANSFER_REPORTED',
+              'resource_type': 'TRANSFER',
+              'resource_id': 'tr_1',
+              'title': 'Đã báo chuyển tiền',
+              'body': 'Chi vừa báo chuyển 100.000 đ',
+              'is_read': false,
+              'created_at': '2026-12-31T08:00:00Z',
+            },
+          ],
+          'unread_count': 1,
+          'has_more': false,
+        });
     gateway.emitForeground(const PushPayload(
       notificationId: 'n_fg_tr',
       eventType: 'TRANSFER_REPORTED',
@@ -963,6 +986,22 @@ void main() {
     await t.pumpAndSettle();
 
     // 1. Capture foreground SnackBar action for u_an, switch to u_binh, then invoke action.
+    client.handlers['GET /notifications'] = () async => _RecordingApiClient.ok({
+          'items': [
+            {
+              'id': 'n_fg_stale',
+              'event_type': 'TRANSFER_REPORTED',
+              'resource_type': 'TRANSFER',
+              'resource_id': 'tr_fg_stale',
+              'title': 'Chuyển tiền cũ',
+              'body': 'Thuộc tài khoản An',
+              'is_read': false,
+              'created_at': '2026-12-31T08:00:00Z',
+            },
+          ],
+          'unread_count': 1,
+          'has_more': false,
+        });
     gateway.emitForeground(const PushPayload(
       notificationId: 'n_fg_stale',
       eventType: 'TRANSFER_REPORTED',
@@ -1102,5 +1141,267 @@ void main() {
       isolatedClient.calls,
       isNot(contains('DELETE /devices/fcm-token?fcm_token=tok_shared_device')),
     );
+  });
+
+  testWidgets(
+      'Cross-account foreground push after logout/login does not display previous account banner content',
+      (t) async {
+    final client = _RecordingApiClient();
+    client.handlers['GET /notifications'] = () async => _RecordingApiClient.ok({
+          'items': const [],
+          'unread_count': 0,
+          'has_more': false,
+        });
+    client.handlers['GET /transfers/tr_an_only'] = () async {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Not found',
+      );
+    };
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+
+    // An logs in, logs out, then Bình logs in.
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_fg_sec',
+        );
+    await t.pumpAndSettle();
+    await container.read(authControllerProvider.notifier).logout();
+    await t.pumpAndSettle();
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_binh_fg_sec',
+        );
+    await t.pumpAndSettle();
+
+    // Delayed push with notification_id belonging to An.
+    gateway.emitForeground(const PushPayload(
+      notificationId: 'n_an_delayed',
+      eventType: 'DEBT_REMINDER',
+      resourceType: 'DEBTS',
+      resourceId: 'u_chi',
+      title: 'An vừa nhận nhắc nợ',
+      body: 'Nội dung riêng của An',
+    ));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('push-foreground-banner')), findsNothing);
+    expect(find.textContaining('An vừa nhận nhắc nợ'), findsNothing);
+    expect(find.textContaining('Nội dung riêng của An'), findsNothing);
+
+    // Delayed push without notification_id pointing to An's inaccessible transfer.
+    gateway.emitForeground(const PushPayload(
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_an_only',
+      title: 'Giao dịch riêng của An',
+      body: 'Không được lộ cho Bình',
+    ));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('push-foreground-banner')), findsNothing);
+    expect(find.textContaining('Giao dịch riêng của An'), findsNothing);
+
+    // Delayed push carrying explicit recipientUserId for An.
+    gateway.emitForeground(const PushPayload(
+      recipientUserId: 'u_an',
+      eventType: 'DEBT_REMINDER',
+      resourceType: 'DEBTS',
+      resourceId: 'u_chi',
+      title: 'Nhắc nợ của An',
+      body: 'Recipient khác phiên Bình',
+    ));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('push-foreground-banner')), findsNothing);
+    expect(find.textContaining('Nhắc nợ của An'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'PairDebtScreen refreshes pairDebtProvider on TRANSFER_CONFIRMED foreground push and app resume',
+      (t) async {
+    var netBalance = -150000;
+    final client = _RecordingApiClient();
+    client.handlers['GET /debts/counterparties/u_an'] = () async =>
+        _RecordingApiClient.ok({
+          'user_id': 'u_an',
+          'display_name': 'An',
+          'net_balance_vnd': netBalance,
+          'available_net_vnd': netBalance,
+          'active_transfers': const [],
+          'total': 0,
+          'offset': 0,
+          'has_more': false,
+          'items': const [],
+        });
+    client.handlers['GET /notifications'] = () async => _RecordingApiClient.ok({
+          'items': const [],
+          'unread_count': 0,
+          'has_more': false,
+        });
+
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_binh_pair',
+        );
+    await t.pumpAndSettle();
+
+    container.read(billRouterProvider).go('/debts/pair/u_an');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('pair-debt-screen')), findsOneWidget);
+    expect(find.text('150.000 đ'), findsOneWidget);
+
+    // 1. Server balance drops to -50.000đ, TRANSFER_CONFIRMED foreground push arrives.
+    netBalance = -50000;
+    client.calls.clear();
+    gateway.emitForeground(const PushPayload(
+      eventType: 'TRANSFER_CONFIRMED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_confirmed_1',
+      title: 'Đã xác nhận thanh toán',
+      body: 'An đã xác nhận 100.000 đ',
+    ));
+    await t.pumpAndSettle();
+    expect(client.calls, contains('GET /debts/counterparties/u_an'));
+    expect(find.text('50.000 đ'), findsOneWidget);
+    expect(find.text('150.000 đ'), findsNothing);
+
+    // 2. Server balance drops to -20.000đ, app resumes from background.
+    netBalance = -20000;
+    client.calls.clear();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(client.calls, contains('GET /debts/counterparties/u_an'));
+    expect(find.text('20.000 đ'), findsOneWidget);
+    expect(find.text('50.000 đ'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  test(
+      'Permission denied blocks both syncFcmToken and handleTokenRefresh (generic gateway and FirebasePushMessagingGateway)',
+      () async {
+    // Part A: generic PushMessagingGateway.
+    final client = _RecordingApiClient();
+    final gateway = _ControllablePushGateway(token: 'tok_denied_1')
+      ..onRequestPermission = () async => false;
+    addTearDown(gateway.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(client),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        pushMessagingGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_denied',
+        );
+    final ctrl = container.read(notificationControllerProvider.notifier);
+    await ctrl.syncFcmToken();
+    await ctrl.handleTokenRefresh('tok_rotated_while_denied');
+    expect(client.registeredTokenBodies, isEmpty);
+    expect(client.calls, isNot(contains('POST /devices/fcm-token')));
+
+    // Part B: FirebasePushMessagingGateway checks hasPermission (never prompts requestPermission).
+    const channel = MethodChannel(FirebasePushMessagingGateway.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final methodCalls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      methodCalls.add(call.method);
+      if (call.method == 'hasPermission') return false;
+      if (call.method == 'requestPermission') return false;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final nativeClient = _RecordingApiClient();
+    final nativeGateway = FirebasePushMessagingGateway(channel: channel);
+    addTearDown(nativeGateway.dispose);
+    final nativeContainer = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(nativeClient),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        pushMessagingGatewayProvider.overrideWithValue(nativeGateway),
+      ],
+    );
+    addTearDown(nativeContainer.dispose);
+
+    await nativeContainer.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_native_denied',
+        );
+    await nativeContainer
+        .read(notificationControllerProvider.notifier)
+        .handleTokenRefresh('tok_native_rotated_denied');
+
+    expect(methodCalls, contains('hasPermission'));
+    expect(methodCalls, isNot(contains('requestPermission')));
+    expect(nativeClient.registeredTokenBodies, isEmpty);
+    expect(nativeClient.calls, isNot(contains('POST /devices/fcm-token')));
   });
 }

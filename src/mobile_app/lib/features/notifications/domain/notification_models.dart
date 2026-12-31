@@ -59,6 +59,7 @@ class NotificationListPage {
 /// Sanitized FCM push payload (HD06 §3.5: never carries bank numbers, JWT, or images).
 class PushPayload {
   final String? notificationId;
+  final String? recipientUserId;
   final String eventType;
   final String resourceType;
   final String resourceId;
@@ -67,6 +68,7 @@ class PushPayload {
 
   const PushPayload({
     this.notificationId,
+    this.recipientUserId,
     required this.eventType,
     required this.resourceType,
     required this.resourceId,
@@ -83,8 +85,12 @@ class PushPayload {
 
   factory PushPayload.fromMap(Map<Object?, Object?> data) {
     final rawNotifId = _str(data['notification_id']);
+    final rawRecipientId = _str(
+      data['recipient_user_id'] ?? data['target_user_id'] ?? data['user_id'],
+    );
     return PushPayload(
       notificationId: rawNotifId.isEmpty ? null : rawNotifId,
+      recipientUserId: rawRecipientId.isEmpty ? null : rawRecipientId,
       eventType: _str(data['type'] ?? data['event_type']),
       resourceType: _str(data['ref_type'] ?? data['resource_type']),
       resourceId: _str(data['ref_id'] ?? data['resource_id']),
@@ -123,9 +129,10 @@ NotificationTargetRoute? resolveNotificationTargetRoute(
   }
   if (normalizedResource == 'DEBTS') {
     if (trimmedId.isNotEmpty) {
+      final peer = Uri.encodeComponent(trimmedId);
       return NotificationTargetRoute(
-        path: '/debts/pair/$trimmedId',
-        verificationEndpoint: '/debts/counterparties/$trimmedId',
+        path: '/debts/pair/$peer',
+        verificationEndpoint: '/debts/counterparties/$peer',
       );
     }
     if (normalizedEvent == 'DEBT_REMINDER') {
@@ -154,12 +161,6 @@ NotificationTargetRoute? resolveNotificationTargetRoute(
       return NotificationTargetRoute(
         path: '/settlements/$trimmedId',
         verificationEndpoint: '/settlements/$trimmedId',
-      );
-    case 'DEBTS':
-      final peer = Uri.encodeComponent(resourceId);
-      return NotificationTargetRoute(
-        path: '/debts/pair/$peer',
-        verificationEndpoint: '/debts/counterparties/$peer',
       );
     case 'TRANSFER':
       return NotificationTargetRoute(

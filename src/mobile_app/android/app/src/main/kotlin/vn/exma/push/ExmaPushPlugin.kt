@@ -99,6 +99,9 @@ class ExmaPushPlugin :
 
         val SANITIZED_KEYS = listOf(
             "notification_id",
+            "recipient_user_id",
+            "target_user_id",
+            "user_id",
             "type",
             "event_type",
             "ref_type",
@@ -281,6 +284,7 @@ class ExmaPushPlugin :
             "isConfigured" -> {
                 result.success(isFirebaseAvailable(applicationContext))
             }
+            "hasPermission" -> result.success(hasNotificationPermission())
             "requestPermission" -> handleRequestPermission(result)
             "getToken" -> handleGetToken(result)
             "getInitialMessage" -> {
@@ -293,17 +297,23 @@ class ExmaPushPlugin :
         }
     }
 
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()
+        }
+        return ContextCompat.checkSelfPermission(
+            applicationContext,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun handleRequestPermission(result: MethodChannel.Result) {
         ensureNotificationChannel(applicationContext)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            result.success(NotificationManagerCompat.from(applicationContext).areNotificationsEnabled())
+            result.success(hasNotificationPermission())
             return
         }
-        val status = ContextCompat.checkSelfPermission(
-            applicationContext,
-            Manifest.permission.POST_NOTIFICATIONS,
-        )
-        if (status == PackageManager.PERMISSION_GRANTED) {
+        if (hasNotificationPermission()) {
             result.success(true)
             return
         }
