@@ -5,6 +5,7 @@ import 'notification_models.dart';
 abstract class PushMessagingGateway {
   Future<bool> requestPermission();
   Future<String?> getToken();
+  Future<PushPayload?> getInitialMessage();
   Stream<String> get onTokenRefresh;
   Stream<PushPayload> get onForegroundMessage;
   Stream<PushPayload> get onNotificationOpened;
@@ -18,6 +19,9 @@ class NoopPushMessagingGateway implements PushMessagingGateway {
 
   @override
   Future<String?> getToken() async => null;
+
+  @override
+  Future<PushPayload?> getInitialMessage() async => null;
 
   @override
   Stream<String> get onTokenRefresh => const Stream.empty();

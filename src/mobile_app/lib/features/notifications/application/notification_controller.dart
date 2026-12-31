@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/network/network_providers.dart';
+import '../../../core/session/session_state.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../groups/application/group_providers.dart';
+import '../../home/application/home_providers.dart';
+import '../../settlement/application/settlement_providers.dart';
 import '../data/mock_notification_repository.dart';
 import '../data/remote_notification_repository.dart';
 import '../domain/notification_models.dart';
@@ -94,6 +98,8 @@ final unreadNotificationCountProvider = Provider<int>(
 class NotificationController extends StateNotifier<NotificationsState> {
   final Ref _ref;
   bool _silentRefreshInFlight = false;
+  String? _registeredFcmToken;
+  String? _registeredUserId;
 
   NotificationController(this._ref) : super(const NotificationsState());
 
@@ -101,7 +107,18 @@ class NotificationController extends StateNotifier<NotificationsState> {
   ApiClient get _client => _ref.read(apiClientProvider);
   PushMessagingGateway get _push => _ref.read(pushMessagingGatewayProvider);
 
+  bool _isSameAuthenticatedSession(String userId, int epochAtStart) {
+    final session = _ref.read(billSessionProvider);
+    final currentEpoch = _ref.read(tokenStoreProvider).sessionEpoch;
+    return mounted &&
+        session.isAuthenticated &&
+        session.userId == userId &&
+        currentEpoch == epochAtStart;
+  }
+
   void reset() {
+    _registeredFcmToken = null;
+    _registeredUserId = null;
     if (mounted) {
       state = const NotificationsState();
     }
@@ -129,6 +146,78 @@ class NotificationController extends StateNotifier<NotificationsState> {
     } finally {
       _silentRefreshInFlight = false;
     }
+  }
+
+  /// Invalidates authoritative Riverpod views matching [payload] (or all main
+  /// account views on general resume) without treating push as settled truth.
+  void refreshRelatedData({PushPayload? payload}) {
+    if (!mounted || !_ref.read(billSessionProvider).isAuthenticated) return;
+    refreshUnreadSilently();
+
+    if (payload == null) {
+      _ref.invalidate(myPersonalDebtsProvider);
+      _ref.invalidate(debtsSummaryProvider);
+      _ref.invalidate(debtCounterpartiesProvider);
+      _ref.invalidate(groupsListProvider);
+      _ref.invalidate(incomingInvitationsProvider);
+      _ref.invalidate(billListProvider);
+      _ref.invalidate(unfilteredBillListProvider);
+      return;
+    }
+
+    final res = payload.resourceType.trim().toUpperCase();
+    final evt = payload.eventType.trim().toUpperCase();
+    final id = payload.resourceId.trim();
+
+    if (res == 'TRANSFER' ||
+        res == 'SETTLEMENT_BATCH' ||
+        res == 'DEBTS' ||
+        evt == 'DEBT_REMINDER') {
+      _ref.invalidate(myPersonalDebtsProvider);
+      _ref.invalidate(debtsSummaryProvider);
+      _ref.invalidate(debtCounterpartiesProvider);
+      _ref.invalidate(settlementAllBillsProvider);
+      _ref.invalidate(billListProvider);
+      _ref.invalidate(unfilteredBillListProvider);
+      if (res == 'TRANSFER' && id.isNotEmpty) {
+        _ref.invalidate(transferDetailProvider(id));
+      } else if (res == 'SETTLEMENT_BATCH' && id.isNotEmpty) {
+        _ref.invalidate(settlementBatchProvider(id));
+      }
+      return;
+    }
+
+    if (res == 'INVITATION' || res == 'GROUP') {
+      _ref.invalidate(groupsListProvider);
+      _ref.invalidate(incomingInvitationsProvider);
+      _ref.invalidate(billListProvider);
+      _ref.invalidate(unfilteredBillListProvider);
+      if (res == 'GROUP' && id.isNotEmpty) {
+        _ref.invalidate(groupDetailProvider(id));
+        _ref.invalidate(groupBillsProvider(id));
+      }
+      return;
+    }
+
+    if (res == 'CLAIM_REQUEST' || res == 'BILL') {
+      _ref.invalidate(billListProvider);
+      _ref.invalidate(unfilteredBillListProvider);
+      _ref.invalidate(groupsListProvider);
+      _ref.invalidate(billClaimsContextProvider);
+      _ref.invalidate(memberClaimRequestContextProvider);
+      if (res == 'BILL' && id.isNotEmpty) {
+        _ref.invalidate(billDetailProvider(id));
+      } else {
+        _ref.invalidate(billDetailProvider);
+      }
+      return;
+    }
+
+    _ref.invalidate(billListProvider);
+    _ref.invalidate(unfilteredBillListProvider);
+    _ref.invalidate(myPersonalDebtsProvider);
+    _ref.invalidate(debtCounterpartiesProvider);
+    _ref.invalidate(groupsListProvider);
   }
 
   Future<void> loadNotifications({bool? unreadOnly}) async {
@@ -203,13 +292,25 @@ class NotificationController extends StateNotifier<NotificationsState> {
   /// and returns the safe in-app route (or null if blocked/stale).
   Future<String?> resolveAndOpen(NotificationItemDto item) async {
     state = state.copyWith(clearBlocked: true);
+    final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+
     if (!item.isRead) {
       await markAsRead(item.id);
       if (!mounted) return null;
+      if (userId != null &&
+          userId.isNotEmpty &&
+          !_isSameAuthenticatedSession(userId, epochAtStart)) {
+        return null;
+      }
     }
 
-    final session = _ref.read(billSessionProvider);
-    if (!session.isAuthenticated) {
+    final latestSession = _ref.read(billSessionProvider);
+    final activeUserId = latestSession.userId;
+    if (!latestSession.isAuthenticated ||
+        activeUserId == null ||
+        activeUserId.isEmpty) {
       state = state.copyWith(
         navigationBlockedMessage:
             'Vui lòng đăng nhập tài khoản để mở chi tiết thông báo.',
@@ -232,22 +333,90 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (target.verificationEndpoint != null && !_ref.read(demoModeProvider)) {
       try {
         await _client.get(target.verificationEndpoint!);
-        if (!mounted) return null;
+        if (!_isSameAuthenticatedSession(activeUserId, epochAtStart)) {
+          return null;
+        }
       } on ApiError catch (e) {
-        if (!mounted) return null;
+        if (!_isSameAuthenticatedSession(activeUserId, epochAtStart)) {
+          return null;
+        }
         final msg = (e.statusCode == 403 || e.statusCode == 404)
             ? 'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.'
             : e.message;
         state = state.copyWith(navigationBlockedMessage: msg);
         return null;
       } on NetworkUncertainException {
-        if (!mounted) return null;
+        if (!_isSameAuthenticatedSession(activeUserId, epochAtStart)) {
+          return null;
+        }
         state = state.copyWith(
           navigationBlockedMessage:
               'Không thể kiểm tra quyền truy cập lúc này. Vui lòng thử lại.',
         );
         return null;
       }
+    }
+
+    return target.path;
+  }
+
+  /// Resolves an opened FCM [PushPayload], refreshes authoritative server data,
+  /// verifies target permissions under the active session epoch, and marks the
+  /// corresponding notification read (best-effort) without mutating business state.
+  Future<String?> resolveAndOpenPush(PushPayload payload) async {
+    if (!mounted) return null;
+    state = state.copyWith(clearBlocked: true);
+
+    final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    if (!session.isAuthenticated || userId == null || userId.isEmpty) {
+      state = state.copyWith(
+        navigationBlockedMessage:
+            'Vui lòng đăng nhập tài khoản để mở chi tiết thông báo.',
+      );
+      return null;
+    }
+
+    final target = resolveNotificationTargetRoute(
+      payload.resourceType,
+      payload.resourceId,
+      eventType: payload.eventType,
+    );
+    if (target == null) {
+      state = state.copyWith(
+        navigationBlockedMessage: 'Không xác định được đích điều hướng.',
+      );
+      return null;
+    }
+
+    refreshRelatedData(payload: payload);
+
+    if (target.verificationEndpoint != null && !_ref.read(demoModeProvider)) {
+      try {
+        await _client.get(target.verificationEndpoint!);
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+      } on ApiError catch (e) {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+        final msg = (e.statusCode == 403 || e.statusCode == 404)
+            ? 'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.'
+            : e.message;
+        state = state.copyWith(navigationBlockedMessage: msg);
+        return null;
+      } on NetworkUncertainException {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+        state = state.copyWith(
+          navigationBlockedMessage:
+              'Không thể kiểm tra quyền truy cập lúc này. Vui lòng thử lại.',
+        );
+        return null;
+      }
+    }
+
+    final notifId = payload.notificationId?.trim();
+    if (notifId != null && notifId.isNotEmpty) {
+      await markAsRead(notifId);
+      if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
     }
 
     return target.path;
@@ -284,20 +453,66 @@ class NotificationController extends StateNotifier<NotificationsState> {
     }
   }
 
-  Future<void> syncFcmToken() async {
-    final granted = await _push.requestPermission();
-    if (!mounted || !granted) return;
-    final token = await _push.getToken();
-    if (!mounted || token == null || token.isEmpty) return;
+  Future<void> syncFcmToken({String? explicitToken}) async {
+    if (_ref.read(demoModeProvider)) return;
+    final session = _ref.read(billSessionProvider);
+    final userId = session.userId;
+    if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
+
+    final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final String? token;
+    if (explicitToken != null) {
+      token = explicitToken.trim();
+    } else {
+      final granted = await _push.requestPermission();
+      if (!_isSameAuthenticatedSession(userId, epochAtStart) || !granted) {
+        return;
+      }
+      final fetched = await _push.getToken();
+      if (!_isSameAuthenticatedSession(userId, epochAtStart)) return;
+      token = fetched?.trim();
+    }
+    if (token == null || token.isEmpty) return;
+    if (_registeredUserId == userId && _registeredFcmToken == token) return;
+
+    final previousToken =
+        (_registeredUserId == userId && _registeredFcmToken != token)
+            ? _registeredFcmToken
+            : null;
     await _repo.registerFcmToken(fcmToken: token);
+    if (!_isSameAuthenticatedSession(userId, epochAtStart)) return;
+    _registeredUserId = userId;
+    _registeredFcmToken = token;
+
+    if (previousToken != null && previousToken.isNotEmpty) {
+      try {
+        await _repo.unregisterFcmToken(previousToken);
+      } catch (_) {
+        // Best-effort cleanup of rotated token.
+      }
+    }
   }
 
+  Future<void> handleTokenRefresh(String token) =>
+      syncFcmToken(explicitToken: token);
+
   Future<void> clearFcmToken() async {
-    final token = await _push.getToken();
+    String? token = _registeredFcmToken;
+    _registeredFcmToken = null;
+    _registeredUserId = null;
+    if (token == null || token.isEmpty) {
+      try {
+        token = (await _push.getToken())?.trim();
+      } catch (_) {
+        token = null;
+      }
+    }
     if (token == null || token.isEmpty) return;
     try {
       await _repo.unregisterFcmToken(token);
     } on ApiError {
+      // Best-effort on logout.
+    } catch (_) {
       // Best-effort on logout.
     }
   }

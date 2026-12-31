@@ -74,14 +74,24 @@ class PushPayload {
     required this.body,
   });
 
-  factory PushPayload.fromMap(Map<String, dynamic> data) => PushPayload(
-        notificationId: data['notification_id'] as String?,
-        eventType: (data['type'] ?? data['event_type'] ?? '') as String,
-        resourceType: (data['ref_type'] ?? data['resource_type'] ?? '') as String,
-        resourceId: (data['ref_id'] ?? data['resource_id'] ?? '') as String,
-        title: (data['title'] ?? '') as String,
-        body: (data['body'] ?? '') as String,
-      );
+  bool get isEmpty =>
+      eventType.trim().isEmpty &&
+      resourceType.trim().isEmpty &&
+      resourceId.trim().isEmpty;
+
+  static String _str(Object? value) => value?.toString().trim() ?? '';
+
+  factory PushPayload.fromMap(Map<Object?, Object?> data) {
+    final rawNotifId = _str(data['notification_id']);
+    return PushPayload(
+      notificationId: rawNotifId.isEmpty ? null : rawNotifId,
+      eventType: _str(data['type'] ?? data['event_type']),
+      resourceType: _str(data['ref_type'] ?? data['resource_type']),
+      resourceId: _str(data['ref_id'] ?? data['resource_id']),
+      title: _str(data['title']),
+      body: _str(data['body']),
+    );
+  }
 }
 
 class NotificationTargetRoute {
@@ -101,38 +111,54 @@ NotificationTargetRoute? resolveNotificationTargetRoute(
   String resourceId, {
   String? eventType,
 }) {
-  if (eventType != null &&
-      eventType.trim().toUpperCase() == 'GROUP_MEMBER_REMOVED') {
+  final normalizedEvent = eventType?.trim().toUpperCase() ?? '';
+  final normalizedResource = resourceType.trim().toUpperCase();
+  final trimmedId = resourceId.trim();
+
+  if (normalizedEvent == 'GROUP_MEMBER_REMOVED') {
     return const NotificationTargetRoute(path: '/groups');
   }
-  if (resourceId.trim().isEmpty) return null;
-  switch (resourceType.toUpperCase()) {
+  if (normalizedResource == 'INVITATION') {
+    return const NotificationTargetRoute(path: '/groups');
+  }
+  if (normalizedResource == 'DEBTS') {
+    if (trimmedId.isNotEmpty) {
+      return NotificationTargetRoute(
+        path: '/debts/pair/$trimmedId',
+        verificationEndpoint: '/debts/counterparties/$trimmedId',
+      );
+    }
+    if (normalizedEvent == 'DEBT_REMINDER') {
+      return const NotificationTargetRoute(path: '/debts');
+    }
+    return null;
+  }
+  if (trimmedId.isEmpty) return null;
+  switch (normalizedResource) {
     case 'BILL':
       return NotificationTargetRoute(
-        path: '/bills/$resourceId',
-        verificationEndpoint: '/bills/$resourceId',
+        path: '/bills/$trimmedId',
+        verificationEndpoint: '/bills/$trimmedId',
       );
     case 'CLAIM_REQUEST':
       return NotificationTargetRoute(
-        path: '/claims/$resourceId',
-        verificationEndpoint: '/claim-requests/$resourceId',
+        path: '/claims/$trimmedId',
+        verificationEndpoint: '/claim-requests/$trimmedId',
       );
     case 'GROUP':
       return NotificationTargetRoute(
-        path: '/groups/$resourceId',
-        verificationEndpoint: '/groups/$resourceId',
+        path: '/groups/$trimmedId',
+        verificationEndpoint: '/groups/$trimmedId',
       );
-    case 'INVITATION':
-      return const NotificationTargetRoute(path: '/groups');
     case 'SETTLEMENT_BATCH':
       return NotificationTargetRoute(
-        path: '/settlements/$resourceId',
-        verificationEndpoint: '/settlements/$resourceId',
+        path: '/settlements/$trimmedId',
+        verificationEndpoint: '/settlements/$trimmedId',
       );
     case 'TRANSFER':
       return NotificationTargetRoute(
-        path: '/transfers/$resourceId',
-        verificationEndpoint: '/transfers/$resourceId',
+        path: '/transfers/$trimmedId',
+        verificationEndpoint: '/transfers/$trimmedId',
       );
     default:
       return null;

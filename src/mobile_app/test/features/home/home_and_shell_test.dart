@@ -903,6 +903,9 @@ class _FakePushGateway implements PushMessagingGateway {
   Future<String?> getToken() async => 'fcm_cold_start_token';
 
   @override
+  Future<PushPayload?> getInitialMessage() async => null;
+
+  @override
   Stream<String> get onTokenRefresh => const Stream.empty();
 
   @override
