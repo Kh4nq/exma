@@ -4,12 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:exma_mobile/app/bills_app.dart';
 import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/core/network/api_client.dart';
+import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/network/network_providers.dart';
 import 'package:exma_mobile/core/session/session_state.dart';
 import 'package:exma_mobile/core/storage/exma_local_db.dart';
 import 'package:exma_mobile/core/storage/storage_providers.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/data/bill_fixtures.dart';
 import 'package:exma_mobile/features/bills/data/mock_bill_repository.dart';
+import 'package:exma_mobile/features/bills/data/remote_bill_repository.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
 import 'package:exma_mobile/features/notifications/domain/notification_models.dart';
@@ -407,6 +411,314 @@ void main() {
     expect(find.text('Bình'), findsOneWidget);
     expect(find.text('Bình đang nợ bạn'), findsOneWidget);
   });
+
+  testWidgets(
+      'DP15C post-login prompt sheet shows DIRECT notice, retries mid-sync failure, and keeps guest data @ 360x800 1.2x',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+    final guestRepo = GuestBillRepository(localDb);
+    await guestRepo.upsertParticipant('peer_binh', 'Bình');
+
+    final p1 = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Ăn sáng cá nhân',
+        purchaseDate: '2026-12-16',
+        scope: 'PERSONAL',
+        items: [
+          BillItemInput(
+            name: 'Phở bò',
+            unit: 'tô',
+            unitPriceVnd: 50000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+          ),
+        ],
+      ),
+      idempotencyKey: 'ui_p1',
+    );
+    await guestRepo.confirmBill(
+      p1.id,
+      expectedVersion: p1.version,
+      idempotencyKey: 'ui_p1c',
+    );
+
+    final p2 = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Cà phê cá nhân',
+        purchaseDate: '2026-12-17',
+        scope: 'PERSONAL',
+        items: [
+          BillItemInput(
+            name: 'Bạc xỉu',
+            unit: 'ly',
+            unitPriceVnd: 35000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+          ),
+        ],
+      ),
+      idempotencyKey: 'ui_p2',
+    );
+    await guestRepo.confirmBill(
+      p2.id,
+      expectedVersion: p2.version,
+      idempotencyKey: 'ui_p2c',
+    );
+
+    final direct = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Lẩu cùng Bình',
+        purchaseDate: '2026-12-18',
+        scope: 'DIRECT',
+        items: [
+          BillItemInput(
+            name: 'Lẩu thái',
+            unit: 'nồi',
+            unitPriceVnd: 200000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId, 'peer_binh'],
+          ),
+        ],
+      ),
+      idempotencyKey: 'ui_d1',
+    );
+    await guestRepo.confirmBill(
+      direct.id,
+      expectedVersion: direct.version,
+      idempotencyKey: 'ui_d1c',
+    );
+
+    final remoteRepo = _RecordingRemoteBillRepository()
+      ..failConfirmForTitle = p2.title;
+    final tokenStore = InMemoryTokenStore();
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(_EmptyApiClient()),
+          tokenStoreProvider.overrideWithValue(tokenStore),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          remoteBillRepositoryProvider.overrideWithValue(remoteRepo),
+          notificationRepositoryProvider.overrideWithValue(
+            _EmptyNotificationRepository(),
+          ),
+        ],
+        child: const MediaQuery(
+          data: MediaQueryData(
+            size: Size(360, 800),
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: BillsApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_dp15c_an',
+        );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('guest-sync-sheet')), findsOneWidget);
+    expect(find.byKey(const Key('guest-sync-direct-notice')), findsOneWidget);
+    expect(
+      t.getSize(find.byKey(const Key('guest-sync-confirm'))).height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      t.getSize(find.byKey(const Key('guest-sync-decline'))).height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(t.takeException(), isNull);
+
+    // Attempt 1: bill #2 fails confirmBill with NetworkUncertainException.
+    final confirmBtn = find.byKey(const Key('guest-sync-confirm'));
+    await t.ensureVisible(confirmBtn);
+    await t.pumpAndSettle();
+    await t.tap(confirmBtn);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-error')), findsOneWidget);
+    expect(find.textContaining('Đồng bộ tạm dừng (1 xong, 1 lỗi)'), findsOneWidget);
+    expect(find.text('Thử lại'), findsOneWidget);
+    expect(t.takeException(), isNull);
+
+    // Attempt 2: network recovers -> retry completes without duplicate creates.
+    remoteRepo.failConfirmForTitle = null;
+    await t.ensureVisible(confirmBtn);
+    await t.pumpAndSettle();
+    await t.tap(confirmBtn);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-success')), findsOneWidget);
+    expect(find.byKey(const Key('guest-sync-done')), findsOneWidget);
+    expect(t.takeException(), isNull);
+
+    final doneBtn = find.byKey(const Key('guest-sync-done'));
+    await t.ensureVisible(doneBtn);
+    await t.pumpAndSettle();
+    await t.tap(doneBtn);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsNothing);
+
+    expect(remoteRepo.createdTitles, [p1.title, p2.title]);
+    expect(remoteRepo.createdTitles, hasLength(2));
+
+    // Original guest bills remain untouched.
+    final remaining =
+        await guestRepo.listBills(const BillFilterQuery(view: 'VAULT'));
+    expect(remaining.data, hasLength(3));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DP15C decline persists across app restart and prompts separately for another account',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+    final guestRepo = GuestBillRepository(localDb);
+    final p1 = await guestRepo.createDraft(
+      CreateBillInput(
+        title: 'Trà sữa cá nhân',
+        purchaseDate: '2026-12-19',
+        scope: 'PERSONAL',
+        items: [
+          BillItemInput(
+            name: 'Trà sữa',
+            unit: 'ly',
+            unitPriceVnd: 45000,
+            quantity: ExactQuantity.parse('1'),
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+          ),
+        ],
+      ),
+      idempotencyKey: 'dec_ui_1',
+    );
+    await guestRepo.confirmBill(
+      p1.id,
+      expectedVersion: p1.version,
+      idempotencyKey: 'dec_ui_1c',
+    );
+
+    final remoteRepo = _RecordingRemoteBillRepository();
+    await t.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('app-session-1'),
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(_EmptyApiClient()),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          remoteBillRepositoryProvider.overrideWithValue(remoteRepo),
+          notificationRepositoryProvider.overrideWithValue(
+            _EmptyNotificationRepository(),
+          ),
+        ],
+        child: const MediaQuery(
+          data: MediaQueryData(
+            size: Size(360, 800),
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: BillsApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container1 =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container1.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_dec_an_1',
+        );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('guest-sync-sheet')), findsOneWidget);
+    final declineBtn = find.byKey(const Key('guest-sync-decline'));
+    await t.ensureVisible(declineBtn);
+    await t.pumpAndSettle();
+    await t.tap(declineBtn);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsNothing);
+    expect(remoteRepo.createdTitles, isEmpty);
+
+    // Simulate app restart by unmounting and mounting a fresh ProviderScope + BillsApp
+    // sharing the same SQLite database handle.
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpAndSettle();
+
+    await t.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('app-session-2'),
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(_EmptyApiClient()),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          remoteBillRepositoryProvider.overrideWithValue(remoteRepo),
+          notificationRepositoryProvider.overrideWithValue(
+            _EmptyNotificationRepository(),
+          ),
+        ],
+        child: const MediaQuery(
+          data: MediaQueryData(
+            size: Size(360, 800),
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: BillsApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container2 =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container2.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_dec_an_2',
+        );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsNothing);
+
+    // Switching to u_binh triggers the prompt for u_binh.
+    await container2.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_binh',
+          displayName: 'Bình',
+          email: 'binh@example.com',
+          accessToken: 'jwt_dec_binh',
+        );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('guest-sync-sheet')), findsOneWidget);
+
+    final remaining =
+        await guestRepo.listBills(const BillFilterQuery(view: 'VAULT'));
+    expect(remaining.data, hasLength(1));
+  });
 }
 
 class _EmptyNotificationRepository implements NotificationRepository {
@@ -433,4 +745,70 @@ class _EmptyNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> unregisterFcmToken(String fcmToken) async {}
+}
+
+class _EmptyApiClient implements ApiClient {
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    bool includeAuth = true,
+  }) async =>
+      ApiResponse(
+        data: const {
+          'items': [],
+          'my_to_receive_vnd': 0,
+          'my_to_pay_vnd': 0,
+          'counterparty_net': [],
+        },
+        requestId: 'req_empty',
+        serverTime: DateTime.utc(2026, 12, 20),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RecordingRemoteBillRepository extends MockBillRepository
+    implements RemoteBillRepository {
+  _RecordingRemoteBillRepository() : super(fixtures: const [], ownerId: 'u_an');
+
+  String? failConfirmForTitle;
+  final List<String> createdTitles = [];
+  final Map<String, String> _titleByBillId = {};
+
+  @override
+  Future<BillDetailDto> createDraft(
+    CreateBillInput input, {
+    required String idempotencyKey,
+  }) async {
+    createdTitles.add(input.title);
+    final created = await super.createDraft(
+      input,
+      idempotencyKey: idempotencyKey,
+    );
+    _titleByBillId[created.id] = input.title;
+    return created;
+  }
+
+  @override
+  Future<BillDetailDto> confirmBill(
+    String billId, {
+    required int expectedVersion,
+    required String idempotencyKey,
+  }) async {
+    if (failConfirmForTitle != null &&
+        _titleByBillId[billId] == failConfirmForTitle) {
+      throw NetworkUncertainException(
+        idempotencyKey: idempotencyKey,
+        endpoint: 'POST /bills/$billId/confirm',
+        message: 'Mất kết nối khi xác nhận',
+      );
+    }
+    return super.confirmBill(
+      billId,
+      expectedVersion: expectedVersion,
+      idempotencyKey: idempotencyKey,
+    );
+  }
 }

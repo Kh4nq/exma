@@ -223,6 +223,7 @@ class _MainShellState extends ConsumerState<MainShell>
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _showGuestSyncPromptIfNeeded();
           });
+          WidgetsBinding.instance.ensureVisualUpdate();
         } else if (!next.promptVisible && _isGuestSyncSheetOpen) {
           _closeGuestSyncSheetIfOpen();
         }

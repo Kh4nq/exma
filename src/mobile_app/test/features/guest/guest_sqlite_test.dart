@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,9 +13,12 @@ import 'package:exma_mobile/features/auth/domain/auth_repository.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
 import 'package:exma_mobile/features/bills/domain/bill_repository.dart';
 import 'package:exma_mobile/features/guest/application/guest_ledger_providers.dart';
+import 'package:exma_mobile/features/guest/application/guest_sync_service.dart';
 import 'package:exma_mobile/features/guest/data/guest_bill_repository.dart';
 import 'package:exma_mobile/features/guest/data/guest_search_stats_repository.dart';
 import 'package:exma_mobile/features/guest/data/guest_settlement_repository.dart';
+import 'package:exma_mobile/features/guest/data/guest_sync_store.dart';
+import 'package:exma_mobile/features/guest/domain/guest_sync_models.dart';
 import 'package:exma_mobile/features/search_stats/domain/search_stats_repository.dart';
 
 void main() {
@@ -615,11 +619,888 @@ void main() {
     final afterSettle = await settleRepo.getOverview();
     expect(afterSettle.myToReceiveVnd, 0);
   });
+
+  group('DP15C guest sync SQLite & service', () {
+    Future<BillDetailDto> seedPersonalBill(
+      GuestBillRepository repo, {
+      required String title,
+      required String purchaseDate,
+      required String key,
+      int unitPriceVnd = 50000,
+      int discountVnd = 0,
+      int extraFeeVnd = 0,
+      String currencyCode = 'VND',
+      int exchangeRateToVnd = 1,
+      bool confirm = true,
+      List<BillItemInput>? items,
+    }) async {
+      final draft = await repo.createDraft(
+        CreateBillInput(
+          title: title,
+          merchantName: 'Cửa hàng $title',
+          purchaseDate: purchaseDate,
+          scope: 'PERSONAL',
+          discountVnd: discountVnd,
+          extraFeeVnd: extraFeeVnd,
+          currencyCode: currencyCode,
+          exchangeRateToVnd: exchangeRateToVnd,
+          items: items ??
+              [
+                BillItemInput(
+                  name: 'Mục $title',
+                  unit: 'phần',
+                  unitPriceVnd: unitPriceVnd,
+                  quantity: ExactQuantity.parse('1'),
+                  categoryCode: ItemCategory.foodDrink,
+                  beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+                ),
+              ],
+        ),
+        idempotencyKey: '${key}_create',
+      );
+      if (!confirm) return draft;
+      return repo.confirmBill(
+        draft.id,
+        expectedVersion: draft.version,
+        idempotencyKey: '${key}_confirm',
+      );
+    }
+
+    test('schema v5 -> v6 migration preserves guest bills/settlements and enables sync tables',
+        () async {
+      final tmpDir = Directory.systemTemp.createTempSync('exma_v5_v6_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final dbPath = p.join(tmpDir.path, 'exma_local.db');
+
+      final v5Db = await databaseFactoryFfi.openDatabase(
+        dbPath,
+        options: OpenDatabaseOptions(
+          version: 5,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE ai_corrections (
+                id INTEGER PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                context TEXT NOT NULL,
+                bill_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                line INTEGER NOT NULL,
+                confirmed INTEGER NOT NULL,
+                ocr_key TEXT,
+                name TEXT NOT NULL,
+                name_key TEXT NOT NULL,
+                category TEXT,
+                UNIQUE(namespace, bill_id, line)
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE guest_participants (
+                id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE guest_bills (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                payer_id TEXT NOT NULL,
+                discount_vnd INTEGER NOT NULL DEFAULT 0,
+                extra_fee_vnd INTEGER NOT NULL DEFAULT 0,
+                scope TEXT NOT NULL,
+                title TEXT NOT NULL,
+                merchant_name TEXT,
+                purchase_date TEXT NOT NULL,
+                total_amount_vnd INTEGER NOT NULL,
+                currency_code TEXT NOT NULL DEFAULT 'VND',
+                exchange_rate_to_vnd INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL,
+                cancel_reason TEXT,
+                cancelled_at TEXT,
+                version INTEGER NOT NULL DEFAULT 1,
+                content_version INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                confirmed_at TEXT
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE guest_bill_items (
+                id TEXT PRIMARY KEY,
+                bill_id TEXT NOT NULL REFERENCES guest_bills(id) ON DELETE CASCADE,
+                sort_order INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                normalized_name TEXT NOT NULL,
+                unit TEXT NOT NULL,
+                unit_price_vnd INTEGER NOT NULL,
+                quantity TEXT NOT NULL,
+                line_total_vnd INTEGER NOT NULL,
+                category_code TEXT NOT NULL,
+                split_mode TEXT NOT NULL DEFAULT 'EQUAL'
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE guest_item_allocations (
+                bill_item_id TEXT NOT NULL REFERENCES guest_bill_items(id) ON DELETE CASCADE,
+                beneficiary_id TEXT NOT NULL,
+                share_amount_vnd INTEGER NOT NULL,
+                split_weight INTEGER,
+                PRIMARY KEY (bill_item_id, beneficiary_id)
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE local_bill_images (
+                scope_namespace TEXT NOT NULL,
+                bill_id TEXT NOT NULL,
+                local_file_path TEXT NOT NULL,
+                captured_at TEXT NOT NULL,
+                PRIMARY KEY (scope_namespace, bill_id)
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE account_read_cache (
+                user_id TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                fetched_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, entity_type, entity_id)
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE guest_local_settlements (
+                bill_id TEXT NOT NULL REFERENCES guest_bills(id) ON DELETE CASCADE,
+                counterparty_id TEXT NOT NULL,
+                settled_amount_vnd INTEGER NOT NULL,
+                settled_at TEXT NOT NULL,
+                note TEXT,
+                PRIMARY KEY (bill_id, counterparty_id)
+              )
+            ''');
+            await db.insert('guest_participants', {
+              'id': ExmaLocalDb.defaultGuestId,
+              'display_name': 'Tôi (Khách)',
+              'created_at': '2026-12-01T00:00:00Z',
+            });
+            await db.insert('guest_participants', {
+              'id': 'peer_binh',
+              'display_name': 'Bình',
+              'created_at': '2026-12-01T00:00:00Z',
+            });
+            await db.insert('guest_bills', {
+              'id': 'b_personal_v5',
+              'owner_id': ExmaLocalDb.defaultGuestId,
+              'payer_id': ExmaLocalDb.defaultGuestId,
+              'discount_vnd': 10000,
+              'extra_fee_vnd': 5000,
+              'scope': 'PERSONAL',
+              'title': 'Ăn trưa cá nhân',
+              'purchase_date': '2026-12-05',
+              'total_amount_vnd': 95000,
+              'currency_code': 'USD',
+              'exchange_rate_to_vnd': 25000,
+              'status': 'CONFIRMED',
+              'created_at': '2026-12-05T00:00:00Z',
+            });
+            await db.insert('guest_bills', {
+              'id': 'b_direct_v5',
+              'owner_id': ExmaLocalDb.defaultGuestId,
+              'payer_id': ExmaLocalDb.defaultGuestId,
+              'discount_vnd': 0,
+              'extra_fee_vnd': 0,
+              'scope': 'DIRECT',
+              'title': 'Cà phê cùng Bình',
+              'purchase_date': '2026-12-06',
+              'total_amount_vnd': 60000,
+              'currency_code': 'VND',
+              'exchange_rate_to_vnd': 1,
+              'status': 'CONFIRMED',
+              'created_at': '2026-12-06T00:00:00Z',
+            });
+            await db.insert('guest_local_settlements', {
+              'bill_id': 'b_direct_v5',
+              'counterparty_id': 'peer_binh',
+              'settled_amount_vnd': 30000,
+              'settled_at': '2026-12-07T00:00:00Z',
+              'note': 'Đã trả tiền mặt',
+            });
+          },
+        ),
+      );
+      await v5Db.close();
+
+      final upgraded = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: dbPath,
+      );
+      addTearDown(upgraded.close);
+      final db = await upgraded.database;
+
+      final versionRows = await db.rawQuery('PRAGMA user_version');
+      expect(versionRows.first['user_version'], 6);
+
+      final personalRows = await db.query(
+        'guest_bills',
+        where: 'id = ?',
+        whereArgs: ['b_personal_v5'],
+      );
+      expect(personalRows.single['scope'], 'PERSONAL');
+      expect(personalRows.single['discount_vnd'], 10000);
+      expect(personalRows.single['extra_fee_vnd'], 5000);
+      expect(personalRows.single['currency_code'], 'USD');
+      expect(personalRows.single['exchange_rate_to_vnd'], 25000);
+
+      final directRows = await db.query(
+        'guest_bills',
+        where: 'id = ?',
+        whereArgs: ['b_direct_v5'],
+      );
+      expect(directRows.single['scope'], 'DIRECT');
+
+      final settlementRows = await db.query('guest_local_settlements');
+      expect(settlementRows, hasLength(1));
+      expect(settlementRows.single['settled_amount_vnd'], 30000);
+
+      final syncStore = SqliteGuestSyncStore(upgraded);
+      expect(await syncStore.getPromptDecision('u_an'),
+          GuestSyncPromptDecision.none);
+      final rec = await syncStore.ensurePendingRecord(
+        guestBillId: 'b_personal_v5',
+        targetUserId: 'u_an',
+        createIdempotencyKey: 'k_create',
+        confirmIdempotencyKey: 'k_confirm',
+      );
+      expect(rec.status, GuestSyncRecordStatus.pending);
+      await syncStore.setPromptDecision(
+        'u_an',
+        GuestSyncPromptDecision.completed,
+      );
+      expect(await syncStore.getPromptDecision('u_an'),
+          GuestSyncPromptDecision.completed);
+    });
+
+    test(
+        'exports only active PERSONAL bills, preserves amounts/currency, excludes DIRECT/TRASHED/CANCELLED, and keeps guest data intact',
+        () async {
+      await guestRepo.upsertParticipant('peer_binh', 'Bình');
+
+      final personalConfirmed = await seedPersonalBill(
+        guestRepo,
+        title: 'Siêu thị cá nhân',
+        purchaseDate: '2026-12-10',
+        key: 'p_conf',
+        discountVnd: 10000,
+        extraFeeVnd: 5000,
+        currencyCode: 'USD',
+        exchangeRateToVnd: 25000,
+        items: [
+          BillItemInput(
+            name: 'Sữa tươi',
+            unit: 'hộp',
+            unitPriceVnd: 40000,
+            quantity: ExactQuantity.parse('2'),
+            categoryCode: ItemCategory.groceries,
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+          ),
+          BillItemInput(
+            name: 'Bánh mì',
+            unit: 'ổ',
+            unitPriceVnd: 20000,
+            quantity: ExactQuantity.parse('1'),
+            categoryCode: ItemCategory.foodDrink,
+            beneficiaryIds: const [ExmaLocalDb.defaultGuestId],
+          ),
+        ],
+      );
+      final personalDraft = await seedPersonalBill(
+        guestRepo,
+        title: 'Nháp cá nhân',
+        purchaseDate: '2026-12-11',
+        key: 'p_draft',
+        unitPriceVnd: 35000,
+        confirm: false,
+      );
+      final toTrash = await seedPersonalBill(
+        guestRepo,
+        title: 'Nháp đã xóa',
+        purchaseDate: '2026-12-12',
+        key: 'p_trash',
+        confirm: false,
+      );
+      await guestRepo.trashDraft(
+        toTrash.id,
+        expectedVersion: toTrash.version,
+        idempotencyKey: 'p_trash_del',
+      );
+      final toCancel = await seedPersonalBill(
+        guestRepo,
+        title: 'Hóa đơn đã hủy',
+        purchaseDate: '2026-12-13',
+        key: 'p_cancel',
+      );
+      await guestRepo.cancelBill(
+        toCancel.id,
+        expectedVersion: toCancel.version,
+        reason: 'Nhập nhầm',
+        idempotencyKey: 'p_cancel_act',
+      );
+      final directDraft = await guestRepo.createDraft(
+        CreateBillInput(
+          title: 'Lẩu cùng Bình',
+          purchaseDate: '2026-12-14',
+          scope: 'DIRECT',
+          items: [
+            BillItemInput(
+              name: 'Lẩu',
+              unit: 'nồi',
+              unitPriceVnd: 200000,
+              quantity: ExactQuantity.parse('1'),
+              beneficiaryIds: const [ExmaLocalDb.defaultGuestId, 'peer_binh'],
+            ),
+          ],
+        ),
+        idempotencyKey: 'd_create',
+      );
+      await guestRepo.confirmBill(
+        directDraft.id,
+        expectedVersion: directDraft.version,
+        idempotencyKey: 'd_confirm',
+      );
+      final settleRepo = SqliteGuestSettlementRepository(localDb);
+      await settleRepo.markCounterpartySettled(counterpartyId: 'peer_binh');
+
+      final syncStore = SqliteGuestSyncStore(localDb);
+      final service = GuestSyncService(
+        guestBillRepository: guestRepo,
+        syncStore: syncStore,
+      );
+      final remoteRepo = _RecordingSyncBillRepository();
+
+      final result = await service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+
+      expect(result.isComplete, isTrue);
+      expect(result.syncedCount, 2);
+      expect(result.alreadySyncedCount, 0);
+      expect(result.failedCount, 0);
+      expect(result.keptDirectCount, 1);
+
+      expect(remoteRepo.createCalls, hasLength(2));
+      expect(remoteRepo.confirmCalls, hasLength(1));
+
+      final exportedTitles =
+          remoteRepo.createCalls.map((c) => c.input.title).toList();
+      expect(exportedTitles, [personalConfirmed.title, personalDraft.title]);
+
+      final confirmedCall = remoteRepo.createCalls.first;
+      expect(confirmedCall.input.scope, 'PERSONAL');
+      expect(confirmedCall.input.payerId, 'u_an');
+      expect(confirmedCall.input.discountVnd, 10000);
+      expect(confirmedCall.input.extraFeeVnd, 5000);
+      expect(confirmedCall.input.currencyCode, 'USD');
+      expect(confirmedCall.input.exchangeRateToVnd, 25000);
+      expect(confirmedCall.input.items, hasLength(2));
+      for (final item in confirmedCall.input.items) {
+        expect(item.beneficiaryIds, ['u_an']);
+        expect(item.splitMode, 'EQUAL');
+      }
+
+      final draftCall = remoteRepo.createCalls.last;
+      expect(draftCall.input.scope, 'PERSONAL');
+      expect(draftCall.input.payerId, 'u_an');
+      expect(
+        remoteRepo.confirmCalls.single.billId,
+        remoteRepo.createdRemoteIdByTitle[personalConfirmed.title],
+      );
+
+      // Guest SQLite records remain completely intact.
+      final vaultAfter =
+          await guestRepo.listBills(const BillFilterQuery(view: 'VAULT'));
+      final trashAfter =
+          await guestRepo.listBills(const BillFilterQuery(view: 'TRASH'));
+      expect(vaultAfter.data, hasLength(4));
+      expect(trashAfter.data, hasLength(1));
+      final settlementsAfter = await (await localDb.database)
+          .query('guest_local_settlements');
+      expect(settlementsAfter, hasLength(1));
+
+      final planAfter = await service.inspectForUser('u_an');
+      expect(planAfter.promptDecision, GuestSyncPromptDecision.completed);
+      expect(planAfter.shouldAutoPrompt, isFalse);
+
+      // Re-running sync for the same user sends zero new requests.
+      final secondRun = await service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+      expect(secondRun.isComplete, isTrue);
+      expect(secondRun.syncedCount, 0);
+      expect(secondRun.alreadySyncedCount, 2);
+      expect(remoteRepo.createCalls, hasLength(2));
+      expect(remoteRepo.confirmCalls, hasLength(1));
+    });
+
+    test(
+        'resumes after mid-sync network failures and cold DB restart with identical idempotency keys and 409 recovery',
+        () async {
+      final tmpDir = Directory.systemTemp.createTempSync('exma_sync_retry_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final dbPath = p.join(tmpDir.path, 'exma_local.db');
+
+      ExmaLocalDb openDb() => ExmaLocalDb(
+            factory: databaseFactoryFfi,
+            customPath: dbPath,
+          );
+
+      var dbHandle = openDb();
+      var gRepo = GuestBillRepository(dbHandle);
+      final b1 = await seedPersonalBill(
+        gRepo,
+        title: 'Hóa đơn 1',
+        purchaseDate: '2026-12-01',
+        key: 'r1',
+      );
+      final b2 = await seedPersonalBill(
+        gRepo,
+        title: 'Hóa đơn 2',
+        purchaseDate: '2026-12-02',
+        key: 'r2',
+      );
+      final b3 = await seedPersonalBill(
+        gRepo,
+        title: 'Hóa đơn 3',
+        purchaseDate: '2026-12-03',
+        key: 'r3',
+      );
+
+      final remoteRepo = _RecordingSyncBillRepository();
+
+      // Failure A: createDraft throws NetworkUncertainException on b1.
+      remoteRepo.onCreateDraft = (input, idempotencyKey) async {
+        if (input.title == b1.title) {
+          throw NetworkUncertainException(
+            idempotencyKey: idempotencyKey,
+            endpoint: 'POST /bills',
+            message: 'Mất mạng khi tạo nháp',
+          );
+        }
+        return null;
+      };
+      var service = GuestSyncService(
+        guestBillRepository: gRepo,
+        syncStore: SqliteGuestSyncStore(dbHandle),
+      );
+      final attempt1 = await service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+      expect(attempt1.isComplete, isFalse);
+      expect(attempt1.failedCount, 1);
+      expect(attempt1.syncedCount, 0);
+      expect(remoteRepo.createCalls, hasLength(1));
+      final b1CreateKeyAttempt1 = remoteRepo.createCalls.single.idempotencyKey;
+
+      // Simulate cold restart by closing and reopening the same SQLite DB file.
+      await dbHandle.close();
+      dbHandle = openDb();
+      gRepo = GuestBillRepository(dbHandle);
+      service = GuestSyncService(
+        guestBillRepository: gRepo,
+        syncStore: SqliteGuestSyncStore(dbHandle),
+      );
+
+      // Failure B: b1 succeeds, b2 createDraft succeeds then confirmBill drops network.
+      remoteRepo.onCreateDraft = null;
+      remoteRepo.onConfirmBill = (billId, expectedVersion, idempotencyKey) async {
+        if (billId == remoteRepo.createdRemoteIdByTitle[b2.title]) {
+          throw NetworkUncertainException(
+            idempotencyKey: idempotencyKey,
+            endpoint: 'POST /bills/$billId/confirm',
+            message: 'Mất mạng khi chốt hóa đơn',
+          );
+        }
+        return null;
+      };
+      final attempt2 = await service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+      expect(attempt2.isComplete, isFalse);
+      expect(attempt2.syncedCount, 1);
+      expect(attempt2.failedCount, 1);
+      // b1 reused the exact same createIdempotencyKey from attempt 1.
+      final b1CreateCalls =
+          remoteRepo.createCalls.where((c) => c.input.title == b1.title).toList();
+      expect(b1CreateCalls, hasLength(2));
+      expect(b1CreateCalls.last.idempotencyKey, b1CreateKeyAttempt1);
+
+      final b2RemoteId = remoteRepo.createdRemoteIdByTitle[b2.title]!;
+      final b2ConfirmKeyAttempt2 = remoteRepo.confirmCalls
+          .where((c) => c.billId == b2RemoteId)
+          .single
+          .idempotencyKey;
+
+      // Simulate second cold restart.
+      await dbHandle.close();
+      dbHandle = openDb();
+      addTearDown(dbHandle.close);
+      gRepo = GuestBillRepository(dbHandle);
+      service = GuestSyncService(
+        guestBillRepository: gRepo,
+        syncStore: SqliteGuestSyncStore(dbHandle),
+      );
+
+      // Recovery: b2 confirmBill returns 409 BILL_ALREADY_CONFIRMED and recovers via getBillDetail.
+      remoteRepo.onConfirmBill = (billId, expectedVersion, idempotencyKey) async {
+        if (billId == b2RemoteId) {
+          throw const ApiError(
+            code: 'BILL_ALREADY_CONFIRMED',
+            statusCode: 409,
+            message: 'Already confirmed',
+          );
+        }
+        return null;
+      };
+      remoteRepo.overrideRemoteStatus(
+        b2RemoteId,
+        status: BillStatus.confirmed,
+        version: 2,
+      );
+
+      final attempt3 = await service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+      expect(attempt3.isComplete, isTrue);
+      expect(attempt3.alreadySyncedCount, 1);
+      expect(attempt3.syncedCount, 2);
+      expect(attempt3.failedCount, 0);
+
+      // b2 was NEVER created twice and reused its exact confirmIdempotencyKey.
+      final b2CreateCalls =
+          remoteRepo.createCalls.where((c) => c.input.title == b2.title).toList();
+      expect(b2CreateCalls, hasLength(1));
+      final b2ConfirmCalls =
+          remoteRepo.confirmCalls.where((c) => c.billId == b2RemoteId).toList();
+      expect(b2ConfirmCalls, hasLength(2));
+      expect(b2ConfirmCalls.last.idempotencyKey, b2ConfirmKeyAttempt2);
+      expect(remoteRepo.getDetailCalls, contains(b2RemoteId));
+
+      // b3 was created & confirmed exactly once.
+      expect(
+        remoteRepo.createCalls.where((c) => c.input.title == b3.title),
+        hasLength(1),
+      );
+      final planFinal = await service.inspectForUser('u_an');
+      expect(planFinal.pendingPersonalBills, isEmpty);
+      expect(planFinal.alreadySyncedPersonalCount, 3);
+      expect(planFinal.promptDecision, GuestSyncPromptDecision.completed);
+    });
+
+    test(
+        'cancels safely on mid-sync account switch without leaking bills across users',
+        () async {
+      final b1 = await seedPersonalBill(
+        guestRepo,
+        title: 'Bữa sáng',
+        purchaseDate: '2026-12-01',
+        key: 'sw1',
+      );
+      final b2 = await seedPersonalBill(
+        guestRepo,
+        title: 'Bữa trưa',
+        purchaseDate: '2026-12-02',
+        key: 'sw2',
+      );
+
+      final syncStore = SqliteGuestSyncStore(localDb);
+      final service = GuestSyncService(
+        guestBillRepository: guestRepo,
+        syncStore: syncStore,
+      );
+      final remoteRepo = _RecordingSyncBillRepository();
+      final inFlightCreate = Completer<void>();
+      final createStarted = Completer<void>();
+      var sessionValid = true;
+
+      remoteRepo.onCreateDraft = (input, idempotencyKey) async {
+        if (input.title == b1.title && !createStarted.isCompleted) {
+          createStarted.complete();
+          await inFlightCreate.future;
+          return remoteRepo.storeCreatedBill(
+            input,
+            forcedId: 'remote_an_1',
+          );
+        }
+        return null;
+      };
+
+      final anFuture = service.syncPendingPersonalBills(
+        targetUserId: 'u_an',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => sessionValid,
+      );
+
+      await createStarted.future;
+      sessionValid = false; // Simulate switching from u_an to u_binh mid-request.
+      inFlightCreate.complete();
+
+      final anResult = await anFuture;
+      expect(anResult.cancelledBySessionChange, isTrue);
+      expect(remoteRepo.confirmCalls, isEmpty);
+      expect(
+        remoteRepo.createCalls.map((c) => c.input.title).toList(),
+        [b1.title],
+      );
+
+      final anRecords = await syncStore.listRecordsForUser('u_an');
+      expect(anRecords[b1.id]?.status, GuestSyncRecordStatus.draftCreated);
+      expect(anRecords[b1.id]?.remoteBillId, 'remote_an_1');
+      expect(anRecords.containsKey(b2.id), isFalse);
+      expect(
+        await syncStore.getPromptDecision('u_an'),
+        GuestSyncPromptDecision.none,
+      );
+
+      // Now u_binh gets an independent sync plan and completes cleanly.
+      remoteRepo.onCreateDraft = null;
+      final binhPlan = await service.inspectForUser('u_binh');
+      expect(binhPlan.shouldAutoPrompt, isTrue);
+      expect(binhPlan.pendingPersonalBills.map((b) => b.id).toList(),
+          [b1.id, b2.id]);
+
+      final binhResult = await service.syncPendingPersonalBills(
+        targetUserId: 'u_binh',
+        remoteBillRepository: remoteRepo,
+        isSessionStillValid: () => true,
+      );
+      expect(binhResult.isComplete, isTrue);
+      expect(binhResult.syncedCount, 2);
+
+      // u_an's checkpoint remains isolated and untouched.
+      final anRecordsAfter = await syncStore.listRecordsForUser('u_an');
+      expect(anRecordsAfter[b1.id]?.status, GuestSyncRecordStatus.draftCreated);
+      expect(anRecordsAfter[b1.id]?.remoteBillId, 'remote_an_1');
+      final binhRecords = await syncStore.listRecordsForUser('u_binh');
+      expect(binhRecords[b1.id]?.status, GuestSyncRecordStatus.synced);
+      expect(binhRecords[b2.id]?.status, GuestSyncRecordStatus.synced);
+      expect(
+        binhRecords[b1.id]?.createIdempotencyKey,
+        isNot(anRecordsAfter[b1.id]?.createIdempotencyKey),
+      );
+    });
+
+    test('decline persists across DB reopen and is isolated per account',
+        () async {
+      final tmpDir = Directory.systemTemp.createTempSync('exma_sync_decline_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final dbPath = p.join(tmpDir.path, 'exma_local.db');
+
+      var dbHandle = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: dbPath,
+      );
+      var gRepo = GuestBillRepository(dbHandle);
+      await seedPersonalBill(
+        gRepo,
+        title: 'Hóa đơn giữ cục bộ',
+        purchaseDate: '2026-12-08',
+        key: 'dec1',
+      );
+      var service = GuestSyncService(
+        guestBillRepository: gRepo,
+        syncStore: SqliteGuestSyncStore(dbHandle),
+      );
+      await service.declineForUser('u_an');
+
+      await dbHandle.close();
+      dbHandle = ExmaLocalDb(
+        factory: databaseFactoryFfi,
+        customPath: dbPath,
+      );
+      addTearDown(dbHandle.close);
+      gRepo = GuestBillRepository(dbHandle);
+      service = GuestSyncService(
+        guestBillRepository: gRepo,
+        syncStore: SqliteGuestSyncStore(dbHandle),
+      );
+
+      final anPlan = await service.inspectForUser('u_an');
+      expect(anPlan.promptDecision, GuestSyncPromptDecision.declined);
+      expect(anPlan.shouldAutoPrompt, isFalse);
+      expect(anPlan.pendingPersonalBills, hasLength(1));
+
+      final binhPlan = await service.inspectForUser('u_binh');
+      expect(binhPlan.promptDecision, GuestSyncPromptDecision.none);
+      expect(binhPlan.shouldAutoPrompt, isTrue);
+
+      final guestBills =
+          await gRepo.listBills(const BillFilterQuery(view: 'VAULT'));
+      expect(guestBills.data, hasLength(1));
+    });
+  });
 }
 
 class _NoopAuthRepository implements AuthRepository {
   @override
   Future<void> logout({String? refreshToken}) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RecordedCreateCall {
+  final CreateBillInput input;
+  final String idempotencyKey;
+  const _RecordedCreateCall(this.input, this.idempotencyKey);
+}
+
+class _RecordedConfirmCall {
+  final String billId;
+  final int expectedVersion;
+  final String idempotencyKey;
+  const _RecordedConfirmCall(
+    this.billId,
+    this.expectedVersion,
+    this.idempotencyKey,
+  );
+}
+
+class _RecordingSyncBillRepository implements BillRepository {
+  int _seq = 0;
+  final Map<String, BillDetailDto> _billsById = {};
+  final Map<String, String> createdRemoteIdByTitle = {};
+  final List<_RecordedCreateCall> createCalls = [];
+  final List<_RecordedConfirmCall> confirmCalls = [];
+  final List<String> getDetailCalls = [];
+
+  Future<BillDetailDto?> Function(CreateBillInput input, String idempotencyKey)?
+      onCreateDraft;
+  Future<BillDetailDto?> Function(
+    String billId,
+    int expectedVersion,
+    String idempotencyKey,
+  )? onConfirmBill;
+
+  BillDetailDto storeCreatedBill(
+    CreateBillInput input, {
+    String? forcedId,
+  }) {
+    final id = forcedId ?? 'remote_${++_seq}';
+    final total = input.items.fold<int>(
+          0,
+          (sum, item) => sum + item.quantity.lineTotalVnd(item.unitPriceVnd),
+        ) -
+        input.discountVnd +
+        input.extraFeeVnd;
+    final bill = BillDetailDto(
+      id: id,
+      ownerId: input.payerId ?? 'u_unknown',
+      payerId: input.payerId ?? 'u_unknown',
+      discountVnd: input.discountVnd,
+      extraFeeVnd: input.extraFeeVnd,
+      scope: BillScopeType.fromJson(input.scope),
+      title: input.title,
+      merchantName: input.merchantName,
+      purchaseDate: input.purchaseDate,
+      totalAmountVnd: total,
+      currencyCode: input.currencyCode,
+      exchangeRateToVnd: input.exchangeRateToVnd,
+      status: BillStatus.draft,
+      claimStatus: BillClaimStatus.none,
+      paymentStatus: BillPaymentStatus.notApplicable,
+      version: 1,
+      contentVersion: 1,
+      createdAt: '2026-12-20T00:00:00Z',
+      items: const [],
+      participantSummaries: const [],
+      obligations: const [],
+    );
+    _billsById[id] = bill;
+    createdRemoteIdByTitle[input.title] = id;
+    return bill;
+  }
+
+  void overrideRemoteStatus(
+    String billId, {
+    required BillStatus status,
+    required int version,
+  }) {
+    final existing = _billsById[billId]!;
+    _billsById[billId] = BillDetailDto(
+      id: existing.id,
+      ownerId: existing.ownerId,
+      payerId: existing.payerId,
+      discountVnd: existing.discountVnd,
+      extraFeeVnd: existing.extraFeeVnd,
+      scope: existing.scope,
+      title: existing.title,
+      merchantName: existing.merchantName,
+      purchaseDate: existing.purchaseDate,
+      totalAmountVnd: existing.totalAmountVnd,
+      currencyCode: existing.currencyCode,
+      exchangeRateToVnd: existing.exchangeRateToVnd,
+      status: status,
+      claimStatus: existing.claimStatus,
+      paymentStatus: existing.paymentStatus,
+      version: version,
+      contentVersion: existing.contentVersion,
+      createdAt: existing.createdAt,
+      confirmedAt: status == BillStatus.confirmed
+          ? '2026-12-20T00:05:00Z'
+          : existing.confirmedAt,
+      items: existing.items,
+      participantSummaries: existing.participantSummaries,
+      obligations: existing.obligations,
+    );
+  }
+
+  @override
+  Future<BillDetailDto> createDraft(
+    CreateBillInput input, {
+    required String idempotencyKey,
+  }) async {
+    createCalls.add(_RecordedCreateCall(input, idempotencyKey));
+    final intercepted = await onCreateDraft?.call(input, idempotencyKey);
+    if (intercepted != null) return intercepted;
+    return storeCreatedBill(input);
+  }
+
+  @override
+  Future<BillDetailDto> confirmBill(
+    String billId, {
+    required int expectedVersion,
+    required String idempotencyKey,
+  }) async {
+    confirmCalls.add(
+      _RecordedConfirmCall(billId, expectedVersion, idempotencyKey),
+    );
+    final intercepted =
+        await onConfirmBill?.call(billId, expectedVersion, idempotencyKey);
+    if (intercepted != null) return intercepted;
+    overrideRemoteStatus(
+      billId,
+      status: BillStatus.confirmed,
+      version: expectedVersion + 1,
+    );
+    return _billsById[billId]!;
+  }
+
+  @override
+  Future<DataEnvelope<BillDetailDto>> getBillDetail(String billId) async {
+    getDetailCalls.add(billId);
+    return DataEnvelope(
+      data: _billsById[billId]!,
+      fetchedAt: DateTime.utc(2026, 12, 20),
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
