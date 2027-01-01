@@ -1792,4 +1792,169 @@ void main() {
     expect(methodCalls, isNot(contains('getToken')));
     expect(client.calls, isNot(contains('POST /devices/fcm-token')));
   });
+
+  testWidgets(
+      'Logout awaits in-flight POST /devices/fcm-token before DELETE so server retains zero tokens',
+      (t) async {
+    final serverTokens = <String>{};
+    final events = <String>[];
+    final regStarted = Completer<void>();
+    final regGate = Completer<ApiResponse<Map<String, dynamic>>>();
+    final client = _RecordingApiClient();
+    client.handlers['POST /devices/fcm-token'] = () async {
+      final tok = client.registeredTokenBodies.last['fcm_token'] as String;
+      if (tok == 'tok_new_222222') {
+        if (!regStarted.isCompleted) {
+          regStarted.complete();
+        }
+        await regGate.future;
+      }
+      serverTokens.add(tok);
+      events.add('POST_DONE $tok');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['DELETE /devices/fcm-token?fcm_token=tok_old_111111'] =
+        () async {
+      serverTokens.remove('tok_old_111111');
+      events.add('DELETE tok_old_111111');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['DELETE /devices/fcm-token?fcm_token=tok_new_222222'] =
+        () async {
+      serverTokens.remove('tok_new_222222');
+      events.add('DELETE tok_new_222222');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['POST /auth/logout'] = () async {
+      events.add('LOGOUT');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+
+    final gateway = _ControllablePushGateway(token: 'tok_old_111111');
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_post_delete_order',
+        );
+    await t.pumpAndSettle();
+    expect(serverTokens, {'tok_old_111111'});
+
+    final rotateFuture = container
+        .read(notificationControllerProvider.notifier)
+        .handleTokenRefresh('tok_new_222222');
+    await regStarted.future;
+
+    final logoutFuture = container.read(authControllerProvider.notifier).logout();
+    regGate.complete(_RecordingApiClient.ok({'ok': true}));
+    await rotateFuture;
+    await logoutFuture;
+    await t.pumpAndSettle();
+
+    expect(serverTokens, isEmpty);
+    final postDoneIdx = events.indexOf('POST_DONE tok_new_222222');
+    final deleteNewIdx = events.indexOf('DELETE tok_new_222222');
+    final logoutIdx = events.indexOf('LOGOUT');
+    expect(postDoneIdx, greaterThanOrEqualTo(0));
+    expect(deleteNewIdx, greaterThan(postDoneIdx));
+    expect(logoutIdx, greaterThan(deleteNewIdx));
+  });
+
+  testWidgets(
+      'resolveAndOpenPush fails closed on shared transfer when markRead returns 503 without recipientUserId',
+      (t) async {
+    final client = _RecordingApiClient();
+    client.handlers['GET /transfers/tr_shared'] = () async =>
+        _RecordingApiClient.ok({
+          'id': 'tr_shared',
+          'batch_id': 'batch_shared',
+          'from_user_id': 'u_an',
+          'from_display_name': 'An',
+          'to_user_id': 'u_chi',
+          'to_display_name': 'Chi',
+          'amount_vnd': 100000,
+          'status': 'PENDING_CONFIRMATION',
+          'version': 1,
+        });
+    client.handlers['POST /notifications/n_an/read'] = () async {
+      throw const ApiError(
+        statusCode: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Dịch vụ tạm thời gián đoạn.',
+      );
+    };
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_chi',
+          displayName: 'Chi',
+          email: 'chi@example.com',
+          accessToken: 'jwt_chi_503_read',
+        );
+    await t.pumpAndSettle();
+
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_an',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_shared',
+      title: 'Thông báo của An',
+      body: 'Chi không được mở khi markRead 503',
+    ));
+    await t.pumpAndSettle();
+
+    expect(router.state.uri.toString(), '/home');
+    expect(find.byKey(const Key('push-blocked-snackbar')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

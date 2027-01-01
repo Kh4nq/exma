@@ -128,7 +128,8 @@ class NotificationController extends StateNotifier<NotificationsState> {
   int _loadOpId = 0;
   int _fcmSyncSeq = 0;
   int _lastGrantedFcmSyncSeq = 0;
-  final Set<String> _inFlightFcmTokens = <String>{};
+  final Map<String, Future<void>> _inFlightFcmRegistrations =
+      <String, Future<void>>{};
   String? _registeredFcmToken;
   String? _registeredUserId;
 
@@ -155,7 +156,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   void reset() {
     _lastGrantedFcmSyncSeq = ++_fcmSyncSeq;
-    _inFlightFcmTokens.clear();
+    _inFlightFcmRegistrations.clear();
     _registeredFcmToken = null;
     _registeredUserId = null;
     if (mounted) {
@@ -589,15 +590,27 @@ class NotificationController extends StateNotifier<NotificationsState> {
         );
       } on ApiError catch (e) {
         if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
-        if (e.statusCode == 403 || e.statusCode == 404) {
-          state = state.copyWith(
-            navigationBlockedMessage:
-                'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.',
-          );
-          return null;
-        }
+        final msg = (e.statusCode == 403 || e.statusCode == 404)
+            ? 'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.'
+            : (e.message.trim().isNotEmpty
+                ? e.message
+                : 'Không thể xác minh thông báo lúc này. Vui lòng thử lại.');
+        state = state.copyWith(navigationBlockedMessage: msg);
+        return null;
+      } on NetworkUncertainException {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+        state = state.copyWith(
+          navigationBlockedMessage:
+              'Không thể kiểm tra quyền truy cập lúc này. Vui lòng thử lại.',
+        );
+        return null;
       } catch (_) {
         if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+        state = state.copyWith(
+          navigationBlockedMessage:
+              'Không thể kiểm tra quyền truy cập lúc này. Vui lòng thử lại.',
+        );
+        return null;
       }
     }
 
@@ -668,11 +681,14 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (token == null || token.isEmpty) return;
     if (_registeredUserId == userId && _registeredFcmToken == token) return;
 
-    _inFlightFcmTokens.add(token);
+    final registerFuture = _repo.registerFcmToken(fcmToken: token);
+    _inFlightFcmRegistrations[token] = registerFuture;
     try {
-      await _repo.registerFcmToken(fcmToken: token);
+      await registerFuture;
     } finally {
-      _inFlightFcmTokens.remove(token);
+      if (identical(_inFlightFcmRegistrations[token], registerFuture)) {
+        _inFlightFcmRegistrations.remove(token);
+      }
     }
     if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
         _lastGrantedFcmSyncSeq != syncSeq) {
@@ -701,18 +717,35 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> clearFcmToken() async {
     final isDemo = _ref.read(demoModeProvider);
+    final inFlightFutures = _inFlightFcmRegistrations.values.toList();
     final tokensToUnregister = <String>{
       if (_registeredFcmToken != null && _registeredFcmToken!.trim().isNotEmpty)
         _registeredFcmToken!.trim(),
-      for (final t in _inFlightFcmTokens)
+      for (final t in _inFlightFcmRegistrations.keys)
         if (t.trim().isNotEmpty) t.trim(),
     };
     _registeredFcmToken = null;
     _registeredUserId = null;
-    _inFlightFcmTokens.clear();
+    _inFlightFcmRegistrations.clear();
     if (isDemo) return;
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
     final userIdAtStart = _ref.read(billSessionProvider).userId;
+    for (final pending in inFlightFutures) {
+      try {
+        await pending;
+      } catch (_) {
+        // Always proceed to DELETE even if the in-flight register failed.
+      }
+    }
+    if (!mounted) return;
+    try {
+      if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
+          _ref.read(billSessionProvider).userId != userIdAtStart) {
+        return;
+      }
+    } catch (_) {
+      return;
+    }
     if (tokensToUnregister.isEmpty) {
       String? fetched;
       try {
