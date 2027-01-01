@@ -284,7 +284,9 @@ class ExmaPushPlugin :
             "isConfigured" -> {
                 result.success(isFirebaseAvailable(applicationContext))
             }
-            "hasPermission" -> result.success(hasNotificationPermission())
+            "hasPermission" -> result.success(
+                isFirebaseAvailable(applicationContext) && hasNotificationPermission(),
+            )
             "requestPermission" -> handleRequestPermission(result)
             "getToken" -> handleGetToken(result)
             "getInitialMessage" -> {
@@ -308,6 +310,10 @@ class ExmaPushPlugin :
     }
 
     private fun handleRequestPermission(result: MethodChannel.Result) {
+        if (!isFirebaseAvailable(applicationContext)) {
+            result.success(false)
+            return
+        }
         ensureNotificationChannel(applicationContext)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             result.success(hasNotificationPermission())

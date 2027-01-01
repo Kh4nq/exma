@@ -56,8 +56,20 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
     }
   }
 
-  Future<bool> hasPermission() async {
+  Future<bool> isConfigured() async {
     if (_disposed || _channelMissing) return false;
+    try {
+      return (await _channel.invokeMethod<bool>('isConfigured')) ?? false;
+    } on MissingPluginException {
+      _channelMissing = true;
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> hasPermission() async {
+    if (_disposed || _channelMissing || !await isConfigured()) return false;
     try {
       return (await _channel.invokeMethod<bool>('hasPermission')) ?? false;
     } on MissingPluginException {
@@ -70,7 +82,7 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
 
   @override
   Future<bool> requestPermission() async {
-    if (_disposed || _channelMissing) return false;
+    if (_disposed || _channelMissing || !await isConfigured()) return false;
     try {
       return (await _channel.invokeMethod<bool>('requestPermission')) ?? false;
     } on MissingPluginException {
@@ -83,7 +95,7 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
 
   @override
   Future<String?> getToken() async {
-    if (_disposed || _channelMissing) return null;
+    if (_disposed || _channelMissing || !await isConfigured()) return null;
     try {
       final token = (await _channel.invokeMethod<String>('getToken'))?.trim();
       return (token == null || token.isEmpty) ? null : token;

@@ -343,6 +343,8 @@ void main() {
 
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
+        case 'isConfigured':
+          return true;
         case 'hasPermission':
           return permissionResult;
         case 'requestPermission':
@@ -1370,6 +1372,7 @@ void main() {
     final methodCalls = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       methodCalls.add(call.method);
+      if (call.method == 'isConfigured') return true;
       if (call.method == 'hasPermission') return false;
       if (call.method == 'requestPermission') return false;
       return null;
@@ -1592,5 +1595,201 @@ void main() {
       client.registeredTokenBodies.map((b) => b['fcm_token']).toList(),
       ['tok_new_222222'],
     );
+  });
+
+  testWidgets(
+      'Logout while rotated POST /devices/fcm-token is in flight unregisters both old and new tokens',
+      (t) async {
+    final regStarted = Completer<void>();
+    final regGate = Completer<ApiResponse<Map<String, dynamic>>>();
+    final client = _RecordingApiClient();
+    final gateway = _ControllablePushGateway(token: 'tok_old_111111');
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_inflight_logout',
+        );
+    await t.pumpAndSettle();
+    expect(
+      client.registeredTokenBodies.map((b) => b['fcm_token']).toList(),
+      ['tok_old_111111'],
+    );
+
+    client.handlers['POST /devices/fcm-token'] = () {
+      if (!regStarted.isCompleted) {
+        regStarted.complete();
+      }
+      return regGate.future;
+    };
+    client.calls.clear();
+
+    final rotateFuture = container
+        .read(notificationControllerProvider.notifier)
+        .handleTokenRefresh('tok_new_222222');
+    await regStarted.future;
+
+    final logoutFuture = container.read(authControllerProvider.notifier).logout();
+    regGate.complete(_RecordingApiClient.ok({'ok': true}));
+    await rotateFuture;
+    await logoutFuture;
+    await t.pumpAndSettle();
+
+    final oldDelIdx = client.calls.indexOf(
+      'DELETE /devices/fcm-token?fcm_token=tok_old_111111',
+    );
+    final newDelIdx = client.calls.indexOf(
+      'DELETE /devices/fcm-token?fcm_token=tok_new_222222',
+    );
+    final logoutIdx = client.calls.indexOf('POST /auth/logout');
+    expect(oldDelIdx, greaterThanOrEqualTo(0));
+    expect(newDelIdx, greaterThanOrEqualTo(0));
+    expect(logoutIdx, greaterThan(oldDelIdx));
+    expect(logoutIdx, greaterThan(newDelIdx));
+  });
+
+  testWidgets(
+      'resolveAndOpenPush blocks navigation on shared transfer when markRead returns 404 without recipientUserId',
+      (t) async {
+    final client = _RecordingApiClient();
+    client.handlers['GET /transfers/tr_shared'] = () async =>
+        _RecordingApiClient.ok({
+          'id': 'tr_shared',
+          'batch_id': 'batch_shared',
+          'from_user_id': 'u_an',
+          'from_display_name': 'An',
+          'to_user_id': 'u_chi',
+          'to_display_name': 'Chi',
+          'amount_vnd': 100000,
+          'status': 'PENDING_CONFIRMATION',
+          'version': 1,
+        });
+    client.handlers['POST /notifications/n_an/read'] = () async {
+      throw const ApiError(
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Không tìm thấy thông báo.',
+      );
+    };
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_chi',
+          displayName: 'Chi',
+          email: 'chi@example.com',
+          accessToken: 'jwt_chi_404_read',
+        );
+    await t.pumpAndSettle();
+
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_an',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_shared',
+      title: 'Thông báo của An',
+      body: 'Chi không được mở thay An',
+    ));
+    await t.pumpAndSettle();
+
+    expect(router.state.uri.toString(), '/home');
+    expect(find.byKey(const Key('push-blocked-snackbar')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  test(
+      'FirebasePushMessagingGateway skips requestPermission, hasPermission, and getToken when isConfigured is false',
+      () async {
+    const channel = MethodChannel(FirebasePushMessagingGateway.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final methodCalls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      methodCalls.add(call.method);
+      if (call.method == 'isConfigured') return false;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final client = _RecordingApiClient();
+    final gateway = FirebasePushMessagingGateway(channel: channel);
+    addTearDown(gateway.dispose);
+
+    expect(await gateway.requestPermission(), isFalse);
+    expect(await gateway.hasPermission(), isFalse);
+    expect(await gateway.getToken(), isNull);
+
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(client),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        pushMessagingGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_unconfigured',
+        );
+    await container.read(notificationControllerProvider.notifier).syncFcmToken();
+
+    expect(methodCalls, contains('isConfigured'));
+    expect(methodCalls, isNot(contains('requestPermission')));
+    expect(methodCalls, isNot(contains('hasPermission')));
+    expect(methodCalls, isNot(contains('getToken')));
+    expect(client.calls, isNot(contains('POST /devices/fcm-token')));
   });
 }

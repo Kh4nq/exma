@@ -128,6 +128,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
   int _loadOpId = 0;
   int _fcmSyncSeq = 0;
   int _lastGrantedFcmSyncSeq = 0;
+  final Set<String> _inFlightFcmTokens = <String>{};
   String? _registeredFcmToken;
   String? _registeredUserId;
 
@@ -154,6 +155,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   void reset() {
     _lastGrantedFcmSyncSeq = ++_fcmSyncSeq;
+    _inFlightFcmTokens.clear();
     _registeredFcmToken = null;
     _registeredUserId = null;
     if (mounted) {
@@ -571,8 +573,32 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
     final notifId = payload.notificationId?.trim();
     if (notifId != null && notifId.isNotEmpty) {
-      await markAsRead(notifId);
-      if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+      try {
+        await _repo.markRead(notifId);
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+        state = state.copyWith(
+          items: state.unreadOnly
+              ? state.items.where((item) => item.id != notifId).toList()
+              : [
+                  for (final item in state.items)
+                    if (item.id == notifId)
+                      item.copyWith(isRead: true)
+                    else
+                      item,
+                ],
+        );
+      } on ApiError catch (e) {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+        if (e.statusCode == 403 || e.statusCode == 404) {
+          state = state.copyWith(
+            navigationBlockedMessage:
+                'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.',
+          );
+          return null;
+        }
+      } catch (_) {
+        if (!_isSameAuthenticatedSession(userId, epochAtStart)) return null;
+      }
     }
 
     return target.path;
@@ -642,7 +668,12 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (token == null || token.isEmpty) return;
     if (_registeredUserId == userId && _registeredFcmToken == token) return;
 
-    await _repo.registerFcmToken(fcmToken: token);
+    _inFlightFcmTokens.add(token);
+    try {
+      await _repo.registerFcmToken(fcmToken: token);
+    } finally {
+      _inFlightFcmTokens.remove(token);
+    }
     if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
         _lastGrantedFcmSyncSeq != syncSeq) {
       return;
@@ -670,17 +701,24 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> clearFcmToken() async {
     final isDemo = _ref.read(demoModeProvider);
-    String? token = _registeredFcmToken;
+    final tokensToUnregister = <String>{
+      if (_registeredFcmToken != null && _registeredFcmToken!.trim().isNotEmpty)
+        _registeredFcmToken!.trim(),
+      for (final t in _inFlightFcmTokens)
+        if (t.trim().isNotEmpty) t.trim(),
+    };
     _registeredFcmToken = null;
     _registeredUserId = null;
+    _inFlightFcmTokens.clear();
     if (isDemo) return;
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
     final userIdAtStart = _ref.read(billSessionProvider).userId;
-    if (token == null || token.isEmpty) {
+    if (tokensToUnregister.isEmpty) {
+      String? fetched;
       try {
-        token = (await _push.getToken())?.trim();
+        fetched = (await _push.getToken())?.trim();
       } catch (_) {
-        token = null;
+        fetched = null;
       }
       if (!mounted) return;
       try {
@@ -691,14 +729,27 @@ class NotificationController extends StateNotifier<NotificationsState> {
       } catch (_) {
         return;
       }
+      if (fetched != null && fetched.isNotEmpty) {
+        tokensToUnregister.add(fetched);
+      }
     }
-    if (token == null || token.isEmpty) return;
-    try {
-      await _repo.unregisterFcmToken(token);
-    } on ApiError {
-      // Best-effort on logout.
-    } catch (_) {
-      // Best-effort on logout.
+    for (final token in tokensToUnregister) {
+      if (!mounted) return;
+      try {
+        if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
+            _ref.read(billSessionProvider).userId != userIdAtStart) {
+          return;
+        }
+      } catch (_) {
+        return;
+      }
+      try {
+        await _repo.unregisterFcmToken(token);
+      } on ApiError {
+        // Best-effort on logout.
+      } catch (_) {
+        // Best-effort on logout.
+      }
     }
   }
 }
