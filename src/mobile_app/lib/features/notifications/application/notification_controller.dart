@@ -127,6 +127,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
   bool _silentRefreshInFlight = false;
   int _loadOpId = 0;
   int _fcmSyncSeq = 0;
+  int _lastGrantedFcmSyncSeq = 0;
   String? _registeredFcmToken;
   String? _registeredUserId;
 
@@ -152,6 +153,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
   }
 
   void reset() {
+    _lastGrantedFcmSyncSeq = ++_fcmSyncSeq;
     _registeredFcmToken = null;
     _registeredUserId = null;
     if (mounted) {
@@ -335,27 +337,9 @@ class NotificationController extends StateNotifier<NotificationsState> {
       return (title: fallbackTitle, body: fallbackBody);
     }
 
-    final target = resolveNotificationTargetRoute(
-      payload.resourceType,
-      payload.resourceId,
-      eventType: payload.eventType,
-    );
-    final verificationEndpoint = target?.verificationEndpoint;
-    if (verificationEndpoint == null) {
-      return null;
-    }
-    if (_ref.read(demoModeProvider)) {
-      return (title: fallbackTitle, body: fallbackBody);
-    }
-    try {
-      await _client.get(verificationEndpoint);
-      if (!_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
-        return null;
-      }
-      return (title: fallbackTitle, body: fallbackBody);
-    } catch (_) {
-      return null;
-    }
+    // Without either notification_id or matching recipientUserId, ownership
+    // cannot be proven (shared resources return 200 for both participants).
+    return null;
   }
 
   Future<void> loadNotifications({bool? unreadOnly}) async {
@@ -539,6 +523,17 @@ class NotificationController extends StateNotifier<NotificationsState> {
       return null;
     }
 
+    final explicitRecipient = payload.recipientUserId?.trim();
+    if (explicitRecipient != null &&
+        explicitRecipient.isNotEmpty &&
+        explicitRecipient != userId) {
+      state = state.copyWith(
+        navigationBlockedMessage:
+            'Bạn không còn quyền xem hoặc dữ liệu không còn tồn tại.',
+      );
+      return null;
+    }
+
     final target = resolveNotificationTargetRoute(
       payload.resourceType,
       payload.resourceId,
@@ -619,6 +614,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
 
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    final syncSeq = ++_fcmSyncSeq;
     final bool granted;
     if (explicitToken != null && _push is FirebasePushMessagingGateway) {
       granted = await (_push as FirebasePushMessagingGateway).hasPermission();
@@ -628,14 +624,17 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (!_isSameAuthenticatedSession(userId, epochAtStart) || !granted) {
       return;
     }
-    final syncSeq = ++_fcmSyncSeq;
+    if (syncSeq < _lastGrantedFcmSyncSeq) {
+      return;
+    }
+    _lastGrantedFcmSyncSeq = syncSeq;
     final String? token;
     if (explicitToken != null) {
       token = explicitToken.trim();
     } else {
       final fetched = await _push.getToken();
       if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
-          _fcmSyncSeq != syncSeq) {
+          _lastGrantedFcmSyncSeq != syncSeq) {
         return;
       }
       token = fetched?.trim();
@@ -645,7 +644,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
     await _repo.registerFcmToken(fcmToken: token);
     if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
-        _fcmSyncSeq != syncSeq) {
+        _lastGrantedFcmSyncSeq != syncSeq) {
       return;
     }
     final previousToken =

@@ -1404,4 +1404,193 @@ void main() {
     expect(nativeClient.registeredTokenBodies, isEmpty);
     expect(nativeClient.calls, isNot(contains('POST /devices/fcm-token')));
   });
+
+  testWidgets(
+      'Shared resource push missing both notification_id and recipientUserId refreshes data without showing banner',
+      (t) async {
+    final client = _RecordingApiClient();
+    client.handlers['GET /transfers/tr_shared'] = () async =>
+        _RecordingApiClient.ok({
+          'id': 'tr_shared',
+          'batch_id': 'batch_shared',
+          'from_user_id': 'u_an',
+          'from_display_name': 'An',
+          'to_user_id': 'u_chi',
+          'to_display_name': 'Chi',
+          'amount_vnd': 100000,
+          'status': 'PENDING_CONFIRMATION',
+          'version': 1,
+        });
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_chi',
+          displayName: 'Chi',
+          email: 'chi@example.com',
+          accessToken: 'jwt_chi_shared_fg',
+        );
+    await t.pumpAndSettle();
+    client.calls.clear();
+
+    gateway.emitForeground(const PushPayload(
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_shared',
+      title: 'Nội dung của An',
+      body: 'Không được hiện cho Chi',
+    ));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('push-foreground-banner')), findsNothing);
+    expect(find.textContaining('Nội dung của An'), findsNothing);
+    expect(find.textContaining('Không được hiện cho Chi'), findsNothing);
+    expect(client.calls, contains('GET /notifications'));
+    expect(client.calls, contains('GET /debts/counterparties'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Opening push with mismatched recipientUserId blocks navigation, verification, and markAsRead even on shared transfer',
+      (t) async {
+    final client = _RecordingApiClient();
+    client.handlers['GET /transfers/tr_shared'] = () async =>
+        _RecordingApiClient.ok({
+          'id': 'tr_shared',
+          'batch_id': 'batch_shared',
+          'from_user_id': 'u_an',
+          'from_display_name': 'An',
+          'to_user_id': 'u_chi',
+          'to_display_name': 'Chi',
+          'amount_vnd': 100000,
+          'status': 'PENDING_CONFIRMATION',
+          'version': 1,
+        });
+    final gateway = _ControllablePushGateway();
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    final router = container.read(billRouterProvider);
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_chi',
+          displayName: 'Chi',
+          email: 'chi@example.com',
+          accessToken: 'jwt_chi_shared_open',
+        );
+    await t.pumpAndSettle();
+    client.calls.clear();
+
+    gateway.emitOpened(const PushPayload(
+      notificationId: 'n_an_shared',
+      recipientUserId: 'u_an',
+      eventType: 'TRANSFER_REPORTED',
+      resourceType: 'TRANSFER',
+      resourceId: 'tr_shared',
+      title: 'Thông báo của An',
+      body: 'Chi không được mở thay An',
+    ));
+    await t.pumpAndSettle();
+
+    expect(router.state.uri.toString(), '/home');
+    expect(client.calls, isNot(contains('GET /transfers/tr_shared')));
+    expect(
+      client.calls,
+      isNot(contains('POST /notifications/n_an_shared/read')),
+    );
+    expect(find.byKey(const Key('push-blocked-snackbar')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  test(
+      'Out-of-order permission checks during consecutive token rotations keep only the newer token',
+      () async {
+    final perm1 = Completer<bool>();
+    final perm2 = Completer<bool>();
+    var callCount = 0;
+
+    final client = _RecordingApiClient();
+    final gateway = _ControllablePushGateway(token: null)
+      ..onRequestPermission = () {
+        callCount += 1;
+        return callCount == 1 ? perm1.future : perm2.future;
+      };
+    addTearDown(gateway.dispose);
+
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(client),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        pushMessagingGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_rotate_order',
+        );
+
+    final ctrl = container.read(notificationControllerProvider.notifier);
+    final f1 = ctrl.handleTokenRefresh('tok_old_111111');
+    final f2 = ctrl.handleTokenRefresh('tok_new_222222');
+
+    // Newer token permission completes first; older token resolves later.
+    perm2.complete(true);
+    await f2;
+    perm1.complete(true);
+    await f1;
+
+    expect(
+      client.registeredTokenBodies.map((b) => b['fcm_token']).toList(),
+      ['tok_new_222222'],
+    );
+  });
 }
