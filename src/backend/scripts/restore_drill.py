@@ -15,9 +15,11 @@ Steps:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -202,6 +204,22 @@ def _collect_metrics(db_url: str) -> dict:
             ).scalar()
             or 0
         )
+
+        text_digest = hashlib.sha256()
+        text_queries = (
+            "SELECT id, display_name FROM users ORDER BY id",
+            "SELECT id, name, COALESCE(description, '') FROM groups ORDER BY id",
+            "SELECT id, title, COALESCE(merchant_name, ''), COALESCE(cancel_reason, '') FROM bills ORDER BY id",
+            "SELECT id, name, unit FROM bill_items ORDER BY id",
+            "SELECT id, COALESCE(report_note, ''), COALESCE(dispute_reason, '') FROM transfer_items ORDER BY id",
+            "SELECT id, title, body FROM notifications ORDER BY id",
+        )
+        for sql in text_queries:
+            for row in conn.execute(text(sql)):
+                text_digest.update(
+                    "\x1f".join(str(col) for col in row).encode("utf-8") + b"\n"
+                )
+        utf8_text_sha256 = text_digest.hexdigest()
     engine.dispose()
     return {
         "alembic_revisions": alembic_revisions,
@@ -216,6 +234,7 @@ def _collect_metrics(db_url: str) -> dict:
         "sum_batch_sources_netted_vnd": netted_sum,
         "count_transfer_report_notes": report_notes_count,
         "count_transfer_dispute_reasons": dispute_reasons_count,
+        "utf8_text_sha256": utf8_text_sha256,
         "bill_adjustment_violations": bill_adjustment_violations,
         "reservation_mismatch_violations": reservation_mismatch_rows,
         "ledger_invariant_violations": bad_rows,
@@ -231,6 +250,7 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
 
     source_metrics_before = _collect_metrics(norm_source_url)
 
+    subproc_env = {**os.environ, "PGCLIENTENCODING": "UTF8"}
     temp_dump_file: Path | None = None
     effective_dump = dump_path
     t_dump_start = time.perf_counter()
@@ -242,6 +262,7 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
             [
                 "pg_dump",
                 "-Fc",
+                "--encoding=UTF8",
                 "--no-owner",
                 "--no-privileges",
                 "-f",
@@ -250,7 +271,8 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
             ],
             check=True,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            env=subproc_env,
         )
         effective_dump = str(temp_dump_file)
     dump_ms = round((time.perf_counter() - t_dump_start) * 1000, 2)
@@ -258,28 +280,32 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
     admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     with admin_engine.connect() as conn:
         conn.execute(text(f"DROP DATABASE IF EXISTS {drill_db}"))
-        conn.execute(text(f"CREATE DATABASE {drill_db}"))
+        conn.execute(
+            text(f"CREATE DATABASE {drill_db} TEMPLATE template0 ENCODING 'UTF8'")
+        )
 
     try:
         t_restore_start = time.perf_counter()
-        dump_sql = subprocess.run(
+        raw_dump_bytes = subprocess.run(
             ["pg_restore", "--no-owner", "--no-privileges", "-f", "-", effective_dump],
             check=True,
             capture_output=True,
-            text=True,
+            env=subproc_env,
         ).stdout
+        dump_sql = raw_dump_bytes.decode("utf-8")
         # pg_restore 17+ emits `SET transaction_timeout = 0;` which PG 16 rejects.
+        # Filter on explicit LF lines and pass raw UTF-8 bytes so Windows never uses cp1252 or mangles COPY newlines.
         filtered_sql = "\n".join(
-            line
-            for line in dump_sql.splitlines()
-            if not line.startswith("SET transaction_timeout")
+            line.rstrip("\r")
+            for line in dump_sql.split("\n")
+            if not line.lstrip().startswith("SET transaction_timeout")
         )
         subprocess.run(
             ["psql", "-v", "ON_ERROR_STOP=1", "-d", _to_libpq_uri(drill_url)],
-            input=filtered_sql,
+            input=filtered_sql.encode("utf-8"),
             check=True,
-            text=True,
             capture_output=True,
+            env=subproc_env,
         )
         restore_ms = round((time.perf_counter() - t_restore_start) * 1000, 2)
 
@@ -322,6 +348,8 @@ def run_restore_drill(source_url: str, dump_path: str | None = None) -> dict:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="ExMa PostgreSQL 16 Restore Drill (0001..0009)")
     parser.add_argument(
         "--dump",
