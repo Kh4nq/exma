@@ -23,7 +23,7 @@ status: AI14_COMPLETED_IN_AVAILABLE_ENVIRONMENT (PHYSICAL_ANDROID_AND_UNIFIED_M3
 
 > **Phân định ranh giới nghiệm thu (trung thực, không phóng đại):**
 > 1. **Hoàn tất AI14 trong môi trường hiện có (`3f65e57`):** Đã kiểm chứng đầy đủ phân tích tĩnh, kiểm thử tự động toàn bộ ứng dụng (`797/797 PASS`), kiểm chứng tích hợp router thật + Quick Total + hóa đơn từng món + phục hồi ảnh lỗi, kiểm chứng độc lập bản vá `DP15A` (`CLOSED`), đo lại `Frozen30`, `Curated10`, `AI11`, `AI12`, và kiểm chứng bản build `--profile` (AOT) ngoại tuyến trên Android Emulator `Pixel_6` (kể cả tiền xử lý ảnh `> 1600 px` + EXIF trên mẫu tổng hợp và các luồng SQLite đầu-cuối).
-> 2. **Chưa hoàn tất nghiệm thu M3 chính thức:** Không có thiết bị Android vật lý (`adb devices -l` = `0`), nên mọi yêu cầu bắt buộc thiết bị thật (chụp camera thật, ánh sáng thực tế, độ trễ phần cứng thật, thao tác chạm Kịch bản 2 trên máy thật) đều được đánh dấu rõ ràng là **`NOT MEASURED` / `NOT VERIFIED`**. Ngoài ra, mốc M3 chính thức cần chạy lại trên **unified release SHA** cuối cùng sau khi các PR đồng đội (`#57`, `#58`, `FE15B`, `FE16`, `DP16`) hợp nhất.
+> 2. **Chưa hoàn tất nghiệm thu M3 chính thức:** Không có thiết bị Android vật lý (`adb devices -l` = `0`), nên mọi yêu cầu bắt buộc thiết bị thật (chụp camera thật, ánh sáng thực tế, độ trễ phần cứng thật, thao tác chạm Kịch bản 2 trên máy thật) đều được đánh dấu rõ ràng là **`NOT MEASURED` / `NOT VERIFIED`**. Ngoài ra, mốc M3 chính thức cần chạy lại trên **unified release SHA** cuối cùng sau khi chốt phạm vi DP16 (xem mục 8.2).
 
 | Hạng mục AI14 (`taskpackage-v2.2.md`) | Trạng thái tại `3f65e57` | Tóm tắt bằng chứng |
 | --- | --- | --- |
@@ -78,10 +78,56 @@ Bộ `Curated10` (`tmp/ai14-10receipts-20261217/`): **`10/10` ảnh JPEG gốc k
 | --- | --- | --- | --- |
 | `flutter analyze --no-pub` | Toàn bộ `src/mobile_app` | **0 issues** | `40,7 s` |
 | `flutter test --no-pub -j 1 test/ai/ test/features/ocr/` | Toàn bộ AI (`AI11`, `AI12`, `AI13-A/B`, parser, correction memory, batch) & OCR | **436/436 PASS** | `1m 33s` |
-| `flutter test --no-pub -j 1 <18 regression suites>` | `QuickSplit`, `BillEditor`, inline allocation, `FE2/FE8`, cache, `RemoteBillRepository`, `Groups/InviteCode`, `AccountReadCache`, `DP15A`, `Auth`, `Router`, `SmallScreen UX`, `Guest SQLite/Sync`, `Home/Shell`, `DP-Q1` | **279/279 PASS** | `1m 39s` |
+| `flutter test --no-pub -j 1 @suites` | `QuickSplit`, `BillEditor`, inline allocation, `FE2/FE8`, cache, `RemoteBillRepository`, `Groups/InviteCode`, `AccountReadCache`, `DP15A`, `Auth`, `Router`, `SmallScreen UX`, `Guest SQLite/Sync`, `Home/Shell`, `DP-Q1` | **279/279 PASS** | `1m 39s` |
 | `flutter test --no-pub -j 1` | Toàn bộ bộ test Flutter (chạy tuần tự trên SHA cuối cùng) | **797/797 PASS** (`0` fail, `0` skip) | `4m 04s` |
 | `python -m unittest discover -s tool/ai/receipt_lab/evaluation -p "test_*.py" -v` | Bộ kiểm thử `evaluator.py` & adapter | **28/28 PASS** | `0,008 s` |
-| `flutter build apk --profile --no-pub --target-platform android-x64` | Biên dịch AOT APK ExMa chính & APK harness | **PASS** (`167,7 MB` / `160,9 MB`) | `66,0 s` / `70,8 s` |
+| `flutter build apk` với hai entry point bên dưới | Biên dịch AOT APK ExMa chính & APK harness | **PASS** (`167,7 MB` / `160,9 MB`) | `66,0 s` / `70,8 s` |
+
+### Chạy lại bộ hồi quy và build APK (PowerShell)
+
+Chạy từ `src/mobile_app` tại `3f65e57`. Danh sách dưới đây được dựng lại theo phạm vi đã báo cáo. Đối chiếu với `test-regression-targeted.log` ở mục 9 nếu cần xác nhận chính xác từng tệp của lần đo gốc.
+
+```powershell
+flutter pub get
+if ($LASTEXITCODE -ne 0) { throw 'pub get failed' }
+$suites = @(
+  'test/app/router_guard_test.dart'
+  'test/app/ux_journeys_small_screen_test.dart'
+  'test/core/session_refresh_test.dart'
+  'test/core/storage/account_read_cache_test.dart'
+  'test/features/auth/auth_flow_test.dart'
+  'test/features/bills/fe2_flow_test.dart'
+  'test/features/bills/fe8_flow_test.dart'
+  'test/features/bills/inline_allocation_test.dart'
+  'test/features/bills/quick_split_test.dart'
+  'test/features/bills/refactor_cache_and_screens_test.dart'
+  'test/features/bills/remote_bill_repository_test.dart'
+  'test/features/bills/ux_bills_nav_and_sync_test.dart'
+  'test/features/groups/fe3_groups_claims_test.dart'
+  'test/features/groups/invite_code_test.dart'
+  'test/features/guest/guest_debts_flow_test.dart'
+  'test/features/guest/guest_sqlite_test.dart'
+  'test/features/home/home_and_shell_test.dart'
+  'test/features/home/pair_debt_test.dart'
+)
+flutter test --no-pub -j 1 @suites
+```
+
+Build ứng dụng cho emulator x64. Lưu riêng APK ứng dụng trước khi build harness vì hai lần build dùng chung đường dẫn đầu ra.
+
+```powershell
+flutter build apk --profile --no-pub --target-platform android-x64 -t lib/main.dart
+if ($LASTEXITCODE -ne 0) { throw 'App build failed' }
+Copy-Item build/app/outputs/flutter-apk/app-profile.apk build/app/outputs/flutter-apk/exma-profile.apk
+```
+
+Harness gốc và dữ liệu đo chỉ có trong thư mục cục bộ của tác giả (mục 9). Để chạy lại, lấy bộ harness cùng các tệp phụ thuộc từ tác giả qua kênh nội bộ, đặt tại đường dẫn dưới đây tính từ gốc repo. Nếu thiếu bộ này, chỉ xác minh được bản build ứng dụng. Không dùng APK ứng dụng để thay thế kết quả harness.
+
+```powershell
+$target = '../../tmp/ai14-verify-3f65e57/emulator/ai14_emulator_harness.dart'
+if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Missing AI14 harness' }
+flutter build apk --profile --no-pub --target-platform android-x64 -t $target
+```
 
 ## 3.2. Xác minh tích hợp AI13-A / AI13-B với Router thật (`lib/app/router.dart`)
 
@@ -253,7 +299,7 @@ Toàn bộ chạy ngoại tuyến (`airplane=1`, `wifi=0`, `mobile_data=0`) trê
 
 - **Sẵn sàng AI14 (trong giới hạn môi trường hiện có):** **SẴN SÀNG REVIEW** — toàn bộ 7 PR cá nhân đã hợp nhất, `0` lỗi phân tích tĩnh, `797/797` kiểm thử Flutter đạt, `0` hồi quy trên `Frozen30`/`Curated10`, `DP15A` legacy logout đã xác nhận độc lập `CLOSED`, và kiểm chứng đầy đủ trên Android Emulator `Pixel_6` chế độ `--profile` ngoại tuyến. Không phát hiện hồi quy mới trong phạm vi AI/OCR cần vá mã sản phẩm.
 - **Các điểm chặn để ký nghiệm thu M3 chính thức (`docs/git_history/template4/sprint4-acceptance.md`):**
-  1. Hợp nhất các PR đồng đội còn mở (`#57` FE15A, `#58` DP15B, cùng FE15B/FE16/DP16) để chốt **unified Sprint 4 release SHA**, sau đó chạy lại bộ kiểm chứng trên SHA thống nhất đó.
+  1. Tại `main@0298843`, #57 (FE15A), #58 (DP15B), #60 (FE15B) và #61 (FE16) đã hợp nhất. Xác nhận DP16, chốt **unified Sprint 4 release SHA** và chạy lại bộ kiểm chứng trên SHA đó. Số liệu tại `3f65e57` chỉ phản ánh lần đo trước.
   2. Thực hiện đo đạc trên **điện thoại Android vật lý** theo đúng quy trình tại [ai_v2_2_preparation_and_protocol.md](ai_v2_2_preparation_and_protocol.md) (10 hóa đơn chụp camera thật, kiểm tra AI11 SQLite cold/warm trên phần cứng thật, và 3 lượt bấm tay Kịch bản 2).
   3. Xác nhận quy ước cuối cùng của nhóm cho `3` ảnh GT còn cờ `needs_user_confirmation` (`R02`, `R06`, `R10`) nếu dùng lại `Curated10` làm tập chuẩn nội bộ.
 

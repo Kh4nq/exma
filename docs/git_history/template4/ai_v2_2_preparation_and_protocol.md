@@ -52,7 +52,7 @@ When Sprint 4 integrates onto a single release-candidate SHA, the final AI14 rep
 
 - `git diff --stat 7bd98c8..2f4c309 -- src/mobile_app/lib/features/smart_ai/ src/mobile_app/android/`:
   - **0 lines changed** in `lib/features/smart_ai/` and Kotlin OCR sources (`ReceiptImageDecode.kt`, `ReceiptMlKitPlugin.kt`, `ReceiptPerspective.kt`).
-  - Only `src/mobile_app/android/.gitignore` (`+1`) and `src/mobile_app/android/app/build.gradle.kts` (`+58/-2`) changed via syncing `origin/main@6545aee`.
+  - Only `src/mobile_app/android/.gitignore` (`+1`) and `src/mobile_app/android/app/build.gradle.kts` (`+56/-2`) changed via syncing `origin/main@6545aee`.
 - **M3 requirement**: Even though parser/OCR sources are unchanged between `7bd98c8` and `2f4c309`, a final Frozen30 replay must still be re-run on the unified post-merge Sprint 4 SHA.
 
 ---
@@ -104,7 +104,7 @@ Verified on disk at `D:\vscode\exma-ai14\tmp\ai14-10receipts-20261217\`:
 | AI11 cold/warm cache latency & `0 HTTP` (`3f65e57`, host + `Pixel_6` `--profile`) | **COMPLETED (0 HTTP PASS; cold/emulator tail > 20 ms; physical pending)** | `0 HTTP` verified everywhere. Host: warm `p95 2.17–6.40 ms`; `names=300` **`cold p95 = 30.85 ms`** (Run 1) & **`cold max = 24.66–31.18 ms`** (3 runs); `names=10` `first_ms / cold max = 34.20–36.02 ms`. Emulator AOT: warm median `7.95 / 14.37 ms`, warm `p95 23.80 / 20.99 ms`, cold `p95 27.62 / 87.82 ms` *(JIT and emulator scheduling/IPC noted as hypotheses, not established causes)* |
 | End-to-end Quick Total / Itemized + 10% discount / Failed-image recovery (`3f65e57`) | **COMPLETED (Widget + Emulator SQLite E2E)** | Production `createBillRouter` verified in `ocr_quicksplit_handoff_test.dart`; automated Android SQLite E2E on `Pixel_6` (`R04` `1.57 s`, `R03` `2.16 s`, `R07` `1.29 s`) |
 | Main ExMa `--profile` APK smoke launch on `Pixel_6` (`3f65e57`) | **PARTIAL** | APK installed (`Success`), process alive (`PID=12267`), empty error logcat, **but** `emulator/main-launch.log` records `Activity not started`, `LaunchState: UNKNOWN (0)`, and `PackageUpdateActivity` — does not establish successful app UI launch |
-| Final unified-SHA M3 regression & Frozen30 replay | **PENDING — UNIFIED M3 SHA** | Must re-run once open teammate PRs (`#57` FE15A, `#58` DP15B) and remaining FE15B/FE16/DP16 merge |
+| Final unified-SHA M3 regression & Frozen30 replay | **PENDING — UNIFIED M3 SHA** | At `main@0298843`, #57 (FE15A), #58 (DP15B), #60 (FE15B) and #61 (FE16) have merged. Confirm DP16 and rerun on the final release SHA. |
 | 10 real-camera receipts + `width > 1600 px` real EXIF & OpenCV warp (`corrected=true`) | **NOT MEASURED — PHYSICAL DEVICE** | `0` physical Android phones connected (`adb devices -l` empty) |
 | Real-device ML Kit / AI11 SQLite / AI12 hardware latency | **NOT MEASURED — PHYSICAL DEVICE** | Requires physical Android handset (profile/release build) |
 | Scenario 2 physical-device 3-run timing & tap count (`<= 40 s`, `<= 8 taps`, Quick Total `< 15 s`) | **NOT VERIFIED — PHYSICAL DEVICE** | Requires physical Android handset with human interaction timing |
@@ -123,7 +123,9 @@ Verified on disk at `D:\vscode\exma-ai14\tmp\ai14-10receipts-20261217\`:
 ### 5.2. Real-Camera 10-Receipt Capture & Resize Verification
 - Capture 10 distinct physical receipts covering: straight printed thermal, slight tilt/perspective (`corrected=true` check), low-light/noisy, crumpled/folded, multi-column table, café/tea shop, convenience store, pharmacy/retail, receipt with discount/VAT, and at least **3 photos with upright `width > 1600 px`** to exercise `ReceiptImageDecode.kt` downscaling and verify EXIF orientation preservation.
 - Run **offline (Airplane Mode)** first: record `process-cold` (Receipt #1 after force-stop) separately from `warm` (Receipts #2–#10).
-- Verify original photo bytes remain untouched (`bytes_identical == true`) and capture dimensions before/after decode (`logcat` tag from `ReceiptImageDecode.kt` / `ReceiptMlKitPlugin.kt`).
+- Check resizing separately from the timed runs. In a local test harness, take a byte snapshot of the original file and read its encoded dimensions and EXIF orientation. Swap the axes for EXIF orientations 5–8 to obtain upright dimensions.
+  - Call `receiptMlKitChannel.invokeMapMethod<String, Object?>('recognizeLatin', {'path': originalPath})` on the original file, without perspective correction or a width override. Read `width` and `height` directly from the successful channel response before mapping it to `OcrRawResult`. The plugin does not log these dimensions.
+  - Confirm upright orientation and a decoded width of at most 1600 px. Compare the original file byte for byte with the snapshot after OCR. Record only an anonymous sample ID, dimensions, orientation check and `bytes_identical`. Missing dimensions or a failed read leave the check unverified.
 - Score against manually verified ground truth using the canonical `visible | absent | unreadable` field-state convention (never guess unreadable digits).
 
 ### 5.3. Controlled AI11 Cache Benchmark (`< 20 ms` & `0 HTTP`)
@@ -132,11 +134,18 @@ Verified on disk at `D:\vscode\exma-ai14\tmp\ai14-10receipts-20261217\`:
 - Record `min`, `p50`, `p95`, `max` (ms) and confirm **`0` outbound HTTP requests** via repository/interceptor counter (and Airplane Mode check).
 - Keep the earlier JIT cold `P95 > 20 ms` finding documented alongside the controlled profile/AOT measurement; never drop or relax thresholds.
 
-### 5.4. Scenario 2 Timing & Tap Protocol (3 Runs)
+### 5.4. Scenario 2 Timing & Tap Protocol (3 Runs per Flow)
+
+Use the same test release on at least two physical Android phones. Copy the table per device. Include typing in total elapsed time and exclude keystrokes from navigation taps. Time Itemized from capture to confirmation and count taps only after correct OCR prefill. For manual entry, record navigation taps separately in Notes and time from starting entry through confirmation.
 
 | Run | Mode / Flow | App SHA / Backend SHA | Device | Post-OCR Navigation Taps | Typing Time (s) | Total Time (s) | Expected vs Actual Result | Notes |
 | --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |
 | 1 | Itemized (5 items, 10% discount, 2 personal + 3 shared) | `TBD` | `TBD` | `TBD` (target `<= 8`) | `TBD` | `TBD` (target `<= 40 s`) | `TBD` | Not measured yet |
 | 2 | Itemized (5 items, 10% discount, 2 personal + 3 shared) | `TBD` | `TBD` | `TBD` (target `<= 8`) | `TBD` | `TBD` (target `<= 40 s`) | `TBD` | Not measured yet |
 | 3 | Itemized (5 items, 10% discount, 2 personal + 3 shared) | `TBD` | `TBD` | `TBD` (target `<= 8`) | `TBD` | `TBD` (target `<= 40 s`) | `TBD` | Not measured yet |
-| 1–3 | Blurry receipt → Quick Total (from OCR review to confirmed) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` (target `< 15 s`) | `TBD` | Not measured yet |
+| 1 | Blurry receipt → Quick Total (from OCR review to confirmed) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` (target `< 15 s`) | `TBD` | Not measured yet |
+| 2 | Blurry receipt → Quick Total (from OCR review to confirmed) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` (target `< 15 s`) | `TBD` | Not measured yet |
+| 3 | Blurry receipt → Quick Total (from OCR review to confirmed) | `TBD` | `TBD` | `TBD` | `TBD` | `TBD` (target `< 15 s`) | `TBD` | Not measured yet |
+| 1 | Manual entry (same 5 items and discount) | `TBD` | `TBD` | N/A (no OCR) | `TBD` | `TBD` | `TBD` | Not measured yet |
+| 2 | Manual entry (same 5 items and discount) | `TBD` | `TBD` | N/A (no OCR) | `TBD` | `TBD` | `TBD` | Not measured yet |
+| 3 | Manual entry (same 5 items and discount) | `TBD` | `TBD` | N/A (no OCR) | `TBD` | `TBD` | `TBD` | Not measured yet |
