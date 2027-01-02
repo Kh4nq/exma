@@ -56,6 +56,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     if (res == 'CLAIM_REQUEST' || evt.contains('CLAIM')) {
       return Icons.fact_check_outlined;
     }
+    if (res == 'DEBTS' || evt == 'DEBT_REMINDER') {
+      return Icons.notifications_active_outlined;
+    }
     if (res == 'TRANSFER' ||
         res == 'SETTLEMENT_BATCH' ||
         evt.contains('TRANSFER')) {
