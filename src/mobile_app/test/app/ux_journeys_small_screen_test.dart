@@ -193,6 +193,38 @@ void main() {
   });
 
   for (final code in [403, 404]) {
+    testWidgets('FE16: live ledger hides late success after $code', (t) async {
+      sqfliteFfiInit();
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(() async {
+        await t.runAsync(db.close);
+      });
+      final api = _PairApi();
+      final repo = RemoteCounterpartyDebtRepository(api,
+          userId: 'binh', cacheStore: AccountReadCacheStore(db));
+      await t.pumpWidget(ProviderScope(overrides: [
+        billSessionProvider.overrideWithValue(
+            const SessionState(mode: AppMode.authenticated, userId: 'binh')),
+        remoteCounterpartyDebtRepositoryProvider.overrideWithValue(repo),
+      ], child: const MaterialApp(home: PairDebtScreen(counterpartyId: 'an'))));
+      expect(api.requests.length, 1);
+      await t.runAsync(() async {
+        final fresh = repo.pair('an');
+        api.requests.last.completeError(
+            ApiError(statusCode: code, code: 'FORBIDDEN', message: ''));
+        await expectLater(fresh, throwsA(isA<ApiError>()));
+      });
+      api.requests.first.complete(ApiResponse(
+          data: _pair('Trước khi thu hồi'),
+          requestId: 'old',
+          serverTime: DateTime.now()));
+      await t.pumpAndSettle();
+      expect(find.text('Trước khi thu hồi'), findsNothing);
+      expect(find.text('Trả nhanh'), findsNothing);
+      expect(find.textContaining('không còn quyền xem'), findsOneWidget);
+    });
     test('FE16: late success cannot restore offline pair after $code',
         () async {
       sqfliteFfiInit();
@@ -214,7 +246,8 @@ void main() {
           data: _pair('Dữ liệu cũ'),
           requestId: 'old',
           serverTime: DateTime.now()));
-      await old;
+      await expectLater(old,
+          throwsA(isA<ApiError>().having((e) => e.statusCode, "status", code)));
       final offline = repo().pair('an');
       api.requests.last.completeError(const SocketException('offline'));
       await expectLater(offline, throwsA(isA<SocketException>()));

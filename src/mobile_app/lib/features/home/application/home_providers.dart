@@ -20,6 +20,12 @@ class _PairReads {
   int active = 0;
   int issued = 0;
   int resolved = 0;
+  int revokedAt = 0;
+  ApiError? denial;
+
+  void ensureNotRevoked(int sequence) {
+    if (sequence < revokedAt) throw denial!;
+  }
 }
 
 /// Remote repository for `GET /api/v1/debts/counterparties` (`BE13` / `DP13`),
@@ -58,14 +64,12 @@ class RemoteCounterpartyDebtRepository {
   // Cache only the first page, so a refresh never mixes different snapshots.
   Future<DataEnvelope<PairDebt>> pair(String peer, {int offset = 0}) async {
     const type = 'PAIR_DEBT';
-    final requests = _canUseCache
-        ? (_pairRequests[_cacheStore!] ??= <(String, String), _PairReads>{})
-        : null;
+    final requests = _pairRequests[_cacheStore ?? this] ??= {};
     final key = (_userId ?? '', peer);
-    final reads = requests?.putIfAbsent(key, _PairReads.new);
-    final sequence = reads == null ? 0 : ++reads.issued;
-    if (reads != null) reads.active++;
-    bool current() => reads != null && sequence > reads.resolved;
+    final reads = requests.putIfAbsent(key, _PairReads.new);
+    final sequence = ++reads.issued;
+    reads.active++;
+    bool current() => sequence > reads.resolved;
 
     PairDebt decode(Map<String, dynamic> json) {
       final result = PairDebt.fromJson(json);
@@ -81,9 +85,12 @@ class RemoteCounterpartyDebtRepository {
       final response = await _client.get(
           '/debts/counterparties/${Uri.encodeComponent(peer)}',
           queryParameters: {'limit': 20, 'offset': offset});
+      reads.ensureNotRevoked(sequence);
       final page = decode(response.data);
       if (current() && offset == 0) {
-        reads!.resolved = sequence;
+        reads.resolved = sequence;
+        if (!_canUseCache)
+          return DataEnvelope(data: page, fetchedAt: response.serverTime);
         try {
           await _cacheStore!.put(
               userId: _userId!,
@@ -94,16 +101,21 @@ class RemoteCounterpartyDebtRepository {
               fetchedAt: response.serverTime);
         } catch (_) {}
       }
+      // A newer denial may arrive while SQLite is writing the page.
+      reads.ensureNotRevoked(sequence);
       return DataEnvelope(data: page, fetchedAt: response.serverTime);
     } catch (e) {
       if (current()) {
         if (e is ApiError && (e.statusCode == 403 || e.statusCode == 404)) {
-          reads!.resolved = sequence;
+          reads.resolved = sequence;
+          reads.revokedAt = sequence;
+          reads.denial = e;
+          if (!_canUseCache) rethrow;
           try {
             await _cacheStore!
                 .delete(userId: _userId!, entityType: type, entityId: peer);
           } catch (_) {}
-        } else if (offset == 0 && _isOfflineError(e)) {
+        } else if (_canUseCache && offset == 0 && _isOfflineError(e)) {
           try {
             final row = await _cacheStore!
                 .get(userId: _userId!, entityType: type, entityId: peer);
@@ -117,7 +129,7 @@ class RemoteCounterpartyDebtRepository {
       }
       rethrow;
     } finally {
-      if (reads != null && --reads.active == 0) requests!.remove(key);
+      if (--reads.active == 0) requests.remove(key);
     }
   }
 
