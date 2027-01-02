@@ -724,7 +724,11 @@ class _TransferDetailScreenState extends ConsumerState<TransferDetailScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text('Nội dung gợi ý: $memo'),
-                        if (cleanAccount.isEmpty && !t.hasQr) ...[
+                        if (t.qrUnavailable) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                              'Tạm thời chưa kiểm tra được mã QR. Hãy xác minh thông tin người nhận trước khi chuyển tiền.'),
+                        ] else if (cleanAccount.isEmpty && !t.hasQr) ...[
                           const SizedBox(height: 8),
                           ExmaCalloutCard(
                             key: const Key('payee-missing-bank-hint'),

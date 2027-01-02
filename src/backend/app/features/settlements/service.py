@@ -10,7 +10,7 @@ from app.core.envelope import AppError
 from app.core.ids import uuid7_str
 from app.core.permissions import can_view_bill
 from app.core.time_utils import to_utc_iso, utc_now
-from app.features.notifications.service import qr_file_exists
+from app.features.notifications.service import qr_availability
 from app.features.settlements.calculator import (
     ActiveBatchCandidate,
     IssuedConfirmedAllocationRow,
@@ -1182,7 +1182,7 @@ def get_transfer_detail(db: Session, *, transfer_id: str, current_user_id: str) 
     profile = db.scalar(
         select(PaymentProfile).where(PaymentProfile.user_id == transfer.payee_id)
     )
-    has_qr = bool(profile and qr_file_exists(profile.qr_storage_key))
+    qr = qr_availability(profile.qr_storage_key if profile else None)
 
     return TransferDetailOut(
         **base_dto.model_dump(),
@@ -1194,7 +1194,8 @@ def get_transfer_detail(db: Session, *, transfer_id: str, current_user_id: str) 
         bank_name=profile.bank_name if profile else None,
         account_holder=profile.account_holder if profile else None,
         account_number=profile.account_number if profile else None,
-        has_qr=has_qr,
+        has_qr=qr.has_qr,
+        qr_unavailable=qr.unavailable,
     ).model_dump()
 
 
