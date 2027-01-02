@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_editor_controller.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/application/bill_refresh.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
@@ -273,8 +274,8 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
       _selectedProposalId = null;
       _feedback =
           finalize ? 'Đã đóng và chốt hóa đơn.' : 'Đã duyệt tất cả lượt chờ.';
-      ref.invalidate(groupBillsProvider);
-      _refreshAll();
+      ref.invalidate(billClaimsContextProvider(bill.id));
+      invalidateBillViews(ref, confirmed: finalize, billId: bill.id);
       if (finalize) {
         context.go('/bills/${bill.id}');
       }

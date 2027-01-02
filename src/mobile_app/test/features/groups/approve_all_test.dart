@@ -12,6 +12,8 @@ import 'package:exma_mobile/features/groups/data/mock_group_repository.dart';
 import 'package:exma_mobile/features/groups/domain/group_repository.dart';
 import 'package:exma_mobile/features/bills/application/bill_editor_controller.dart';
 import 'package:exma_mobile/features/bills/presentation/bill_editor_screen.dart';
+import 'package:exma_mobile/features/settlement/application/settlement_providers.dart';
+import 'package:exma_mobile/features/settlement/domain/settlement_models.dart';
 
 const _participants = [
   BillParticipant(BillFixtures.an, 'An'),
@@ -39,6 +41,15 @@ Future<ProviderContainer> _pumpGroupsApp(
     ProviderScope(
       overrides: [
         billRepositoryProvider.overrideWithValue(billRepo),
+        myPersonalDebtsProvider.overrideWith((ref) async {
+          final bill = (await billRepo.getBillDetail(BillFixtures.h02.id)).data;
+          return DataEnvelope(
+              data: DebtsSummaryDto(
+                  scope: 'PERSONAL',
+                  myToPayVnd: 0,
+                  myToReceiveVnd: bill.obligations
+                      .fold<int>(0, (sum, o) => sum + o.remainingAmountVnd)));
+        }),
         groupRepositoryProvider.overrideWithValue(groupRepo),
         billRouterProvider.overrideWithValue(router),
         billSessionProvider.overrideWithValue(
@@ -93,18 +104,34 @@ void main() {
   const close = 'Đóng & chốt hóa đơn ngay';
   testWidgets('Approve keeps collection open, closing requires review',
       (t) async {
-    await pump(t);
+    final container = await pump(t);
+    final sub = container.listen(myPersonalDebtsProvider, (_, __) {});
+    addTearDown(sub.close);
+    int receivable() => container
+        .read(myPersonalDebtsProvider)
+        .requireValue
+        .data
+        .myToReceiveVnd;
+    await t.pumpAndSettle();
+    expect(receivable(), 0);
     expect(find.text('1 lượt chờ duyệt'), findsOneWidget);
     await _tap(t, find.text('Duyệt tất cả'));
     final cr = (await groups.getBillClaims(h.id))!;
     expect(cr.isOpen, isTrue);
     expect(cr.submissions.single.status, 'APPROVED');
     expect(bills.peekBill(h.id)!.status, BillStatus.draft);
+    expect(receivable(), 0);
     await _tap(t, find.text(close));
     expect(bills.peekBill(h.id)!.status, BillStatus.draft);
     await _tap(t, find.text('Xác nhận chốt'));
     expect(bills.peekBill(h.id)!.status, BillStatus.confirmed);
     expect(bills.peekBill(h.id)!.obligations, isNotEmpty);
+    final total = bills
+        .peekBill(h.id)!
+        .obligations
+        .fold<int>(0, (sum, o) => sum + o.remainingAmountVnd);
+    expect(total, greaterThan(0));
+    expect(receivable(), total);
     expect((await groups.getBillClaims(h.id))!.isOpen, isFalse);
   });
   testWidgets('Closing approves pending submissions in the same action',
