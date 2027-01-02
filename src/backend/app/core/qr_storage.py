@@ -286,13 +286,22 @@ class S3QrStorageBackend:
         try:
             resp = self._request("HEAD", storage_key)
         except httpx.HTTPError as exc:
-            logger.warning("S3 QR HEAD failed key=%s err=%s", storage_key, exc)
+            logger.warning("S3 QR HEAD failed: %s", type(exc).__name__)
+            raise AppError(
+                status_code=503,
+                code="QR_STORAGE_UNAVAILABLE",
+                message="Không thể kiểm tra ảnh QR lúc này. Vui lòng thử lại.",
+            ) from exc
+        if resp.status_code == 404:
             return False
-        if resp.status_code == 200:
-            return True
-        if resp.status_code != 404:
-            logger.warning("S3 QR HEAD status=%s key=%s", resp.status_code, storage_key)
-        return False
+        if resp.status_code != 200:
+            logger.warning("S3 QR HEAD status=%s", resp.status_code)
+            raise AppError(
+                status_code=503,
+                code="QR_STORAGE_UNAVAILABLE",
+                message="Không thể kiểm tra ảnh QR lúc này. Vui lòng thử lại.",
+            )
+        return True
 
 
 def get_qr_storage_backend(*, local_base_dir: Path | None = None) -> QrStorageBackend:

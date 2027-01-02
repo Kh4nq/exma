@@ -84,9 +84,11 @@ def qr_file_exists(storage_key: str | None, base_dir: Path | None = None) -> boo
     return _get_qr_storage(base_dir).exists(storage_key)
 
 
-def _serialize_profile(user: User, profile: PaymentProfile | None) -> dict:
+def _serialize_profile(
+    user: User, profile: PaymentProfile | None, *, qr_just_uploaded: bool = False
+) -> dict:
     key = profile.qr_storage_key if profile else None
-    has_qr = bool(key and qr_file_exists(key))
+    has_qr = bool(key and (qr_just_uploaded or qr_file_exists(key)))
     return PaymentProfileOut(
         id=profile.id if profile else None,
         user_id=user.id,
@@ -276,7 +278,8 @@ def save_my_qr_image(
         profile.version += 1
         profile.updated_at = now
     db.flush()
-    return _serialize_profile(current_user, profile)
+    # PUT already succeeded. A failing HEAD here could roll back to a deleted key.
+    return _serialize_profile(current_user, profile, qr_just_uploaded=True)
 
 
 def delete_my_qr_image(db: Session, *, current_user: User) -> dict:

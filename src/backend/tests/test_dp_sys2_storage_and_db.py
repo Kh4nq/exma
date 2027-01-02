@@ -292,6 +292,26 @@ class S3QrStorageBackendTests(unittest.TestCase):
         self.assertFalse(reader.exists("user_02.png"))
         self.assertIsNone(reader.get_bytes("user_02.png"))
 
+    def test_s3_head_distinguishes_missing_from_unavailable(self) -> None:
+        for status in (200, 404, 403, 500, 503):
+            with self.subTest(status=status):
+                storage = self._build_mock_s3({}, [], fail_status=status)
+                if status in (200, 404):
+                    self.assertIs(storage.exists("user_03.png"), status == 200)
+                else:
+                    with self.assertRaises(AppError) as err:
+                        storage.exists("user_03.png")
+                    self.assertEqual(err.exception.status_code, 503)
+                    self.assertEqual(err.exception.code, "QR_STORAGE_UNAVAILABLE")
+
+    def test_s3_head_timeout_is_unavailable(self) -> None:
+        storage = self._build_mock_s3({}, [])
+        with patch.object(storage, "_request", side_effect=httpx.ReadTimeout("timeout")):
+            with self.assertRaises(AppError) as err:
+                storage.exists("user_03.png")
+            self.assertEqual(err.exception.status_code, 503)
+            self.assertEqual(err.exception.code, "QR_STORAGE_UNAVAILABLE")
+
     def test_s3_error_handling_and_key_validation(self) -> None:
         store: dict[str, tuple[bytes, str]] = {}
         recorded: list[httpx.Request] = []
@@ -301,8 +321,6 @@ class S3QrStorageBackendTests(unittest.TestCase):
             broken.put_bytes("user_03.png", b"data", "image/png")
         self.assertEqual(err.exception.status_code, 503)
         self.assertEqual(err.exception.code, "QR_STORAGE_UNAVAILABLE")
-
-        self.assertFalse(broken.exists("user_03.png"))
 
         # Traversal keys must be rejected before issuing HTTP requests
         recorded.clear()
@@ -510,9 +528,12 @@ class S3QrStorageBackendTests(unittest.TestCase):
                     )
                 db.rollback()
                 storage.fail_delete = False
-                out = notif_service.save_my_qr_image(
-                    db, current_user=user, content=b"latest", content_type="image/png"
-                )
+                # A second HEAD after deleting the old image could fail and roll back the new key.
+                with patch.object(storage, "exists", side_effect=AssertionError("unexpected HEAD")):
+                    out = notif_service.save_my_qr_image(
+                        db, current_user=user, content=b"latest", content_type="image/png"
+                    )
+                self.assertTrue(out["has_qr"])
                 db.commit()
                 self.assertEqual(out["qr_storage_key"], old_key)
                 self.assertEqual(storage.blobs, {old_key: b"latest"})
