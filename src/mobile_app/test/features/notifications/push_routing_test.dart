@@ -1957,4 +1957,250 @@ void main() {
     expect(find.byKey(const Key('push-blocked-snackbar')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+      'Token rotation during delayed DELETE or POST /auth/logout is blocked completely',
+      (t) async {
+    final serverTokens = <String>{};
+    final delStarted = Completer<void>();
+    final delGate = Completer<ApiResponse<Map<String, dynamic>>>();
+    final logoutStarted = Completer<void>();
+    final logoutGate = Completer<ApiResponse<Map<String, dynamic>>>();
+
+    final client = _RecordingApiClient();
+    client.handlers['POST /devices/fcm-token'] = () async {
+      final tok = client.registeredTokenBodies.last['fcm_token'] as String;
+      serverTokens.add(tok);
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['DELETE /devices/fcm-token?fcm_token=tok_old_111111'] =
+        () async {
+      if (!delStarted.isCompleted) {
+        delStarted.complete();
+      }
+      await delGate.future;
+      serverTokens.remove('tok_old_111111');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['POST /auth/logout'] = () async {
+      if (!logoutStarted.isCompleted) {
+        logoutStarted.complete();
+      }
+      await logoutGate.future;
+      return _RecordingApiClient.ok({'ok': true});
+    };
+
+    final gateway = _ControllablePushGateway(token: 'tok_old_111111');
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_mid_logout_rotate',
+        );
+    await t.pumpAndSettle();
+    expect(serverTokens, {'tok_old_111111'});
+
+    final logoutFuture = container.read(authControllerProvider.notifier).logout();
+    await delStarted.future;
+
+    // Rotate during delayed DELETE.
+    await container
+        .read(notificationControllerProvider.notifier)
+        .handleTokenRefresh('tok_mid_delete');
+    gateway.emitTokenRefresh('tok_mid_delete_stream');
+    await t.pump();
+
+    delGate.complete(_RecordingApiClient.ok({'ok': true}));
+    await logoutStarted.future;
+
+    // Rotate during delayed POST /auth/logout.
+    await container
+        .read(notificationControllerProvider.notifier)
+        .handleTokenRefresh('tok_mid_logout');
+
+    logoutGate.complete(_RecordingApiClient.ok({'ok': true}));
+    await logoutFuture;
+    await t.pumpAndSettle();
+
+    expect(serverTokens, isEmpty);
+    expect(
+      client.registeredTokenBodies.map((b) => b['fcm_token']).toList(),
+      ['tok_old_111111'],
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Concurrent syncFcmToken and handleTokenRefresh for same token deduplicate POST and logout awaits it before DELETE',
+      (t) async {
+    final serverTokens = <String>{};
+    final events = <String>[];
+    var postCount = 0;
+    final postStarted = Completer<void>();
+    final postGate = Completer<ApiResponse<Map<String, dynamic>>>();
+
+    final client = _RecordingApiClient();
+    client.handlers['POST /devices/fcm-token'] = () async {
+      postCount += 1;
+      final tok = client.registeredTokenBodies.last['fcm_token'] as String;
+      if (!postStarted.isCompleted) {
+        postStarted.complete();
+      }
+      await postGate.future;
+      serverTokens.add(tok);
+      events.add('POST_DONE $tok');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['DELETE /devices/fcm-token?fcm_token=tok_same_111'] =
+        () async {
+      serverTokens.remove('tok_same_111');
+      events.add('DELETE tok_same_111');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['POST /auth/logout'] = () async {
+      events.add('LOGOUT');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+
+    final gateway = _ControllablePushGateway(token: 'tok_same_111');
+    addTearDown(gateway.dispose);
+    final localDb = ExmaLocalDb(
+      factory: databaseFactoryFfiNoIsolate,
+      customPath: inMemoryDatabasePath,
+    );
+    addTearDown(localDb.close);
+
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoModeProvider.overrideWithValue(false),
+          apiClientProvider.overrideWithValue(client),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+          exmaLocalDbProvider.overrideWithValue(localDb),
+          authRepositoryProvider
+              .overrideWithValue(RemoteAuthRepository(client)),
+          pushMessagingGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const BillsApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final container =
+        ProviderScope.containerOf(t.element(find.byType(BillsApp)));
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_dedup_same',
+        );
+    final syncFuture = container
+        .read(notificationControllerProvider.notifier)
+        .syncFcmToken();
+    await postStarted.future;
+
+    final dupRefreshFuture = container
+        .read(notificationControllerProvider.notifier)
+        .handleTokenRefresh('tok_same_111');
+    await t.pump();
+
+    final logoutFuture = container.read(authControllerProvider.notifier).logout();
+    postGate.complete(_RecordingApiClient.ok({'ok': true}));
+    await syncFuture;
+    await dupRefreshFuture;
+    await logoutFuture;
+    await t.pumpAndSettle();
+
+    expect(postCount, 1);
+    expect(serverTokens, isEmpty);
+    final postDoneIdx = events.indexOf('POST_DONE tok_same_111');
+    final deleteIdx = events.indexOf('DELETE tok_same_111');
+    final logoutIdx = events.indexOf('LOGOUT');
+    expect(postDoneIdx, greaterThanOrEqualTo(0));
+    expect(deleteIdx, greaterThan(postDoneIdx));
+    expect(logoutIdx, greaterThan(deleteIdx));
+    expect(t.takeException(), isNull);
+  });
+
+  test(
+      'Slow POST superseded by faster token rotation unregisters the stale token once settled',
+      () async {
+    final serverTokens = <String>{};
+    final slowStarted = Completer<void>();
+    final slowGate = Completer<ApiResponse<Map<String, dynamic>>>();
+
+    final client = _RecordingApiClient();
+    client.handlers['POST /devices/fcm-token'] = () async {
+      final tok = client.registeredTokenBodies.last['fcm_token'] as String;
+      if (tok == 'tok_slow_1') {
+        if (!slowStarted.isCompleted) {
+          slowStarted.complete();
+        }
+        await slowGate.future;
+      }
+      serverTokens.add(tok);
+      return _RecordingApiClient.ok({'ok': true});
+    };
+    client.handlers['DELETE /devices/fcm-token?fcm_token=tok_slow_1'] =
+        () async {
+      serverTokens.remove('tok_slow_1');
+      return _RecordingApiClient.ok({'ok': true});
+    };
+
+    final gateway = _ControllablePushGateway(token: 'tok_slow_1');
+    addTearDown(gateway.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        demoModeProvider.overrideWithValue(false),
+        apiClientProvider.overrideWithValue(client),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        pushMessagingGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sessionProvider.notifier).setAuthenticated(
+          userId: 'u_an',
+          displayName: 'An',
+          email: 'an@example.com',
+          accessToken: 'jwt_an_superseded',
+        );
+
+    final ctrl = container.read(notificationControllerProvider.notifier);
+    final slowFuture = ctrl.handleTokenRefresh('tok_slow_1');
+    await slowStarted.future;
+
+    await ctrl.handleTokenRefresh('tok_fast_2');
+    expect(serverTokens, {'tok_fast_2'});
+
+    slowGate.complete(_RecordingApiClient.ok({'ok': true}));
+    await slowFuture;
+
+    expect(serverTokens, {'tok_fast_2'});
+  });
 }

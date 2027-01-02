@@ -128,8 +128,13 @@ class NotificationController extends StateNotifier<NotificationsState> {
   int _loadOpId = 0;
   int _fcmSyncSeq = 0;
   int _lastGrantedFcmSyncSeq = 0;
+  int _clearingFcmCount = 0;
+  int? _blockedFcmEpoch;
+  String? _latestDesiredFcmToken;
   final Map<String, Future<void>> _inFlightFcmRegistrations =
       <String, Future<void>>{};
+  final Set<Future<void>> _allInFlightFcmFutures = <Future<void>>{};
+  final Set<String> _knownSessionTokens = <String>{};
   String? _registeredFcmToken;
   String? _registeredUserId;
 
@@ -154,9 +159,17 @@ class NotificationController extends StateNotifier<NotificationsState> {
     }
   }
 
+  bool _canSyncFcmForSession(String userId, int epochAtStart) {
+    if (_clearingFcmCount > 0) return false;
+    if (_blockedFcmEpoch == epochAtStart) return false;
+    return _isSameAuthenticatedSession(userId, epochAtStart);
+  }
+
   void reset() {
     _lastGrantedFcmSyncSeq = ++_fcmSyncSeq;
-    _inFlightFcmRegistrations.clear();
+    _blockedFcmEpoch = null;
+    _latestDesiredFcmToken = null;
+    _knownSessionTokens.clear();
     _registeredFcmToken = null;
     _registeredUserId = null;
     if (mounted) {
@@ -291,7 +304,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
     required String expectedUserId,
     required int expectedEpoch,
   }) async {
-    if (!_isSameAuthenticatedSession(expectedUserId, expectedEpoch)) {
+    if (!_canSyncFcmForSession(expectedUserId, expectedEpoch)) {
       return null;
     }
 
@@ -525,6 +538,9 @@ class NotificationController extends StateNotifier<NotificationsState> {
       );
       return null;
     }
+    if (_clearingFcmCount > 0 || _blockedFcmEpoch == epochAtStart) {
+      return null;
+    }
 
     final explicitRecipient = payload.recipientUserId?.trim();
     if (explicitRecipient != null &&
@@ -653,6 +669,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
     if (!session.isAuthenticated || userId == null || userId.isEmpty) return;
 
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
+    if (!_canSyncFcmForSession(userId, epochAtStart)) return;
     final syncSeq = ++_fcmSyncSeq;
     final bool granted;
     if (explicitToken != null && _push is FirebasePushMessagingGateway) {
@@ -660,7 +677,7 @@ class NotificationController extends StateNotifier<NotificationsState> {
     } else {
       granted = await _push.requestPermission();
     }
-    if (!_isSameAuthenticatedSession(userId, epochAtStart) || !granted) {
+    if (!_canSyncFcmForSession(userId, epochAtStart) || !granted) {
       return;
     }
     if (syncSeq < _lastGrantedFcmSyncSeq) {
@@ -672,26 +689,57 @@ class NotificationController extends StateNotifier<NotificationsState> {
       token = explicitToken.trim();
     } else {
       final fetched = await _push.getToken();
-      if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
+      if (!_canSyncFcmForSession(userId, epochAtStart) ||
           _lastGrantedFcmSyncSeq != syncSeq) {
         return;
       }
       token = fetched?.trim();
     }
     if (token == null || token.isEmpty) return;
-    if (_registeredUserId == userId && _registeredFcmToken == token) return;
-
-    final registerFuture = _repo.registerFcmToken(fcmToken: token);
-    _inFlightFcmRegistrations[token] = registerFuture;
-    try {
-      await registerFuture;
-    } finally {
-      if (identical(_inFlightFcmRegistrations[token], registerFuture)) {
-        _inFlightFcmRegistrations.remove(token);
-      }
+    _latestDesiredFcmToken = token;
+    if (_registeredUserId == userId &&
+        _registeredFcmToken == token &&
+        !_inFlightFcmRegistrations.containsKey(token)) {
+      return;
     }
-    if (!_isSameAuthenticatedSession(userId, epochAtStart) ||
-        _lastGrantedFcmSyncSeq != syncSeq) {
+
+    _knownSessionTokens.add(token);
+    final existingRegister = _inFlightFcmRegistrations[token];
+    final Future<void> registerFuture;
+    if (existingRegister != null) {
+      registerFuture = existingRegister;
+    } else {
+      final created = _repo.registerFcmToken(fcmToken: token);
+      final tracked = created.then<void>((_) {}, onError: (_) {});
+      _inFlightFcmRegistrations[token] = created;
+      _allInFlightFcmFutures.add(tracked);
+      registerFuture = created;
+      tracked.whenComplete(() {
+        if (identical(_inFlightFcmRegistrations[token], created)) {
+          _inFlightFcmRegistrations.remove(token);
+        }
+        _allInFlightFcmFutures.remove(tracked);
+      });
+    }
+    await registerFuture;
+    if (!_canSyncFcmForSession(userId, epochAtStart)) {
+      return;
+    }
+    if (_lastGrantedFcmSyncSeq != syncSeq) {
+      if (token != _latestDesiredFcmToken &&
+          token != _registeredFcmToken &&
+          !_inFlightFcmRegistrations.containsKey(token)) {
+        try {
+          await _repo.unregisterFcmToken(token);
+          if (token != _latestDesiredFcmToken &&
+              token != _registeredFcmToken &&
+              !_inFlightFcmRegistrations.containsKey(token)) {
+            _knownSessionTokens.remove(token);
+          }
+        } catch (_) {
+          // Best-effort cleanup of superseded token.
+        }
+      }
       return;
     }
     final previousToken =
@@ -703,9 +751,15 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
     if (previousToken != null &&
         previousToken.isNotEmpty &&
-        previousToken != token) {
+        previousToken != token &&
+        !_inFlightFcmRegistrations.containsKey(previousToken)) {
       try {
         await _repo.unregisterFcmToken(previousToken);
+        if (_registeredFcmToken != previousToken &&
+            _latestDesiredFcmToken != previousToken &&
+            !_inFlightFcmRegistrations.containsKey(previousToken)) {
+          _knownSessionTokens.remove(previousToken);
+        }
       } catch (_) {
         // Best-effort cleanup of rotated token.
       }
@@ -717,41 +771,25 @@ class NotificationController extends StateNotifier<NotificationsState> {
 
   Future<void> clearFcmToken() async {
     final isDemo = _ref.read(demoModeProvider);
-    final inFlightFutures = _inFlightFcmRegistrations.values.toList();
-    final tokensToUnregister = <String>{
-      if (_registeredFcmToken != null && _registeredFcmToken!.trim().isNotEmpty)
-        _registeredFcmToken!.trim(),
-      for (final t in _inFlightFcmRegistrations.keys)
-        if (t.trim().isNotEmpty) t.trim(),
-    };
-    _registeredFcmToken = null;
-    _registeredUserId = null;
-    _inFlightFcmRegistrations.clear();
-    if (isDemo) return;
     final epochAtStart = _ref.read(tokenStoreProvider).sessionEpoch;
     final userIdAtStart = _ref.read(billSessionProvider).userId;
-    for (final pending in inFlightFutures) {
-      try {
-        await pending;
-      } catch (_) {
-        // Always proceed to DELETE even if the in-flight register failed.
-      }
-    }
-    if (!mounted) return;
-    try {
-      if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
-          _ref.read(billSessionProvider).userId != userIdAtStart) {
-        return;
-      }
-    } catch (_) {
+    _blockedFcmEpoch = epochAtStart;
+    _lastGrantedFcmSyncSeq = ++_fcmSyncSeq;
+    _latestDesiredFcmToken = null;
+    final registeredBeforeClear = _registeredFcmToken?.trim();
+    _registeredFcmToken = null;
+    _registeredUserId = null;
+    if (isDemo) {
+      _knownSessionTokens.clear();
       return;
     }
-    if (tokensToUnregister.isEmpty) {
-      String? fetched;
-      try {
-        fetched = (await _push.getToken())?.trim();
-      } catch (_) {
-        fetched = null;
+    _clearingFcmCount++;
+    try {
+      // Wait for all in-flight registrations (including any joined/deduped calls)
+      // before issuing DELETE so no late POST re-attaches a token after DELETE.
+      while (_allInFlightFcmFutures.isNotEmpty) {
+        final batch = _allInFlightFcmFutures.toList();
+        await Future.wait(batch);
       }
       if (!mounted) return;
       try {
@@ -762,27 +800,57 @@ class NotificationController extends StateNotifier<NotificationsState> {
       } catch (_) {
         return;
       }
-      if (fetched != null && fetched.isNotEmpty) {
-        tokensToUnregister.add(fetched);
-      }
-    }
-    for (final token in tokensToUnregister) {
-      if (!mounted) return;
-      try {
-        if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
-            _ref.read(billSessionProvider).userId != userIdAtStart) {
+
+      final tokensToUnregister = <String>{
+        if (registeredBeforeClear != null && registeredBeforeClear.isNotEmpty)
+          registeredBeforeClear,
+        for (final t in _knownSessionTokens)
+          if (t.trim().isNotEmpty) t.trim(),
+        for (final t in _inFlightFcmRegistrations.keys)
+          if (t.trim().isNotEmpty) t.trim(),
+      };
+      if (tokensToUnregister.isEmpty) {
+        String? fetched;
+        try {
+          fetched = (await _push.getToken())?.trim();
+        } catch (_) {
+          fetched = null;
+        }
+        if (!mounted) return;
+        try {
+          if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
+              _ref.read(billSessionProvider).userId != userIdAtStart) {
+            return;
+          }
+        } catch (_) {
           return;
         }
-      } catch (_) {
-        return;
+        if (fetched != null && fetched.isNotEmpty) {
+          tokensToUnregister.add(fetched);
+        }
       }
-      try {
-        await _repo.unregisterFcmToken(token);
-      } on ApiError {
-        // Best-effort on logout.
-      } catch (_) {
-        // Best-effort on logout.
+
+      for (final token in tokensToUnregister) {
+        if (!mounted) return;
+        try {
+          if (_ref.read(tokenStoreProvider).sessionEpoch != epochAtStart ||
+              _ref.read(billSessionProvider).userId != userIdAtStart) {
+            return;
+          }
+        } catch (_) {
+          return;
+        }
+        try {
+          await _repo.unregisterFcmToken(token);
+          _knownSessionTokens.remove(token);
+        } on ApiError {
+          // Best-effort on logout.
+        } catch (_) {
+          // Best-effort on logout.
+        }
       }
+    } finally {
+      _clearingFcmCount--;
     }
   }
 }
