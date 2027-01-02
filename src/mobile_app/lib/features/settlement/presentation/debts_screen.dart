@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
+import '../../../core/session/session_state.dart' show tokenStoreProvider;
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/domain/bill_repository.dart';
@@ -35,22 +36,29 @@ class _DebtsScreenState extends ConsumerState<DebtsScreen> {
 
   Future<void> _quick(String peer, String owner) async {
     if (_opening != null || !canSendFor(ref, owner)) return;
+    final store = ref.read(tokenStoreProvider);
+    final epoch = store.sessionEpoch;
+    bool current() =>
+        mounted &&
+        identical(store, ref.read(tokenStoreProvider)) &&
+        store.sessionEpoch == epoch &&
+        canSendFor(ref, owner);
+
     setState(() => _opening = peer);
     try {
       final env =
           await ref.read(remoteCounterpartyDebtRepositoryProvider).pair(peer);
-      if (!mounted || !canSendFor(ref, owner)) return;
+      if (!current()) return;
       if (env.isFromStaleCache || env.data.available == 0) {
         await context.push('/debts/pair/${Uri.encodeComponent(peer)}');
         return;
       }
       final id =
           await showQuickPairSheet(context, owner: owner, pair: env.data);
-      if (!mounted || !canSendFor(ref, owner) || id == null || id.isEmpty)
-        return;
+      if (!current() || id == null || id.isEmpty) return;
       await context.push('/transfers/${Uri.encodeComponent(id)}');
     } catch (_) {
-      if (mounted && canSendFor(ref, owner)) {
+      if (current()) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Chưa tải được số khả dụng. Hãy tải lại sổ nợ.')));
       }

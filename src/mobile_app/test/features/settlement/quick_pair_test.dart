@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:exma_mobile/core/session/session_state.dart'
     show tokenStoreProvider;
@@ -63,6 +64,7 @@ class _Api implements ApiClient {
   final bodies = <Object?>[];
   final paths = <String>[];
   Object? failure;
+  Completer<void>? pause;
   int reads = 0;
   Map<String, dynamic> get page => {
         'user_id': 'an',
@@ -81,6 +83,7 @@ class _Api implements ApiClient {
   Future<ApiResponse<Map<String, dynamic>>> get(String path,
       {Map<String, dynamic>? queryParameters, bool includeAuth = true}) async {
     reads++;
+    await pause?.future;
     return response(page);
   }
 
@@ -156,10 +159,7 @@ void main() {
     await tap(t, 'Gửi lời nhắc');
     expect(api.paths, isEmpty);
   });
-  testWidgets(
-      'personal summary deduplicates peers and opens the signed pair sheet',
-      (t) async {
-    final api = _Api();
+  Future<void> pumpDebts(WidgetTester t, _Api api) async {
     const peer = MemberBalanceDto(
         userId: 'an', displayName: 'An', netBalanceVnd: 250000);
     await t.pumpWidget(ProviderScope(overrides: [
@@ -183,6 +183,40 @@ void main() {
     ], child: const MaterialApp(home: DebtsScreen())));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('member-balance-an')), findsOneWidget);
+  }
+
+  for (final fail in [false, true]) {
+    testWidgets('Ignore balance response after session change (error=$fail)',
+        (t) async {
+      final api = _Api()..pause = Completer<void>();
+      await pumpDebts(t, api);
+      await tap(t, 'An');
+      expect(api.reads, 1);
+      ProviderScope.containerOf(t.element(find.byType(DebtsScreen)),
+              listen: false)
+          .read(tokenStoreProvider)
+          .invalidateSessionEpoch();
+      if (fail) {
+        api.pause!.completeError(StateError('old request failed'));
+      } else {
+        api.pause!.complete();
+      }
+      await t.pumpAndSettle();
+      expect(find.text('Bạn trả cho An'), findsNothing);
+      expect(find.textContaining('Chưa tải được số khả dụng'), findsNothing);
+      expect(api.paths, isEmpty);
+      // A fresh tap in the new session must still work.
+      api.pause = null;
+      await tap(t, 'An');
+      expect(find.text('Bạn trả cho An'), findsOneWidget);
+      await tap(t, 'Đóng');
+    });
+  }
+  testWidgets(
+      'personal summary deduplicates peers and opens the signed pair sheet',
+      (t) async {
+    final api = _Api();
+    await pumpDebts(t, api);
     await tap(t, 'An');
     expect(find.text('Bạn trả cho An'), findsOneWidget);
     expect(api.paths, isEmpty);
