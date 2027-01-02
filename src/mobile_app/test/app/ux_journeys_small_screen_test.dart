@@ -1,3 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:exma_mobile/core/network/api_client.dart';
+import 'package:exma_mobile/core/network/api_response.dart';
+import 'package:exma_mobile/core/storage/exma_local_db.dart';
+import 'package:exma_mobile/features/home/application/home_providers.dart';
+import 'package:exma_mobile/features/home/domain/pair_debt.dart';
+import 'package:exma_mobile/features/home/presentation/pair_debt_screen.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,7 +39,319 @@ Future<void> _tapVisible(WidgetTester t, Finder finder) async {
   await t.pumpAndSettle();
 }
 
+void _smallPhone(WidgetTester t) {
+  t.view.physicalSize = const Size(360, 800);
+  t.view.devicePixelRatio = 1;
+  t.platformDispatcher.textScaleFactorTestValue = 1.2;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+  addTearDown(t.view.resetViewInsets);
+}
+
+void _checkTarget(WidgetTester t, Finder target) {
+  final rect = t.getRect(target);
+  expect(rect.width, greaterThanOrEqualTo(48), reason: '$target');
+  expect(rect.height, greaterThanOrEqualTo(48), reason: '$target');
+  expect(target.hitTestable(), findsOneWidget);
+}
+
+Map<String, dynamic> _pair(String name) => {
+      'user_id': 'an',
+      'display_name': name,
+      'net_balance_vnd': -50000,
+      'available_net_vnd': -50000,
+      'total': 0,
+      'offset': 0,
+      'has_more': false,
+      'active_transfers': [],
+      'items': [],
+    };
+
+class _PairApi extends Fake implements ApiClient {
+  final requests = <Completer<ApiResponse<Map<String, dynamic>>>>[];
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> get(String path,
+      {Map<String, dynamic>? queryParameters, bool includeAuth = true}) {
+    expect(path, '/debts/counterparties/an');
+    final request = Completer<ApiResponse<Map<String, dynamic>>>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
 void main() {
+  for (final guest in [false, true]) {
+    testWidgets(
+        'FE16: Vietnamese quick entry, keyboard and back (guest=$guest)',
+        (t) async {
+      _smallPhone(t);
+      final session = SessionState(
+        mode: guest ? AppMode.guestOffline : AppMode.authenticated,
+        userId: guest ? 'guest_0001' : BillFixtures.an,
+        displayName: guest ? 'Khách' : 'An',
+      );
+      final start = guest ? '/guest-home' : '/bills';
+      final router = createBillRouter(initialLocation: start, session: session);
+      addTearDown(router.dispose);
+      final repo =
+          MockBillRepository(ownerId: session.userId!, fixtures: const []);
+      await t.pumpWidget(ProviderScope(overrides: [
+        if (!guest) ...buildDemoMockOverrides(repository: repo),
+        if (guest) ...[
+          billRepositoryProvider.overrideWithValue(repo),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+        billSessionProvider.overrideWithValue(session),
+        billRouterProvider.overrideWithValue(router),
+      ], child: const BillsApp()));
+      await t.pumpAndSettle();
+      Finder key(String value) => find.byKey(Key(value));
+      final add = key(guest ? 'guest-home-new-bill' : 'nav-add-bill');
+      _checkTarget(t, add);
+      await _tapVisible(t, add);
+      if (!guest) {
+        expect(find.text('Ghi nợ nhanh'), findsOneWidget);
+        _checkTarget(t, key('nav-add-bill-quick'));
+        await _tapVisible(t, key('nav-add-bill-quick'));
+      }
+      expect(find.text('Ghi nhanh'), findsOneWidget);
+      expect(find.text('Nhóm'), guest ? findsNothing : findsOneWidget);
+      expect(find.text('Bạn bè'), findsOneWidget);
+      expect(
+          MediaQuery.textScalerOf(t.element(key('quick-title'))).scale(10), 12);
+      _checkTarget(t, key('quick-full-editor'));
+      await _tapVisible(t, find.text('Cá nhân'));
+      await t.enterText(key('quick-title'), 'Bữa trưa');
+      await t.enterText(key('quick-amount'), '75000');
+      t.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await t.pumpAndSettle();
+      expect(t.testTextInput.isVisible, isTrue);
+      expect(
+          MediaQuery.viewInsetsOf(t.element(find.byType(Scaffold).last)).bottom,
+          320);
+      final save = key('quick-save');
+      await t.ensureVisible(save);
+      await t.pumpAndSettle();
+      expect(find.text('Lưu & chốt ngay'), findsOneWidget);
+      expect(t.widget<FilledButton>(save).onPressed, isNotNull);
+      _checkTarget(t, save);
+      expect(t.getRect(save).bottom, lessThanOrEqualTo(480));
+      t.view.resetViewInsets();
+      await t.pumpAndSettle();
+      final back = find
+          .ancestor(of: find.text('Quay lại'), matching: find.byType(InkWell))
+          .first;
+      _checkTarget(t, back);
+      await _tapVisible(t, back);
+      expect(router.state.matchedLocation, start);
+      expect(add, findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('FE16: manual item dialog stays usable above the keyboard',
+      (t) async {
+    _smallPhone(t);
+    const session = SessionState(
+        mode: AppMode.authenticated,
+        userId: BillFixtures.an,
+        displayName: 'An');
+    final router =
+        createBillRouter(initialLocation: '/bills', session: session);
+    addTearDown(router.dispose);
+    await t.pumpWidget(ProviderScope(overrides: [
+      ...buildDemoMockOverrides(repository: MockBillRepository()),
+      billSessionProvider.overrideWithValue(session),
+      billRouterProvider.overrideWithValue(router),
+    ], child: const BillsApp()));
+    await t.pumpAndSettle();
+    Finder key(String id) => find.byKey(Key(id));
+    await _tapVisible(t, key('nav-add-bill'));
+    for (final option in ['ocr', 'manual']) {
+      _checkTarget(t, key('nav-add-bill-$option'));
+    }
+    await _tapVisible(t, key('nav-add-bill-manual'));
+    await t.enterText(key('bill-title'), 'Đi chợ');
+    await _tapVisible(t, key('next-step'));
+    await _tapVisible(t, key('add-item'));
+    await t.enterText(key('item-name'), 'Cà chua');
+    await t.enterText(key('item-price'), '15000');
+    await t.enterText(key('item-quantity'), '2');
+    t.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await t.pumpAndSettle();
+    expect(t.testTextInput.isVisible, isTrue);
+    final save = key('save-item');
+    _checkTarget(t, save);
+    expect(t.getRect(save).bottom, lessThanOrEqualTo(480));
+    await t.tap(save);
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    expect(save, findsNothing);
+    expect(find.textContaining('Cà chua'), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  for (final code in [403, 404]) {
+    testWidgets('FE16: live ledger hides late success after $code', (t) async {
+      sqfliteFfiInit();
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(() async {
+        await t.runAsync(db.close);
+      });
+      final api = _PairApi();
+      final repo = RemoteCounterpartyDebtRepository(api,
+          userId: 'binh', cacheStore: AccountReadCacheStore(db));
+      await t.pumpWidget(ProviderScope(overrides: [
+        billSessionProvider.overrideWithValue(
+            const SessionState(mode: AppMode.authenticated, userId: 'binh')),
+        remoteCounterpartyDebtRepositoryProvider.overrideWithValue(repo),
+      ], child: const MaterialApp(home: PairDebtScreen(counterpartyId: 'an'))));
+      expect(api.requests.length, 1);
+      await t.runAsync(() async {
+        final fresh = repo.pair('an');
+        api.requests.last.completeError(
+            ApiError(statusCode: code, code: 'FORBIDDEN', message: ''));
+        await expectLater(fresh, throwsA(isA<ApiError>()));
+      });
+      api.requests.first.complete(ApiResponse(
+          data: _pair('Trước khi thu hồi'),
+          requestId: 'old',
+          serverTime: DateTime.now()));
+      await t.pumpAndSettle();
+      expect(find.text('Trước khi thu hồi'), findsNothing);
+      expect(find.text('Trả nhanh'), findsNothing);
+      expect(find.textContaining('không còn quyền xem'), findsOneWidget);
+    });
+    test('FE16: late success cannot restore offline pair after $code',
+        () async {
+      sqfliteFfiInit();
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final api = _PairApi();
+      final store = AccountReadCacheStore(db);
+      RemoteCounterpartyDebtRepository repo() =>
+          RemoteCounterpartyDebtRepository(api,
+              userId: 'binh', cacheStore: store);
+      final old = repo().pair('an');
+      final newer = repo().pair('an');
+      api.requests.last.completeError(
+          ApiError(statusCode: code, code: 'DENIED', message: ''));
+      await expectLater(newer, throwsA(isA<ApiError>()));
+      api.requests.first.complete(ApiResponse(
+          data: _pair('Dữ liệu cũ'),
+          requestId: 'old',
+          serverTime: DateTime.now()));
+      await expectLater(old,
+          throwsA(isA<ApiError>().having((e) => e.statusCode, "status", code)));
+      final offline = repo().pair('an');
+      api.requests.last.completeError(const SocketException('offline'));
+      await expectLater(offline, throwsA(isA<SocketException>()));
+    });
+
+    test('FE16: an offline retry cannot mask a pending $code', () async {
+      sqfliteFfiInit();
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final api = _PairApi();
+      final repo = RemoteCounterpartyDebtRepository(api,
+          userId: 'binh', cacheStore: AccountReadCacheStore(db));
+      final initial = repo.pair('an');
+      api.requests.last.complete(ApiResponse(
+          data: _pair('Bản đã lưu'),
+          requestId: 'first',
+          serverTime: DateTime.now()));
+      await initial;
+      final pending = repo.pair('an');
+      final retry = repo.pair('an');
+      api.requests.last.completeError(const SocketException('offline'));
+      expect((await retry).isFromStaleCache, isTrue);
+      api.requests[1].completeError(
+          ApiError(statusCode: code, code: 'DENIED', message: ''));
+      await expectLater(pending, throwsA(isA<ApiError>()));
+      final offline = repo.pair('an');
+      api.requests.last.completeError(const SocketException('offline'));
+      await expectLater(offline, throwsA(isA<SocketException>()));
+    });
+
+    test('FE16: late $code cannot evict a newer successful refresh', () async {
+      sqfliteFfiInit();
+      final db = ExmaLocalDb(
+          factory: databaseFactoryFfiNoIsolate,
+          customPath: inMemoryDatabasePath);
+      addTearDown(db.close);
+      final api = _PairApi();
+      final repo = RemoteCounterpartyDebtRepository(api,
+          userId: 'binh', cacheStore: AccountReadCacheStore(db));
+      final old = repo.pair('an', offset: 20);
+      final fresh = repo.pair('an');
+      api.requests.last.complete(ApiResponse(
+          data: _pair('Bản mới'),
+          requestId: 'new',
+          serverTime: DateTime.now()));
+      await fresh;
+      api.requests.first.completeError(
+          ApiError(statusCode: code, code: 'DENIED', message: ''));
+      await expectLater(old, throwsA(isA<ApiError>()));
+      final offline = repo.pair('an');
+      api.requests.last.completeError(const SocketException('offline'));
+      final cached = await offline;
+      expect(cached.isFromStaleCache, isTrue);
+      expect(cached.data.name, 'Bản mới');
+    });
+
+    testWidgets(
+        'FE16: switching accounts discards late pair response and hides stale actions on $code',
+        (t) async {
+      _smallPhone(t);
+      final account = StateProvider((ref) => 'a');
+      final old = Completer<DataEnvelope<PairDebt>>();
+      var denied = false;
+      await t.pumpWidget(ProviderScope(overrides: [
+        billSessionProvider.overrideWith((ref) => SessionState(
+            mode: AppMode.authenticated, userId: ref.watch(account))),
+        pairDebtProvider.overrideWith((ref, peer) async {
+          if (ref.watch(account) == 'a') return old.future;
+          if (denied)
+            throw ApiError(statusCode: code, code: 'DENIED', message: '');
+          return DataEnvelope(
+              data: PairDebt.fromJson(_pair('Bình')), isFromStaleCache: true);
+        }),
+      ], child: const MaterialApp(home: PairDebtScreen(counterpartyId: 'an'))));
+      final container =
+          ProviderScope.containerOf(t.element(find.byType(PairDebtScreen)));
+      container.read(account.notifier).state = 'b';
+      await t.pumpAndSettle();
+      old.complete(DataEnvelope(data: PairDebt.fromJson(_pair('Dữ liệu cũ'))));
+      await t.pumpAndSettle();
+      expect(find.text('Dữ liệu cũ'), findsNothing);
+      expect(find.text('Bình'), findsOneWidget);
+      expect(find.textContaining('Ngoại tuyến'), findsOneWidget);
+      expect(
+          t
+              .widget<OutlinedButton>(
+                  find.widgetWithText(OutlinedButton, 'Trả nhanh'))
+              .onPressed,
+          isNull);
+      denied = true;
+      final refresh = find.byIcon(Icons.refresh);
+      _checkTarget(
+          t, find.ancestor(of: refresh, matching: find.byType(IconButton)));
+      await t.tap(refresh);
+      await t.pumpAndSettle();
+      expect(find.textContaining('không còn quyền xem'), findsOneWidget);
+      expect(find.text('Bình'), findsNothing);
+      expect(find.text('Trả nhanh'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'Journey A: Authenticated reachability & back-stack safety (/bills -> /groups -> create group -> back -> /debts -> /stats -> /profile -> filter tile -> back without corrupting counts)',
     (t) async {
