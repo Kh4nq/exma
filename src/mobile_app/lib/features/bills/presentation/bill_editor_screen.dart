@@ -22,6 +22,7 @@ import 'pending_draft_exit.dart';
 import 'quick_split_screen.dart';
 
 class BillEditorScreen extends ConsumerStatefulWidget {
+  final (BillDetail, String)? duplicate;
   final String draftId;
   final String? initialScope;
   final String? initialGroupId;
@@ -31,6 +32,7 @@ class BillEditorScreen extends ConsumerStatefulWidget {
 
   const BillEditorScreen({
     super.key,
+    this.duplicate,
     this.draftId = 'new',
     this.initialScope,
     this.initialGroupId,
@@ -69,6 +71,11 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       _sessionGeneration++;
     }
   }
+
+  AutoDisposeChangeNotifierProvider<BillEditorController> get _editorProvider =>
+      widget.duplicate == null
+          ? billEditorProvider(widget.draftId)
+          : duplicateEditorProvider(widget.duplicate!);
 
   @override
   void initState() {
@@ -478,7 +485,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
     if (_discardDialogOpen) return;
     _discardDialogOpen = true;
     final picker = ref.read(receiptImagePickerProvider);
-    final c = ref.read(billEditorProvider(widget.draftId));
+    final c = ref.read(_editorProvider);
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -530,7 +537,7 @@ class _BillEditorScreenState extends ConsumerState<BillEditorScreen> {
       billSessionProvider,
       (_, next) => _trackSessionTransition(next),
     );
-    final c = ref.watch(billEditorProvider(widget.draftId));
+    final c = ref.watch(_editorProvider);
     if (widget.draftId == 'new' &&
         !_seededInitialQuery &&
         (widget.initialScope != null ||

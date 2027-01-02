@@ -689,8 +689,8 @@ def test_approve_all_empty_item_confirm_rolls_back_atomically_and_idempotency_pu
         == []
     )
 
-    # Now Chi claims Item 1 -> every item has a beneficiary -> close & confirm succeeds!
-    assert_ok_envelope(
+    # Chi claims Item 1 after the owner opened the review dialog.
+    latest = assert_ok_envelope(
         client.post(
             f"/api/v1/bills/{bill['id']}/claims/submit",
             headers=auth_headers(chi_tok),
@@ -703,10 +703,25 @@ def test_approve_all_empty_item_confirm_rolls_back_atomically_and_idempotency_pu
     )
 
     with patch.object(groups_router_module, "dispatch_fcm_background") as mock_fcm:
+        stale = client.post(
+            f"/api/v1/bills/{bill['id']}/claims/approve-all",
+            headers=auth_headers(an_tok, idempotency_key="beq2-stale-review"),
+            json={
+                "expected_version": bill["version"],
+                "expected_content_version": bill["content_version"],
+                "expected_pending_ids": [claims_after_fail["submissions"][0]["id"]],
+                "close_collection": True,
+                "confirm_bill": True,
+            },
+        )
+        assert_error_envelope(stale, 409, "VERSION_CONFLICT")
+        assert mock_fcm.call_count == 0
+
         ok_resp = client.post(
             f"/api/v1/bills/{bill['id']}/claims/approve-all",
             headers=auth_headers(an_tok, idempotency_key="beq2-close-confirm-ok"),
             json={
+                "expected_pending_ids": [s["id"] for s in latest["submissions"]],
                 "expected_version": bill["version"],
                 "expected_content_version": bill["content_version"],
                 "close_collection": True,
@@ -730,6 +745,7 @@ def test_approve_all_empty_item_confirm_rolls_back_atomically_and_idempotency_pu
             f"/api/v1/bills/{bill['id']}/claims/approve-all",
             headers=auth_headers(an_tok, idempotency_key="beq2-close-confirm-ok"),
             json={
+                "expected_pending_ids": [s["id"] for s in latest["submissions"]],
                 "expected_version": bill["version"],
                 "expected_content_version": bill["content_version"],
                 "close_collection": True,
@@ -745,6 +761,7 @@ def test_approve_all_empty_item_confirm_rolls_back_atomically_and_idempotency_pu
             f"/api/v1/bills/{bill['id']}/claims/approve-all",
             headers=auth_headers(an_tok, idempotency_key="beq2-close-confirm-ok"),
             json={
+                "expected_pending_ids": [s["id"] for s in latest["submissions"]],
                 "expected_version": bill["version"],
                 "expected_content_version": bill["content_version"],
                 "close_collection": True,

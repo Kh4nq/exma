@@ -24,6 +24,13 @@ final billEditorProvider = ChangeNotifierProvider.autoDispose
     .family<BillEditorController, String>(
         (ref, id) => _createEditor(ref, id == 'new' ? null : id));
 
+final duplicateEditorProvider = ChangeNotifierProvider.autoDispose
+    .family<BillEditorController, (BillDetail, String)>((ref, seed) {
+  final c = _createEditor(ref, null);
+  if (c.ownerId == seed.$1.ownerId) c._copyFields(seed.$1, seed.$2);
+  return c;
+});
+
 BillEditorController _createEditor(Ref ref, String? id, {bool quick = false}) {
   // Connectivity can change while editing or awaiting a save response.
   // The derived bill session can coalesce a synchronous logout and relogin.
@@ -954,6 +961,47 @@ class BillEditorController extends ChangeNotifier {
     }
   }
 
+  void _copyFields(BillDetail b, String date) {
+    payerId = b.payerId;
+    discountVnd = b.discountVnd;
+    extraFeeVnd = b.extraFeeVnd;
+    title = b.title;
+    merchantName = b.merchantName ?? '';
+    purchaseDate = date;
+    purchaseDateEdited = true;
+    scope = b.scope.jsonValue;
+    groupId = b.groupId;
+    currencyCode = b.currencyCode;
+    exchangeRateToVnd = b.currencyCode == 'VND' ? 1 : b.exchangeRateToVnd;
+    _preferredGroupId = b.groupId;
+    _stashedSharedBeneficiaries = null;
+    for (final s in b.participantSummaries) {
+      if (s.userId != ownerId && s.displayName.trim().isNotEmpty) {
+        participants = [
+          for (final p in participants)
+            if (p.id != s.userId) p,
+          BillParticipant(s.userId, s.displayName),
+        ];
+      }
+    }
+    items = b.items
+        .map((i) => BillItemInput(
+              name: i.name,
+              unit: i.unit,
+              unitPriceVnd: i.unitPriceVnd,
+              quantity: i.quantity,
+              categoryCode: i.categoryCode,
+              beneficiaryIds:
+                  i.allocations.map((a) => a.beneficiaryId).toList(),
+              splitMode: i.splitMode,
+              beneficiaryWeights: {
+                for (final a in i.allocations)
+                  if (a.splitWeight != null) a.beneficiaryId: a.splitWeight!,
+              },
+            ))
+        .toList();
+  }
+
   Future<void> load(String id) async {
     if (_inactive || loading || busy) return;
     loading = true;
@@ -985,19 +1033,7 @@ class BillEditorController extends ChangeNotifier {
         // An unavailable suggestion store must never block the bill editor.
       }
       if (_inactive) return;
-      payerId = b.payerId;
-      discountVnd = b.discountVnd;
-      extraFeeVnd = b.extraFeeVnd;
-      title = b.title;
-      merchantName = b.merchantName ?? '';
-      purchaseDate = b.purchaseDate;
-      purchaseDateEdited = true;
-      scope = b.scope.jsonValue;
-      groupId = b.groupId;
-      currencyCode = b.currencyCode;
-      exchangeRateToVnd = b.currencyCode == 'VND' ? 1 : b.exchangeRateToVnd;
-      _preferredGroupId = b.groupId;
-      _stashedSharedBeneficiaries = null;
+      _copyFields(b, b.purchaseDate);
       // Reading the stored image cannot resolve a failed replacement.
       final pendingFailure = pendingImagePath != null ? imageError : null;
       if (kIsWeb) {
@@ -1029,31 +1065,6 @@ class BillEditorController extends ChangeNotifier {
           }
         }
       }
-      for (final s in b.participantSummaries) {
-        if (s.userId != ownerId && s.displayName.trim().isNotEmpty) {
-          participants = [
-            for (final p in participants)
-              if (p.id != s.userId) p,
-            BillParticipant(s.userId, s.displayName),
-          ];
-        }
-      }
-      items = b.items
-          .map((i) => BillItemInput(
-                name: i.name,
-                unit: i.unit,
-                unitPriceVnd: i.unitPriceVnd,
-                quantity: i.quantity,
-                categoryCode: i.categoryCode,
-                beneficiaryIds:
-                    i.allocations.map((a) => a.beneficiaryId).toList(),
-                splitMode: i.splitMode,
-                beneficiaryWeights: {
-                  for (final a in i.allocations)
-                    if (a.splitWeight != null) a.beneficiaryId: a.splitWeight!,
-                },
-              ))
-          .toList();
       await refreshClaimState();
       if (_inactive) return;
     } catch (e) {

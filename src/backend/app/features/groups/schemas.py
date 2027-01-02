@@ -187,6 +187,7 @@ class ApproveAllClaimsRequest(BaseModel):
         ge=1,
         validation_alias=AliasChoices("expected_content_version", "bill_content_version"),
     )
+    expected_pending_ids: list[str] | None = None
     close_collection: bool = True
     confirm_bill: bool = False
 

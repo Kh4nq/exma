@@ -1621,6 +1621,7 @@ def approve_all_claims(
     current_user_id: str,
     expected_version: int,
     expected_content_version: int,
+    expected_pending_ids: list[str] | None = None,
     close_collection: bool = True,
     confirm_bill: bool = False,
 ) -> tuple[dict, list[tuple[str, str]]]:
@@ -1713,6 +1714,17 @@ def approve_all_claims(
 
         now = utc_now()
         approved_pairs: list[tuple[str, str]] = []
+
+        # Submitting a new selection does not increment either bill version.
+        # Compare under the same bill lock used by submit_claim.
+        if expected_pending_ids is not None and sorted(expected_pending_ids) != sorted(
+            sub.id for sub in pending_subs
+        ):
+            raise AppError(
+                status_code=409,
+                code="VERSION_CONFLICT",
+                message="Danh sách khai phần đã thay đổi. Vui lòng xem lại trước khi duyệt.",
+            )
 
         if pending_subs:
             all_items = list(

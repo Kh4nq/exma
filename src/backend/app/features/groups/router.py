@@ -825,7 +825,7 @@ def approve_all_claims(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    payload = body.model_dump(mode="json")
+    payload = body.model_dump(mode="json", exclude_none=True)
     cached, req_hash = check_idempotency(
         db,
         actor_user_id=current_user.id,
@@ -843,6 +843,7 @@ def approve_all_claims(
         current_user_id=current_user.id,
         expected_version=body.expected_version,
         expected_content_version=body.expected_content_version,
+        expected_pending_ids=body.expected_pending_ids,
         close_collection=body.close_collection,
         confirm_bill=body.confirm_bill,
     )

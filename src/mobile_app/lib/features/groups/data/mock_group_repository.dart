@@ -27,6 +27,7 @@ class MockGroupRepository implements GroupRepository {
   /// Optional hooks for keeping an in-memory [BillRepository] synchronized in
   /// interactive demo mode without altering standalone constructor behavior.
   FutureOr<BillDetail?> Function(String billId)? readBillDetail;
+  BillDetail Function(BillDetail bill, int version)? buildConfirmedBill;
   void Function(BillDetail updatedBill)? onBillSynced;
   void Function(GroupDetailDto group)? onGroupChanged;
   bool Function(String groupId, String userId)? hasBlockingMemberDebt;
@@ -448,6 +449,20 @@ class MockGroupRepository implements GroupRepository {
       final consumedByUser = <String, int>{bill.payerId: 0};
 
       for (final item in bill.items) {
+        final alreadySelected =
+            item.allocations.any((a) => a.beneficiaryId == memberId);
+        if (alreadySelected == selectedSet.contains(item.id)) {
+          // Preserve existing ratio splits when membership did not change.
+          updatedItems.add(item.toJson());
+          for (final a in item.allocations) {
+            consumedByUser.update(
+              a.beneficiaryId,
+              (amount) => amount + a.shareAmountVnd,
+              ifAbsent: () => a.shareAmountVnd,
+            );
+          }
+          continue;
+        }
         final beneficiaries = <String>[
           for (final a in item.allocations)
             if (a.beneficiaryId != memberId) a.beneficiaryId,
@@ -633,6 +648,93 @@ class MockGroupRepository implements GroupRepository {
       }
     }
     return created;
+  }
+
+  @override
+  Future<void> approveAllClaims(
+    String billId, {
+    required int expectedVersion,
+    required int expectedContentVersion,
+    required List<String> expectedPendingIds,
+    required bool finalize,
+    required String idempotencyKey,
+  }) async {
+    final bill = await readBillDetail?.call(billId);
+    final cr = _claimsByBillId[billId];
+    if (bill != null && bill.ownerId != currentUserId) {
+      throw const ApiError(
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Chỉ chủ hóa đơn được duyệt.');
+    }
+    if (cr == null ||
+        (bill?.version ?? cr.billVersion) != expectedVersion ||
+        (bill?.contentVersion ?? cr.billContentVersion) !=
+            expectedContentVersion ||
+        (bill != null && bill.status != BillStatus.draft)) {
+      throw const ApiError(
+          statusCode: 409,
+          code: 'VERSION_CONFLICT',
+          message: 'Hóa đơn đã thay đổi.');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    final pendingIds = cr.submissions
+        .where((s) => s.status == 'PENDING' &&
+            s.billContentVersion == expectedContentVersion)
+        .map((s) => s.id)
+        .toSet();
+    if (pendingIds.length != expectedPendingIds.length ||
+        !pendingIds.containsAll(expectedPendingIds)) {
+      throw const ApiError(statusCode: 409, code: 'VERSION_CONFLICT',
+          message: 'Danh sách khai phần đã thay đổi.');
+    }
+    final next = expectedVersion + 1;
+    var updated = bill;
+    final subs = <ClaimSubmissionDto>[];
+    for (final s in cr.submissions) {
+      if (s.status != 'PENDING' ||
+          s.billContentVersion != expectedContentVersion) {
+        subs.add(s);
+        continue;
+      }
+      subs.add(ClaimSubmissionDto.fromJson({
+        ...s.toJson(),
+        'status': 'APPROVED',
+        'reviewed_at': now,
+        'reviewed_by': currentUserId
+      }));
+      if (updated != null) {
+        updated = applyClaimStateToBill(updated, approvedSubmission: s);
+      }
+    }
+    if (finalize &&
+        updated != null &&
+        updated.items.any((i) => i.allocations.isEmpty)) {
+      throw const ApiError(
+          statusCode: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Còn món chưa chia.');
+    }
+    if (updated != null) {
+      updated = applyClaimStateToBill(updated,
+          nextVersion: next, claimStatus: finalize ? 'CLOSED' : null);
+      if (finalize) {
+        updated = buildConfirmedBill?.call(updated, next) ??
+            BillDetail.fromJson({
+              ...updated.toJson(),
+              'status': 'CONFIRMED',
+              'confirmed_at': now,
+            });
+      }
+    }
+    _claimsByBillId[billId] = ClaimRequestDto.fromJson({
+      ...cr.toJson(),
+      'bill_version': next,
+      if (finalize) 'status': 'CLOSED',
+      if (finalize) 'closed_at': now,
+      'submissions': subs.map((s) => s.toJson()).toList(),
+    });
+    if (updated != null) onBillSynced?.call(updated);
   }
 
   @override
