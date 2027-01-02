@@ -233,7 +233,11 @@ void main() {
         expect(find.text('Thu nhanh'), findsOneWidget);
       } else {
         expect(client.posts, [
-          {'counterparty_id': 'an', 'amount_vnd': 50000}
+          {
+            'counterparty_id': 'an',
+            'expected_available_net_vnd': -50000,
+            'amount_vnd': 50000
+          }
         ]);
         expect(find.text('/transfers/new'), findsOneWidget);
       }

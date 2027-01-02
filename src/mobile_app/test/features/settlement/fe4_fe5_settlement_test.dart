@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:exma_mobile/core/session/session_state.dart'
+    show tokenStoreProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -192,6 +194,14 @@ class _UncertainConfirmRepo extends MockSettlementRepository {
   bool timeoutNextConfirm = false;
   bool commitBeforeTimeout = true;
   final List<String> confirmKeys = [];
+  VoidCallback? onDetailRead;
+
+  @override
+  Future<DataEnvelope<TransferDetailDto>> getTransferDetail(String id) async {
+    final detail = await super.getTransferDetail(id);
+    onDetailRead?.call();
+    return detail;
+  }
 
   _UncertainConfirmRepo({
     super.currentUserId,
@@ -654,6 +664,15 @@ void main() {
       );
       final binhTransfer =
           batch.transfers.firstWhere((tr) => tr.fromUserId == BillFixtures.binh);
+      // Use a supported bank code for the valid VietQR launch case.
+      settleRepo.currentUserId = BillFixtures.an;
+      await settleRepo.updateMyPaymentProfile(
+        expectedVersion: 1,
+        bankName: 'VCB',
+        accountNumber: '000000002036',
+        accountHolder: 'AN',
+        idempotencyKey: 'valid-bank',
+      );
       settleRepo.currentUserId = BillFixtures.binh;
       final fakeBank = _FakeBankLauncher();
 
@@ -700,6 +719,47 @@ void main() {
       expect(find.textContaining('Hủy báo'), findsNothing);
     },
   );
+
+  for (final timing in ['before check', 'during check', 'unchanged']) {
+    testWidgets('timed-out receipt confirmation, session: $timing', (t) async {
+      final repo = _UncertainConfirmRepo(
+        currentUserId: BillFixtures.chi,
+        groupOwnerId: BillFixtures.chi,
+      );
+      final batch = await repo.issueSettlement(
+          scope: 'GROUP',
+          groupId: BillFixtures.groupId,
+          idempotencyKey: 'review_batch');
+      final transfer =
+          batch.transfers.firstWhere((tr) => tr.fromUserId == BillFixtures.binh);
+      repo.currentUserId = BillFixtures.binh;
+      await repo.reportPaid(transfer.id,
+          expectedVersion: 1, idempotencyKey: 'review_paid');
+      repo.currentUserId = BillFixtures.an;
+      final container = await _pumpSettlementApp(t,
+          billRepo: MockBillRepository(),
+          groupRepo: MockGroupRepository(),
+          settlementRepo: repo,
+          paymentRepo: repo,
+          location: '/transfers/${transfer.id}');
+      repo.timeoutNextConfirm = true;
+      repo.commitBeforeTimeout = false;
+      await _tap(t, find.byKey(const Key('confirm-received-button')));
+      expect(repo.confirmKeys, hasLength(1));
+      void invalidate() {
+        container.read(tokenStoreProvider).invalidateSessionEpoch();
+      }
+      if (timing == 'before check') invalidate();
+      if (timing == 'during check') repo.onDetailRead = invalidate;
+      await _tap(t, find.byKey(const Key('transfer-check-status')));
+      repo.onDetailRead = null;
+      final replay = timing == 'unchanged';
+      expect(repo.confirmKeys, hasLength(replay ? 2 : 1));
+      expect(repo.confirmKeys.toSet(), hasLength(1));
+      expect((await repo.getTransferDetail(transfer.id)).data.status,
+          replay ? 'CONFIRMED' : 'PENDING_CONFIRMATION');
+    });
+  }
 
   testWidgets(
     'TC-26 (UI-33..UI-35) & UI-61: Payee An disputes transfer, reconciles timeout without duplicate key, and confirms 1/2 -> 2/2 COMPLETED',

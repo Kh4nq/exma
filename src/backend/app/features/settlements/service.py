@@ -864,6 +864,14 @@ def issue_quick_pair_settlement(
         counterparty_id=counterparty_id,
         lock=True,
     )
+    # Check the same locked inputs used for the plan, before taking abs().
+    expected = body.expected_available_net_vnd
+    if expected is not None and expected != available_net_vnd:
+        raise AppError(
+            status_code=409,
+            code="PAIR_BALANCE_CHANGED",
+            message="Số dư khả dụng đã thay đổi. Hãy kiểm tra lại người trả và số tiền.",
+        )
     net_pair_amount = abs(available_net_vnd)
 
     if net_pair_amount == 0:

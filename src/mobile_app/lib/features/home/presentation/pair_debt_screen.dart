@@ -6,6 +6,7 @@ import '../../../shared/vnd_format.dart';
 import '../../bills/application/bill_providers.dart';
 import '../../bills/presentation/bill_widgets.dart' show formatDateVi;
 import '../../settlement/presentation/quick_pair_sheet.dart';
+import '../../settlement/presentation/debt_reminder_button.dart';
 import '../application/home_providers.dart';
 import '../domain/pair_debt.dart';
 
@@ -184,6 +185,9 @@ class _LedgerState extends ConsumerState<_Ledger> {
                     }).toString()),
                 icon: const Icon(Icons.add),
                 label: const Text('Ghi khoản mới')),
+            if (page.net > 0 && !widget.offline)
+              DebtReminderButton(
+                  owner: widget.owner, peer: page.userId, name: page.name),
             if (available != 0)
               OutlinedButton(
                   onPressed: widget.offline
