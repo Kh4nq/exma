@@ -14,6 +14,14 @@ import '../../settlement/domain/settlement_models.dart';
 import '../domain/counterparty_debt.dart';
 import '../domain/pair_debt.dart';
 
+// Order concurrent reads by dispatch time. Only server responses establish
+// access or revoke it. An offline retry cannot overrule a pending denial.
+class _PairReads {
+  int active = 0;
+  int issued = 0;
+  int resolved = 0;
+}
+
 /// Remote repository for `GET /api/v1/debts/counterparties` (`BE13` / `DP13`),
 /// backed by user-isolated [AccountReadCacheStore] offline reads.
 class RemoteCounterpartyDebtRepository {
@@ -43,9 +51,22 @@ class RemoteCounterpartyDebtRepository {
     return false;
   }
 
+  // Repository instances can change while a refresh is pending. Share the
+  // in-flight reads for each ledger across instances using the same store.
+  static final _pairRequests = Expando<Map<(String, String), _PairReads>>();
+
   // Cache only the first page, so a refresh never mixes different snapshots.
   Future<DataEnvelope<PairDebt>> pair(String peer, {int offset = 0}) async {
     const type = 'PAIR_DEBT';
+    final requests = _canUseCache
+        ? (_pairRequests[_cacheStore!] ??= <(String, String), _PairReads>{})
+        : null;
+    final key = (_userId ?? '', peer);
+    final reads = requests?.putIfAbsent(key, _PairReads.new);
+    final sequence = reads == null ? 0 : ++reads.issued;
+    if (reads != null) reads.active++;
+    bool current() => reads != null && sequence > reads.resolved;
+
     PairDebt decode(Map<String, dynamic> json) {
       final result = PairDebt.fromJson(json);
       if (result.userId != peer ||
@@ -61,7 +82,8 @@ class RemoteCounterpartyDebtRepository {
           '/debts/counterparties/${Uri.encodeComponent(peer)}',
           queryParameters: {'limit': 20, 'offset': offset});
       final page = decode(response.data);
-      if (_canUseCache && offset == 0) {
+      if (current() && offset == 0) {
+        reads!.resolved = sequence;
         try {
           await _cacheStore!.put(
               userId: _userId!,
@@ -74,8 +96,9 @@ class RemoteCounterpartyDebtRepository {
       }
       return DataEnvelope(data: page, fetchedAt: response.serverTime);
     } catch (e) {
-      if (_canUseCache) {
+      if (current()) {
         if (e is ApiError && (e.statusCode == 403 || e.statusCode == 404)) {
+          reads!.resolved = sequence;
           try {
             await _cacheStore!
                 .delete(userId: _userId!, entityType: type, entityId: peer);
@@ -84,7 +107,7 @@ class RemoteCounterpartyDebtRepository {
           try {
             final row = await _cacheStore!
                 .get(userId: _userId!, entityType: type, entityId: peer);
-            if (row != null)
+            if (current() && row != null)
               return DataEnvelope(
                   data: decode(row['payload'] as Map<String, dynamic>),
                   isFromStaleCache: true,
@@ -93,6 +116,8 @@ class RemoteCounterpartyDebtRepository {
         }
       }
       rethrow;
+    } finally {
+      if (reads != null && --reads.active == 0) requests!.remove(key);
     }
   }
 
