@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -162,3 +164,40 @@ def test_sprint4_seed_fixtures_idempotent_and_e2e_partial_settlement_and_restore
         assert drill_res["status"] == "RESTORE_DRILL_PASSED"
         assert drill_res["source_metrics"] == drill_res["restored_metrics"]
         assert drill_res["duration_ms"]["total_ms"] > 0
+
+
+def test_restore_drill_preserves_vietnamese_utf8_when_os_default_encoding_is_cp1252(
+    db_session: Session,
+    pg_engine: Engine,
+    tmp_path: Path,
+) -> None:
+    """Reproduce Windows default cp1252 locale: subprocess.run(..., text=True) without explicit UTF-8 crashes on Vietnamese SQL."""
+    if not (
+        shutil.which("pg_dump")
+        and shutil.which("pg_restore")
+        and shutil.which("psql")
+    ):
+        return
+
+    qr_dir = tmp_path / "private_qr_win"
+    reset_database(db_session, qr_dir=qr_dir)
+    seed_extended_demo_data(db_session, qr_dir=qr_dir)
+
+    real_run = subprocess.run
+
+    def _windows_cp1252_subprocess_run(*args, **kwargs):
+        # On Windows, text=True / universal_newlines=True without encoding defaults to cp1252
+        if (kwargs.get("text") or kwargs.get("universal_newlines")) and not kwargs.get(
+            "encoding"
+        ):
+            kwargs = {**kwargs, "encoding": "cp1252"}
+        return real_run(*args, **kwargs)
+
+    db_url = pg_engine.url.render_as_string(hide_password=False)
+    with patch("scripts.restore_drill.subprocess.run", side_effect=_windows_cp1252_subprocess_run):
+        drill_res = run_restore_drill(db_url)
+
+    assert drill_res["status"] == "RESTORE_DRILL_PASSED"
+    assert drill_res["source_metrics"] == drill_res["restored_metrics"]
+    assert drill_res["restored_metrics"]["utf8_text_sha256"]
+
