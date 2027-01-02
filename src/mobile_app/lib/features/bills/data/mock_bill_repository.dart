@@ -708,52 +708,7 @@ class MockBillRepository implements BillRepository {
             j['claim_status'] = 'CLOSED';
           }
           if (to == BillStatus.confirmed) {
-            j['confirmed_at'] = clock().toUtc().toIso8601String();
-            var consumed = <String, int>{};
-            for (final i in b.items) {
-              for (final a in i.allocations) {
-                consumed.update(
-                  a.beneficiaryId,
-                  (v) => v + a.shareAmountVnd,
-                  ifAbsent: () => a.shareAmountVnd,
-                );
-              }
-            }
-            if (consumed.isNotEmpty)
-              consumed = allocateBillAdjustments(consumed,
-                  discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd);
-            consumed.putIfAbsent(b.payerId, () => 0);
-            j['participant_summaries'] = [
-              for (final e in consumed.entries)
-                {
-                  'user_id': e.key,
-                  'display_name': _name(e.key),
-                  'consumed_vnd': e.value,
-                  'paid_advance_vnd': e.key == b.payerId ? b.totalAmountVnd : 0,
-                  'net_obligation_vnd':
-                      (e.key == b.payerId ? b.totalAmountVnd : 0) - e.value,
-                },
-            ];
-            j['obligations'] = [
-              for (final e in consumed.entries.where(
-                (e) => e.key != b.payerId && e.value > 0,
-              ))
-                {
-                  'id': 'guest_obligation_${_sequence++}',
-                  'bill_id': id,
-                  'debtor_id': e.key,
-                  'creditor_id': b.payerId,
-                  'original_amount_vnd': e.value,
-                  'paid_settled_vnd': 0,
-                  'netted_settled_vnd': 0,
-                  'remaining_amount_vnd': e.value,
-                  'status': 'OPEN',
-                  'version': 1,
-                },
-            ];
-            j['payment_status'] = (j['obligations'] as List).isEmpty
-                ? 'NOT_APPLICABLE'
-                : 'UNPAID';
+            return buildConfirmedBill(b, version + 1);
           }
           if (to == BillStatus.cancelled) {
             if (reason == null || reason.trim().isEmpty) {
@@ -776,6 +731,59 @@ class MockBillRepository implements BillRepository {
           return BillDetail.fromJson(j);
         },
       );
+
+  BillDetail buildConfirmedBill(BillDetail b, int version) {
+    final id = b.id;
+    final j = b.toJson()
+      ..['status'] = BillStatus.confirmed.jsonValue
+      ..['version'] = version;
+    j['confirmed_at'] = clock().toUtc().toIso8601String();
+    var consumed = <String, int>{};
+    for (final i in b.items) {
+      for (final a in i.allocations) {
+        consumed.update(
+          a.beneficiaryId,
+          (v) => v + a.shareAmountVnd,
+          ifAbsent: () => a.shareAmountVnd,
+        );
+      }
+    }
+    if (consumed.isNotEmpty)
+      consumed = allocateBillAdjustments(consumed,
+          discountVnd: b.discountVnd, extraFeeVnd: b.extraFeeVnd);
+    consumed.putIfAbsent(b.payerId, () => 0);
+    j['participant_summaries'] = [
+      for (final e in consumed.entries)
+        {
+          'user_id': e.key,
+          'display_name': _name(e.key),
+          'consumed_vnd': e.value,
+          'paid_advance_vnd': e.key == b.payerId ? b.totalAmountVnd : 0,
+          'net_obligation_vnd':
+              (e.key == b.payerId ? b.totalAmountVnd : 0) - e.value,
+        },
+    ];
+    j['obligations'] = [
+      for (final e in consumed.entries.where(
+        (e) => e.key != b.payerId && e.value > 0,
+      ))
+        {
+          'id': 'guest_obligation_${_sequence++}',
+          'bill_id': id,
+          'debtor_id': e.key,
+          'creditor_id': b.payerId,
+          'original_amount_vnd': e.value,
+          'paid_settled_vnd': 0,
+          'netted_settled_vnd': 0,
+          'remaining_amount_vnd': e.value,
+          'status': 'OPEN',
+          'version': 1,
+        },
+    ];
+    j['payment_status'] =
+        (j['obligations'] as List).isEmpty ? 'NOT_APPLICABLE' : 'UNPAID';
+    return BillDetail.fromJson(j);
+  }
 
   @override
   Future<BillDetailDto> confirmBill(

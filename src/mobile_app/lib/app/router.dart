@@ -10,6 +10,7 @@ import '../features/auth/presentation/verify_otp_screen.dart';
 import '../features/bills/application/bill_providers.dart';
 import '../features/bills/presentation/bill_cancel_screen.dart';
 import '../features/bills/presentation/bill_detail_screen.dart';
+import '../features/bills/domain/bill_repository.dart' show BillDetail;
 import '../features/bills/presentation/bill_editor_screen.dart';
 import '../features/bills/presentation/quick_split_screen.dart';
 import '../features/bills/presentation/bill_trash_screen.dart';
@@ -177,6 +178,9 @@ GoRouter createBillRouter({
         GoRoute(
           path: '/bills/new',
           builder: (_, s) => BillEditorScreen(
+            duplicate: s.extra is (BillDetail, String)
+                ? s.extra as (BillDetail, String)
+                : null,
             initialScope: s.uri.queryParameters['scope'],
             initialGroupId: s.uri.queryParameters['groupId'],
             initialParticipantId: s.uri.queryParameters['participantId'],

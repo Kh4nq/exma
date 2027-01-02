@@ -191,6 +191,25 @@ void main() {
         cacheStore: cache,
         userId: BillFixtures.an,
       );
+      for (final finalize in [false, true]) {
+        await repoAn.approveAllClaims('bill',
+            expectedVersion: 5,
+            expectedContentVersion: 3,
+            expectedPendingIds: ['s1'],
+            finalize: finalize,
+            idempotencyKey: 'bulk-$finalize');
+        final call = api.calls.last;
+        expect(call.path, '/bills/bill/claims/approve-all');
+        expect(call.idempotencyKey, 'bulk-$finalize');
+        expect(call.body, {
+          'expected_version': 5,
+          'expected_content_version': 3,
+          'expected_pending_ids': ['s1'],
+          'close_collection': finalize,
+          'confirm_bill': finalize
+        });
+      }
+      api.calls.clear();
       final repoBinh = RemoteGroupRepository(
         api,
         cacheStore: cache,

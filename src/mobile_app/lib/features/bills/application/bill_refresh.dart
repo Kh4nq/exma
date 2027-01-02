@@ -26,6 +26,7 @@ void invalidateBillViews(
     ref.read(guestLedgerRevisionProvider.notifier).state++;
   } else {
     ref.invalidate(debtCounterpartiesProvider);
+    ref.invalidate(pairDebtProvider);
     ref.invalidate(myPersonalDebtsProvider);
     ref.invalidate(debtsSummaryProvider);
     ref.invalidate(settlementAllBillsProvider);

@@ -84,6 +84,7 @@ final _mockGroupSingletonProvider = Provider<MockGroupRepository>((ref) {
       }
     };
     repo.readBillDetail = billRepo.peekBill;
+    repo.buildConfirmedBill = billRepo.buildConfirmedBill;
     repo.onBillSynced = (updated) {
       billRepo.putSyncedBill(updated);
       ref.invalidate(unfilteredBillListProvider);

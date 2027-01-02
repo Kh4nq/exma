@@ -310,6 +310,28 @@ class RemoteGroupRepository implements GroupRepository {
   }
 
   @override
+  Future<void> approveAllClaims(
+    String billId, {
+    required int expectedVersion,
+    required int expectedContentVersion,
+    required List<String> expectedPendingIds,
+    required bool finalize,
+    required String idempotencyKey,
+  }) async {
+    if (_hasSessionGuard) _ensureSessionActive();
+    await _client.post('/bills/$billId/claims/approve-all',
+        idempotencyKey: idempotencyKey,
+        body: {
+          'expected_version': expectedVersion,
+          'expected_content_version': expectedContentVersion,
+          'expected_pending_ids': expectedPendingIds,
+          'close_collection': finalize,
+          'confirm_bill': finalize,
+        });
+    if (_hasSessionGuard) _ensureSessionActive();
+  }
+
+  @override
   Future<ClaimRequestDto> closeClaimRequest(
     String billId, {
     int? expectedVersion,

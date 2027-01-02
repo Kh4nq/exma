@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../bills/application/bill_editor_controller.dart';
 import '../../bills/application/bill_providers.dart';
+import '../../bills/application/bill_refresh.dart';
 import '../../bills/domain/bill_repository.dart';
 import '../../bills/presentation/bill_widgets.dart';
 import '../application/group_providers.dart';
@@ -192,6 +193,108 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
         _feedback = 'Không thể đóng đợt khai phần lúc này.';
         _isError = true;
       });
+    }
+  }
+
+  final _bulkKeys = <(String, int, int, bool, String), String>{};
+
+  Future<void> _approveAll(
+      BillDetail bill, List<ClaimSubmissionDto> pending, bool finalize) async {
+    if (_busy) return;
+    final repo = ref.read(groupRepositoryProvider);
+    if (finalize) {
+      final replaced = pending.map((s) => s.memberId).toSet();
+      final rows = <String>[];
+      var missing = false;
+      for (final item in bill.items) {
+        final people = [
+          for (final a in item.allocations)
+            if (!replaced.contains(a.beneficiaryId))
+              a.displayName.isEmpty ? a.beneficiaryId : a.displayName,
+          for (final s in pending)
+            if (!s.notUsed && s.selectedItemIds.contains(item.id)) s.memberName,
+        ];
+        if (people.isEmpty) missing = true;
+        rows.add(
+            '${item.name} · ${people.isEmpty ? "Chưa có người hưởng" : people.join(", ")}');
+      }
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                scrollable: true,
+                title: const Text('Xem lại trước khi chốt'),
+                content: Text([
+                  '${bill.title} · ${pending.length} lượt chờ',
+                  'Tổng cộng: ${formatVnd(bill.totalAmountVnd)}',
+                  ...rows,
+                  missing
+                      ? 'Hãy chia hết các món trước khi chốt.'
+                      : 'Duyệt các lượt chờ, đóng khai phần và ghi nhận công nợ.'
+                ].join('\n\n')),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Quay lại')),
+                  if (!missing)
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Xác nhận chốt')),
+                ],
+              ));
+      if (ok != true ||
+          !mounted ||
+          _busy ||
+          !identical(repo, ref.read(groupRepositoryProvider))) return;
+    }
+    if (ref.read(billSessionProvider).userId != bill.ownerId ||
+        widget.billId != bill.id) return;
+    final ids = pending.map((s) => s.id).toList()..sort();
+    final target =
+        (bill.id, bill.version, bill.contentVersion, finalize, ids.join(','));
+    setState(() {
+      _busy = true;
+      _feedback = null;
+      _isError = false;
+    });
+    try {
+      await repo.approveAllClaims(bill.id,
+          expectedVersion: bill.version,
+          expectedContentVersion: bill.contentVersion,
+          expectedPendingIds: ids,
+          finalize: finalize,
+          idempotencyKey:
+              _bulkKeys.putIfAbsent(target, () => const Uuid().v4()));
+      if (!mounted ||
+          widget.billId != bill.id ||
+          ref.read(billSessionProvider).userId != bill.ownerId ||
+          !identical(repo, ref.read(groupRepositoryProvider))) {
+        return;
+      }
+      _bulkKeys.clear();
+      _selectedProposalId = null;
+      _feedback =
+          finalize ? 'Đã đóng và chốt hóa đơn.' : 'Đã duyệt tất cả lượt chờ.';
+      ref.invalidate(billClaimsContextProvider(bill.id));
+      invalidateBillViews(ref, confirmed: finalize, billId: bill.id);
+      if (finalize) {
+        context.go('/bills/${bill.id}');
+      }
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      _isError = true;
+      if (!_shouldRetainIdempotencyKey(e)) _bulkKeys.remove(target);
+      if (e.statusCode == 409 && !_shouldRetainIdempotencyKey(e)) {
+        _feedback = 'Hóa đơn đã thay đổi. Vui lòng kiểm tra lại phiên bản mới.';
+        _refreshAll();
+      } else {
+        _feedback = formatGroupApiError(e,
+            fallback: 'Không thể duyệt. Hãy kiểm tra lại phần chia.');
+      }
+    } catch (_) {
+      _isError = true;
+      _feedback = 'Chưa rõ kết quả. Hãy tải lại hóa đơn.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -672,6 +775,22 @@ class _BillClaimsScreenState extends ConsumerState<BillClaimsScreen> {
               Text(
                 '${bill.title} · Chủ hóa đơn: $ownerName · ${cr.isOpen ? 'Đang thu thập' : 'Đã đóng thu thập'}',
               ),
+            if (bill.status == BillStatus.draft && !_rejectMode) ...[
+              Text('${pendingSubs.length} lượt chờ duyệt'),
+              Wrap(spacing: 8, children: [
+                if (cr.isOpen && pendingSubs.isNotEmpty)
+                  OutlinedButton(
+                      onPressed: _busy || ctx.isFromStaleCache
+                          ? null
+                          : () => _approveAll(bill, pendingSubs, false),
+                      child: const Text('Duyệt tất cả')),
+                FilledButton.tonal(
+                    onPressed: _busy || ctx.isFromStaleCache
+                        ? null
+                        : () => _approveAll(bill, pendingSubs, true),
+                    child: const Text('Đóng & chốt hóa đơn ngay')),
+              ]),
+            ],
               if (_feedback != null) ...[
                 const SizedBox(height: 10),
                 Container(

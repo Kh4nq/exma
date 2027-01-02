@@ -62,6 +62,39 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     return _localImageFuture!;
   }
 
+  Future<void> _reuse(
+      BillDetail b, String payer, Map<String, String> names) async {
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              scrollable: true,
+              title: const Text('Dùng lại hóa đơn'),
+              content: Text([
+                'Ngày mới: ${formatDateVi(date)}',
+                'Nhóm: ${b.groupName ?? b.groupId ?? scopeLabel(b.scope.jsonValue)}',
+                'Người ứng: $payer',
+                'Người hưởng theo món',
+                for (final i in b.items)
+                  '${i.name} · ${i.allocations.isEmpty ? "Chưa chia" : i.allocations.map((a) => names[a.beneficiaryId] ?? a.beneficiaryId).join(", ")}',
+                'Bạn có thể chỉnh lại trước khi lưu. Lượt khai phần và công nợ cũ sẽ không được sao chép.',
+              ].join('\n')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Hủy')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Tạo nháp mới')),
+              ],
+            ));
+    if (mounted &&
+        ok == true &&
+        effectiveSessionUserId(ref.read(billSessionProvider)) == b.ownerId) {
+      context.push('/bills/new', extra: (b, date));
+    }
+  }
+
   Future<void> _confirmAndTrash(BillDetail b) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -710,6 +743,15 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
                               Text(
                                 'Người ứng: $payer • ${scopeLabel(b.scope.jsonValue)}',
                               ),
+                              if (isOwnerOnline &&
+                                  b.status != BillStatus.trashed)
+                                ActionChip(
+                                    avatar: const Icon(Icons.copy_outlined,
+                                        size: 16),
+                                    label: const Text('Dùng lại hóa đơn'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _reuse(b, payer, names)),
                               if (b.discountVnd != 0 || b.extraFeeVnd != 0)
                                 Text(
                                     'Tạm tính ${formatVnd(b.subtotalVnd)} • Giảm ${formatVnd(b.discountVnd)} • VAT/phí ${formatVnd(b.extraFeeVnd)}'),

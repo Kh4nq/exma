@@ -41,6 +41,15 @@ abstract class GroupRepository {
     required String idempotencyKey,
   });
 
+  Future<void> approveAllClaims(
+    String billId, {
+    required int expectedVersion,
+    required int expectedContentVersion,
+    required List<String> expectedPendingIds,
+    required bool finalize,
+    required String idempotencyKey,
+  });
+
   Future<ClaimRequestDto> closeClaimRequest(
     String billId, {
     int? expectedVersion,
