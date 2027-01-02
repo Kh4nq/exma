@@ -56,6 +56,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
   void _hydrateFrom(PaymentProfileDto dto) {
     if (_localPreview?.userId != dto.userId ||
         _localPreview?.version != dto.version ||
+        dto.qrUnavailable ||
         !dto.hasQr) {
       _localPreview = null;
     }
@@ -115,7 +116,7 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
       ref.invalidate(myPaymentProfileProvider);
       setState(() {
         _busy = false;
-        _feedback = saved.hasQr
+        _feedback = saved.hasQr && !saved.qrUnavailable
             ? 'Đã lưu thông tin ngân hàng (giữ nguyên mã QR hiện có).'
             : 'Đã lưu thông tin nhận tiền.';
         _isError = false;
@@ -334,9 +335,10 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
         final profile = env.data;
         _hydrateFrom(profile);
         final isStale = env.isFromStaleCache;
-        final serverQrAsync = (profile.hasQr && _localPreview == null)
-            ? ref.watch(myQrImageBytesProvider)
-            : null;
+        final serverQrAsync =
+            (profile.hasQr && !profile.qrUnavailable && _localPreview == null)
+                ? ref.watch(myQrImageBytesProvider)
+                : null;
 
         return PopScope(
           canPop: !_busy,
@@ -484,9 +486,11 @@ class _PaymentProfileScreenState extends ConsumerState<PaymentProfileScreen> {
                                   style: TextStyle(fontWeight: FontWeight.w700),
                                 ),
                                 Text(
-                                  profile.hasQr
-                                      ? 'Đã lưu ảnh QR — chỉ hiển thị cho người cần chuyển tiền cho bạn'
-                                      : 'Thêm ảnh QR PNG/JPEG (tối đa 5 MB) từ thư viện',
+                                  profile.qrUnavailable
+                                      ? 'Tạm thời chưa kiểm tra được mã QR. Kéo xuống để thử lại.'
+                                      : profile.hasQr
+                                          ? 'Đã lưu ảnh QR — chỉ hiển thị cho người cần chuyển tiền cho bạn'
+                                          : 'Thêm ảnh QR PNG/JPEG (tối đa 5 MB) từ thư viện',
                                 ),
                               ],
                             ),

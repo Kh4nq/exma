@@ -30,6 +30,7 @@ class PaymentProfileOut(BaseModel):
     account_number: str | None
     account_holder: str | None
     has_qr: bool = False
+    qr_unavailable: bool = False
     qr_storage_key: str | None = None
     version: int
     updated_at: str | None

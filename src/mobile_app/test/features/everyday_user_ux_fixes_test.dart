@@ -102,6 +102,68 @@ void main() {
     expect(q1, isNot(equals(q3)));
   });
 
+  for (final payer in [true, false]) {
+    testWidgets('QR outage keeps transfer actions enabled (payer=$payer)',
+        (t) async {
+      final transfer = TransferDetailDto.fromJson({
+        'id': 'tr_qr',
+        'batch_id': 'batch_1',
+        'from_user_id': BillFixtures.binh,
+        'to_user_id': BillFixtures.an,
+        'to_display_name': 'An',
+        'amount_vnd': 120000,
+        'status': payer ? 'UNREPORTED' : 'PENDING_CONFIRMATION',
+        'account_number': '123456789',
+        'has_qr': true,
+        'qr_unavailable': true,
+      });
+      final router = createBillRouter(initialLocation: '/transfers/tr_qr');
+      addTearDown(router.dispose);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billSessionProvider.overrideWithValue(
+              SessionState(
+                mode: AppMode.authenticated,
+                userId: payer ? BillFixtures.binh : BillFixtures.an,
+                displayName: payer ? 'Bình' : 'An',
+              ),
+            ),
+            billRepositoryProvider.overrideWithValue(MockBillRepository()),
+            settlementRepositoryProvider.overrideWithValue(
+              _StubSettlementRepo(transfers: {transfer.id: transfer}),
+            ),
+            billRouterProvider.overrideWithValue(router),
+          ],
+          child: const BillsApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      if (!payer) {
+        expect(
+            t
+                .widget<FilledButton>(
+                    find.byKey(const Key('confirm-received-button')))
+                .onPressed,
+            isNotNull);
+        await t.tap(find.byKey(const Key('dispute-transfer-button')));
+        await t.pumpAndSettle();
+        expect(
+            find.byKey(const Key('submit-dispute-transfer')), findsOneWidget);
+        return;
+      }
+      expect(find.textContaining('Tạm thời chưa kiểm tra được mã QR'),
+          findsOneWidget);
+      expect(find.textContaining('123456789'), findsOneWidget);
+      expect(find.byKey(const Key('payee-missing-bank-hint')), findsNothing);
+      expect(
+          t
+              .widget<FilledButton>(find.byKey(const Key('report-paid-button')))
+              .onPressed,
+          isNotNull);
+    });
+  }
+
   testWidgets(
       'TransferDetailScreen hides "Chưa thấy tiền" when transfer is already DISPUTED',
       (t) async {

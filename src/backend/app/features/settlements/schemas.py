@@ -179,6 +179,7 @@ class TransferDetailOut(TransferItemOut):
     account_holder: str | None = None
     account_number: str | None = None
     has_qr: bool = False
+    qr_unavailable: bool = False
 
 
 class SettlementBatchOut(BaseModel):

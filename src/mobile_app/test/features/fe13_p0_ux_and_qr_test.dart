@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:exma_mobile/app/bills_app.dart';
 import 'package:exma_mobile/app/router.dart';
+import 'package:exma_mobile/app/theme.dart' show ExmaSecondaryPillButton;
 import 'package:exma_mobile/core/network/api_client.dart';
 import 'package:exma_mobile/core/network/api_response.dart';
 import 'package:exma_mobile/features/bills/application/bill_providers.dart';
@@ -22,6 +23,7 @@ import 'package:exma_mobile/main.dart' as app;
 
 class _FakeMyQrApiClient implements ApiClient {
   bool hasQr;
+  bool qrUnavailable = false;
   bool return404OnQrBytes;
   List<int> qrBytes;
   final List<String> getBytesPaths = [];
@@ -47,6 +49,7 @@ class _FakeMyQrApiClient implements ApiClient {
         'account_holder': 'NGUYEN VAN AN',
         'account_number': '0123456789',
         'has_qr': hasQr,
+        'qr_unavailable': qrUnavailable,
         'version': hasQr ? 2 : 1,
       },
       requestId: 'req_get_pp',
@@ -177,6 +180,45 @@ void main() {
     expect(parseFlexibleDateToIso('31/02/2026'), isNull);
     expect(parseFlexibleDateToIso('not-a-date'), isNull);
     expect(tryParseFlexibleDate('17/12/2026'), DateTime(2026, 12, 17));
+  });
+
+  testWidgets('QR outage keeps profile editing and replacement available',
+      (t) async {
+    final api = _FakeMyQrApiClient()..qrUnavailable = true;
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          billSessionProvider.overrideWithValue(
+            const SessionState(
+              mode: AppMode.authenticated,
+              userId: BillFixtures.an,
+              displayName: 'An',
+            ),
+          ),
+          paymentProfileRepositoryProvider.overrideWithValue(
+            RemotePaymentProfileRepository(api),
+          ),
+        ],
+        child: const MaterialApp(home: PaymentProfileScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    final bank =
+        t.widget<TextField>(find.byKey(const Key('payment-bank-name')));
+    expect(bank.controller!.text, 'Vietcombank');
+    expect(bank.enabled, isTrue);
+    expect(find.textContaining('Tạm thời chưa kiểm tra được mã QR'),
+        findsOneWidget);
+    expect(api.getBytesPaths, isEmpty);
+    expect(
+        t
+            .widget<FilledButton>(find.byKey(const Key('save-payment-profile')))
+            .onPressed,
+        isNotNull);
+    final upload = t.widget<ExmaSecondaryPillButton>(
+      find.byKey(const Key('upload-qr-button')),
+    );
+    expect(upload.onPressed, isNotNull);
   });
 
   testWidgets(

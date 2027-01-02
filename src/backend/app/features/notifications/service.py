@@ -84,11 +84,30 @@ def qr_file_exists(storage_key: str | None, base_dir: Path | None = None) -> boo
     return _get_qr_storage(base_dir).exists(storage_key)
 
 
+@dataclass(frozen=True)
+class QrAvailability:
+    has_qr: bool
+    unavailable: bool = False
+
+
+def qr_availability(key: str | None) -> QrAvailability:
+    """Keep configured QR metadata on transient errors without hiding failures on image reads."""
+    if not key:
+        return QrAvailability(False)
+    try:
+        return QrAvailability(qr_file_exists(key))
+    except AppError as exc:
+        if exc.status_code != 503 or exc.code != "QR_STORAGE_UNAVAILABLE":
+            raise
+        # Older clients use has_qr to offer replacement and retry for a saved image.
+        return QrAvailability(True, unavailable=True)
+
+
 def _serialize_profile(
     user: User, profile: PaymentProfile | None, *, qr_just_uploaded: bool = False
 ) -> dict:
     key = profile.qr_storage_key if profile else None
-    has_qr = bool(key and (qr_just_uploaded or qr_file_exists(key)))
+    qr = QrAvailability(True) if qr_just_uploaded else qr_availability(key)
     return PaymentProfileOut(
         id=profile.id if profile else None,
         user_id=user.id,
@@ -96,8 +115,9 @@ def _serialize_profile(
         bank_name=profile.bank_name if profile else None,
         account_number=profile.account_number if profile else None,
         account_holder=profile.account_holder if profile else None,
-        has_qr=has_qr,
-        qr_storage_key=key if has_qr else None,
+        has_qr=qr.has_qr,
+        qr_unavailable=qr.unavailable,
+        qr_storage_key=key if qr.has_qr else None,
         version=profile.version if profile else 1,
         updated_at=to_utc_iso(profile.updated_at) if profile else None,
     ).model_dump()
@@ -321,7 +341,7 @@ def get_transfer_payment_info(
     profile = db.scalar(
         select(PaymentProfile).where(PaymentProfile.user_id == transfer.payee_id)
     )
-    has_qr = bool(profile and qr_file_exists(profile.qr_storage_key))
+    qr = qr_availability(profile.qr_storage_key if profile else None)
     return {
         "transfer_id": transfer.id,
         "amount_vnd": transfer.amount_vnd,
@@ -330,7 +350,8 @@ def get_transfer_payment_info(
         "bank_name": profile.bank_name if profile else None,
         "account_holder": profile.account_holder if profile else None,
         "account_number": profile.account_number if profile else None,
-        "has_qr": has_qr,
+        "has_qr": qr.has_qr,
+        "qr_unavailable": qr.unavailable,
     }
 
 

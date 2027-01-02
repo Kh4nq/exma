@@ -275,6 +275,8 @@ def test_qr_upload_preserves_qr_on_profile_update_and_blocks_unauthorized(
             assert request.method == method
             assert request.url.path == f"/qr/private_qr/{saved_key}"
             calls.append(request.url.path)
+            if status is None:
+                raise httpx.ReadTimeout("S3 timeout", request=request)
             return httpx.Response(status, content=remote_png)
 
         storage = S3QrStorageBackend(
@@ -308,16 +310,54 @@ def test_qr_upload_preserves_qr_on_profile_update_and_blocks_unauthorized(
 
             # Storage outages must not silently hide a saved QR on either screen.
             method = "HEAD"
-            for status in (403, 500, 404, 200):
+            profile_path = "/api/v1/users/me/payment-profile"
+            transfer_path = f"/api/v1/transfers/{tr_id}"
+            status = None
+            before = len(calls)
+            assert client.get(transfer_path, headers=auth_headers(stranger_tok)).status_code == 404
+            assert len(calls) == before
+
+            # A failing HEAD must not roll back unrelated bank edits.
+            saved = assert_ok_envelope(client.put(
+                profile_path,
+                headers=auth_headers(an_tok),
+                json={
+                    "expected_version": upd["version"],
+                    "bank_name": "Updated bank",
+                    "account_number": "999988887777",
+                    "account_holder": "NGUYEN VAN AN",
+                },
+            ))
+            assert saved["qr_unavailable"] and saved["qr_storage_key"] == saved_key
+            for status in (403, 500, None, 404, 200):
                 for path, token in (
-                    ("/api/v1/users/me/payment-profile", an_tok),
-                    (f"/api/v1/transfers/{tr_id}", binh_tok),
+                    (profile_path, an_tok),
+                    (transfer_path, binh_tok),
+                    (transfer_path, an_tok),
+                    (f"{transfer_path}/payment-info", binh_tok),
                 ):
-                    response = client.get(path, headers=auth_headers(token))
-                    if status in (403, 500):
-                        assert_error_envelope(response, 503, "QR_STORAGE_UNAVAILABLE")
-                    else:
-                        assert assert_ok_envelope(response, 200)["has_qr"] is (status == 200)
+                    data = assert_ok_envelope(client.get(path, headers=auth_headers(token)))
+                    assert data["bank_name"] == "Updated bank"
+                    assert data["has_qr"] is (status != 404)
+                    assert data["qr_unavailable"] is (status not in (200, 404))
+
+            status = None
+            assert_ok_envelope(client.post(
+                f"{transfer_path}/report-paid",
+                headers=auth_headers(binh_tok),
+                json={"expected_version": tr_detail["version"]},
+            ))
+            pending = assert_ok_envelope(client.get(transfer_path, headers=auth_headers(an_tok)))
+            assert pending["status"] == "PENDING_CONFIRMATION" and pending["qr_unavailable"]
+            assert_ok_envelope(client.post(
+                f"{transfer_path}/confirm-received",
+                headers=auth_headers(an_tok),
+                json={"expected_version": pending["version"]},
+            ))
+            status = 200
+            recovered = assert_ok_envelope(client.get(transfer_path, headers=auth_headers(an_tok)))
+            assert recovered["status"] == "CONFIRMED"
+            assert recovered["has_qr"] and not recovered["qr_unavailable"]
 
 
 def test_log_redaction_filter_masks_secrets_and_qr_paths() -> None:

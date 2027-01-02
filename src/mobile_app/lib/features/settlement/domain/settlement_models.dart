@@ -307,6 +307,7 @@ class TransferDetailDto extends TransferItemDto {
   final String? accountHolder;
   final String? accountNumber;
   final bool hasQr;
+  final bool qrUnavailable;
 
   const TransferDetailDto({
     required super.id,
@@ -331,6 +332,7 @@ class TransferDetailDto extends TransferItemDto {
     this.accountHolder,
     this.accountNumber,
     this.hasQr = false,
+    this.qrUnavailable = false,
   });
 
   factory TransferDetailDto.fromJson(Map<String, dynamic> json) =>
@@ -359,6 +361,7 @@ class TransferDetailDto extends TransferItemDto {
         accountHolder: json['account_holder'] as String?,
         accountNumber: json['account_number'] as String?,
         hasQr: (json['has_qr'] as bool?) ?? false,
+        qrUnavailable: (json['qr_unavailable'] as bool?) ?? false,
       );
 }
 
@@ -433,6 +436,7 @@ class PaymentProfileDto {
   final String? accountNumber;
   final String? accountHolder;
   final bool hasQr;
+  final bool qrUnavailable;
   final String? qrStorageKey;
   final int version;
   final String? updatedAt;
@@ -445,6 +449,7 @@ class PaymentProfileDto {
     this.accountNumber,
     this.accountHolder,
     this.hasQr = false,
+    this.qrUnavailable = false,
     this.qrStorageKey,
     required this.version,
     this.updatedAt,
@@ -459,6 +464,7 @@ class PaymentProfileDto {
         accountNumber: json['account_number'] as String?,
         accountHolder: json['account_holder'] as String?,
         hasQr: (json['has_qr'] as bool?) ?? false,
+        qrUnavailable: (json['qr_unavailable'] as bool?) ?? false,
         qrStorageKey: json['qr_storage_key'] as String?,
         version: (json['version'] as int?) ?? 1,
         updatedAt: json['updated_at'] as String?,
@@ -472,6 +478,7 @@ class PaymentProfileDto {
         'account_number': accountNumber,
         'account_holder': accountHolder,
         'has_qr': hasQr,
+        'qr_unavailable': qrUnavailable,
         'qr_storage_key': qrStorageKey,
         'version': version,
         'updated_at': updatedAt,
